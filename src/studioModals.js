@@ -159,7 +159,9 @@ export function initStudioModals(ctx) {
   $('editPdfToolBtn').addEventListener('click', () => {
     const bar = $('editPdfBar');
     bar.hidden = !bar.hidden;
+    $('editPdfToolBtn').classList.toggle('active', !bar.hidden);
     if (!bar.hidden) {
+      document.querySelectorAll('.tool-btn[data-tool]').forEach((b) => b.classList.remove('active'));
       syncEditPdfBar();
       setStatus('Edit PDF active: pick objects, place + Text annotations, Offset, Modify, RS → SS, or Excel Mapping.');
     } else {
@@ -169,6 +171,7 @@ export function initStudioModals(ctx) {
   });
   $('epbCloseBtn').addEventListener('click', () => {
     $('editPdfBar').hidden = true;
+    $('editPdfToolBtn').classList.remove('active');
     $('epbTextBar').hidden = true;
     $('epbOffsetBar').hidden = true;
     $('epbCadOptsBar').hidden = true;
@@ -179,6 +182,7 @@ export function initStudioModals(ctx) {
   $('epbPlotsCountBtn').addEventListener('click', () => {
     $('workbench').classList.remove('hide-plots');
     $('togglePlotsBtn').classList.add('active');
+    ctx.setMobileView?.('plots');
     ctx.setResultTab?.('plots');
   });
   $('epbCadOptsToggleBtn').addEventListener('click', () => {
@@ -192,6 +196,7 @@ export function initStudioModals(ctx) {
   });
   $('epbAddToPlotsBtn').addEventListener('click', () => {
     $('editPdfBar').hidden = true;
+    $('editPdfToolBtn').classList.remove('active');
     setTool('autodetect');
     showToast('Click inside any vector plot to add it to Worked Plots.');
   });

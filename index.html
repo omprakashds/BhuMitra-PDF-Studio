@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>BhuMitra PDF Studio</title>
     <link
       rel="icon"
@@ -671,8 +671,11 @@
             <span class="status-dot">i</span>
             <span id="statusMessage">Open PDF to begin.</span>
             <span class="saved-badge" id="savedBadge" hidden>✓ <span data-i18n="saved">Saved</span></span>
+            <button type="button" class="btn-soft btn-xs mobile-opts-btn" id="mobileOptionsToggleBtn" aria-expanded="false">
+              <span data-i18n="mobileOptions">Options</span> ▾
+            </button>
           </div>
-          <div class="map-options-row">
+          <div class="map-options-row" id="mapOptionsRow">
             <label class="check-label">
               <input type="checkbox" id="showLabelsCheck" checked />
               <span data-i18n="labels">Labels</span>
@@ -790,6 +793,13 @@
           </div>
         </div>
 
+        <!-- Mobile-only section header (replaces 3-tab bar on small screens) -->
+        <button type="button" class="mobile-sec-header" id="mobileAreaSecBtn" aria-expanded="true">
+          <span data-i18n="mobileAreaReport">Selected Plot · Area Report</span>
+          <span class="mobile-sec-meta" id="mobileAreaSecMeta">—</span>
+          <span class="mobile-sec-chev">▾</span>
+        </button>
+
         <!-- Tab 2: Area Report (Selected Plot) -->
         <div class="result-tab-pane" id="tabPaneArea" hidden>
           <div id="areaReportEmpty" class="empty-report-card">
@@ -827,6 +837,12 @@
             </div>
           </div>
         </div>
+
+        <!-- Mobile-only section header (replaces 3-tab bar on small screens) -->
+        <button type="button" class="mobile-sec-header" id="mobileSurveySecBtn" aria-expanded="false">
+          <span data-i18n="mobileSurveySection">Batwara &amp; Survey</span>
+          <span class="mobile-sec-chev">▾</span>
+        </button>
 
         <!-- Tab 3: Survey (Batwara preview, corners & angles, geometry checks) -->
         <div class="result-tab-pane" id="tabPaneSurvey" hidden>
@@ -886,6 +902,38 @@
         </div>
       </aside>
     </main>
+
+    <!-- Mobile Bottom Navigation (<= 900px only) -->
+    <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Workspace navigation">
+      <button type="button" class="mobile-nav-btn" data-mobile-view="setup" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <line x1="4" y1="6" x2="20" y2="6" />
+          <line x1="4" y1="12" x2="20" y2="12" />
+          <line x1="4" y1="18" x2="20" y2="18" />
+        </svg>
+        <span data-i18n="setup">Setup</span>
+      </button>
+      <button type="button" class="mobile-nav-btn active" data-mobile-view="map" aria-pressed="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+          <line x1="9" y1="3" x2="9" y2="18" />
+          <line x1="15" y1="6" x2="15" y2="21" />
+        </svg>
+        <span data-i18n="mobileMap">Map</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mobile-view="plots" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+        <span class="mobile-nav-label">
+          <span data-i18n="tabPlots">Plots</span>
+          <span class="mobile-nav-badge" id="mobilePlotsBadge">0</span>
+        </span>
+      </button>
+    </nav>
 
     <!-- Toast notification -->
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

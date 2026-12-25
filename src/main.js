@@ -92,6 +92,7 @@ const state = {
   overlapLabel: '',
   divisionPreview: null, // array of preview piece polygons
   resultTab: 'plots', // 'area' | 'plots' | 'survey'
+  mobileView: 'map', // 'setup' | 'map' | 'plots' (<= 900px)
   tool: 'pan', // pan | moveSheet | draw | autodetect | measure | batwara | markGps
   drawPts: [],
   measurePts: [],
@@ -805,7 +806,11 @@ function activateMap(sheet, projectName, initialScale = 3960, confirmed = false)
 
   $('projectNotesInput').value = state.projectNotes;
   setTool('pan');
+  if (isMobileLayout()) {
+    setMobileView('map');
+  }
   fitWholeMap();
+  requestAnimationFrame(() => { resizeCanvas(); fitWholeMap(); });
   persistProject();
   renderAll();
 
@@ -896,6 +901,30 @@ function setTool(tool) {
   drawCanvas();
 }
 
+function isMobileLayout() {
+  return window.matchMedia('(max-width: 900px)').matches;
+}
+
+function setMobileView(view) {
+  state.mobileView = view;
+  const wb = $('workbench');
+  if (wb) wb.dataset.mobileView = view;
+  document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach((btn) => {
+    const active = btn.dataset.mobileView === view;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  if (view === 'map') {
+    requestAnimationFrame(() => {
+      resizeCanvas();
+      drawCanvas();
+    });
+  } else if (view === 'plots') {
+    renderAreaReportTab();
+    renderSurveyTab();
+  }
+}
+
 function setResultTab(tab) {
   state.resultTab = tab;
   document.querySelectorAll('.result-tab[data-result-tab]').forEach((btn) => {
@@ -906,6 +935,21 @@ function setResultTab(tab) {
   $('tabPaneSurvey').hidden = tab !== 'survey';
   if (tab === 'area') renderAreaReportTab();
   if (tab === 'survey') renderSurveyTab();
+
+  if (isMobileLayout()) {
+    setMobileView('plots');
+    if (tab === 'area') {
+      $('tabPaneArea').classList.remove('mobile-collapsed');
+      $('mobileAreaSecBtn')?.setAttribute('aria-expanded', 'true');
+      $('mobileAreaSecBtn')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (tab === 'survey') {
+      $('tabPaneSurvey').classList.remove('mobile-collapsed');
+      $('mobileSurveySecBtn')?.setAttribute('aria-expanded', 'true');
+      $('mobileSurveySecBtn')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      $('plotsPanel').scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
 }
 
 function addPlot(pts, name, color, layer = '') {
@@ -1492,7 +1536,10 @@ function buildPlotCardEl(p, ftPerPx) {
     return btn;
   };
   actions.append(
-    mkBtn(t(state.lang, 'focus'), () => focusOnPolygon(p.pts)),
+    mkBtn(t(state.lang, 'focus'), () => {
+      if (isMobileLayout()) setMobileView('map');
+      requestAnimationFrame(() => focusOnPolygon(p.pts));
+    }),
     mkBtn('✎', () => {
       const next = prompt('Plot name:', p.name);
       if (next && next.trim()) { pushUndo(); p.name = next.trim(); persistProject(); renderAll(); }
@@ -1532,6 +1579,8 @@ function renderPlotsList() {
   const totalSqFt = state.plots.reduce((s, p) => s + polygonAreaPx(p.pts) * ftPerPx * ftPerPx, 0);
 
   $('tabPlotsBadge').textContent = String(state.plots.length);
+  const mobBadge = $('mobilePlotsBadge');
+  if (mobBadge) mobBadge.textContent = String(state.plots.length);
   $('plotsOnMapCount').textContent = String(state.plots.length);
   const epbCnt = $('epbPlotsCountBtn');
   if (epbCnt) epbCnt.textContent = `Plots (${state.plots.length})`;
@@ -1633,7 +1682,11 @@ function renderAreaReportTab() {
   const plot = state.plots.find((p) => p.id === state.selectedPlotId);
   $('areaReportEmpty').hidden = Boolean(plot);
   $('areaReportContent').hidden = !plot;
-  if (!plot) return;
+  const areaMetaEl = $('mobileAreaSecMeta');
+  if (!plot) {
+    if (areaMetaEl) areaMetaEl.textContent = '—';
+    return;
+  }
 
   const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
   const areaPx = polygonAreaPx(plot.pts);
@@ -1641,7 +1694,9 @@ function renderAreaReportTab() {
   const sqm = sqFtToArea(sqft, 'sqm', state.units);
   const bkd = formatCompoundBKD(sqft, state.units);
 
-  $('areaHeroVal').textContent = formatArea(sqft, state.units.areaUnit, state.units, state.lang);
+  const heroVal = formatArea(sqft, state.units.areaUnit, state.units, state.lang);
+  $('areaHeroVal').textContent = heroVal;
+  if (areaMetaEl) areaMetaEl.textContent = `${plot.name} · ${heroVal}`;
   $('areaHeroSub').textContent = `${bkd.kd.replace(' · ', ' katha ')} dhur · ${formatArea(sqft, 'sqft', state.units, state.lang)}`;
 
   if (document.activeElement !== $('areaPlotNameInput')) $('areaPlotNameInput').value = plot.name;
@@ -2010,9 +2065,32 @@ function bindEvents() {
     resizeCanvas();
   });
 
-  // Result 3-tab switching
+  // Result 3-tab switching (desktop)
   document.querySelectorAll('.result-tab[data-result-tab]').forEach((btn) => {
     btn.addEventListener('click', () => setResultTab(btn.dataset.resultTab));
+  });
+
+  // Mobile bottom navigation (<= 900px)
+  document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach((btn) => {
+    btn.addEventListener('click', () => setMobileView(btn.dataset.mobileView));
+  });
+
+  // Mobile collapsible map options strip
+  $('mobileOptionsToggleBtn')?.addEventListener('click', () => {
+    const open = $('mapOptionsRow').classList.toggle('mobile-open');
+    $('mobileOptionsToggleBtn').setAttribute('aria-expanded', String(open));
+  });
+
+  // Mobile collapsible Area Report & Batwara/Survey sections (replaces 3-tab bar)
+  $('mobileAreaSecBtn')?.addEventListener('click', () => {
+    const collapsed = $('tabPaneArea').classList.toggle('mobile-collapsed');
+    $('mobileAreaSecBtn').setAttribute('aria-expanded', String(!collapsed));
+    if (!collapsed) renderAreaReportTab();
+  });
+  $('mobileSurveySecBtn')?.addEventListener('click', () => {
+    const collapsed = $('tabPaneSurvey').classList.toggle('mobile-collapsed');
+    $('mobileSurveySecBtn').setAttribute('aria-expanded', String(!collapsed));
+    if (!collapsed) renderSurveyTab();
   });
 
   // Language switcher
@@ -2031,8 +2109,16 @@ function bindEvents() {
     $('menuPopover').hidden = true;
     $('menuBtn').setAttribute('aria-expanded', 'false');
   });
-  $('menuLibraryBtn').addEventListener('click', () => { $('mapLibraryAccordion').open = true; $('mapLibraryAccordion').scrollIntoView({ behavior: 'smooth' }); });
-  $('menuCalcBtn').addEventListener('click', () => { $('calcAccordion').open = true; $('calcAccordion').scrollIntoView({ behavior: 'smooth' }); });
+  $('menuLibraryBtn').addEventListener('click', () => {
+    if (isMobileLayout()) setMobileView('setup');
+    $('mapLibraryAccordion').open = true;
+    requestAnimationFrame(() => $('mapLibraryAccordion').scrollIntoView({ behavior: 'smooth' }));
+  });
+  $('menuCalcBtn').addEventListener('click', () => {
+    if (isMobileLayout()) setMobileView('setup');
+    $('calcAccordion').open = true;
+    requestAnimationFrame(() => $('calcAccordion').scrollIntoView({ behavior: 'smooth' }));
+  });
   $('menuReportBtn').addEventListener('click', () => openPrintableReport(state, 'Land Measurement Report'));
   $('menuPlotOnlyBtn').addEventListener('click', () => openPrintableReport(state, 'Plot Only Sheet'));
   $('menuStartFreshBtn').addEventListener('click', startFresh);
@@ -2075,7 +2161,11 @@ function bindEvents() {
   dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
   dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('dragover'); if (e.dataTransfer.files[0]) handleMapFile(e.dataTransfer.files[0]); });
 
-  $('welcomeCalcLink').addEventListener('click', () => { $('calcAccordion').open = true; $('calcAccordion').scrollIntoView({ behavior: 'smooth' }); });
+  $('welcomeCalcLink').addEventListener('click', () => {
+    if (isMobileLayout()) setMobileView('setup');
+    $('calcAccordion').open = true;
+    requestAnimationFrame(() => $('calcAccordion').scrollIntoView({ behavior: 'smooth' }));
+  });
 
   // Backup / restore / recent projects
   $('saveProjectNowBtn').addEventListener('click', () => { persistProject(); showToast('Project saved in browser.'); });
@@ -2532,6 +2622,8 @@ function bindEvents() {
 // Initialize
 updateUnitSelectors();
 bindEvents();
+setMobileView('map');
+$('tabPaneSurvey')?.classList.add('mobile-collapsed');
 const studio = initStudioModals({
   $,
   state,
@@ -2546,6 +2638,7 @@ const studio = initStudioModals({
   fitWholeMap,
   setTool,
   setResultTab,
+  setMobileView,
 });
 void studio;
 resizeCanvas();

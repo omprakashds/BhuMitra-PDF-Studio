@@ -216,6 +216,10 @@ export const TRANSLATIONS = {
     gpsWalkMark: 'Mark corner',
     gpsWalkClear: 'Clear',
     otherScales: 'Other',
+    mobileMap: 'Map',
+    mobileAreaReport: 'Selected Plot · Area Report',
+    mobileSurveySection: 'Batwara & Survey',
+    mobileOptions: 'Options',
   },
   hi: {
     brand: 'BhuMitra PDF Studio',
@@ -432,6 +436,10 @@ export const TRANSLATIONS = {
     gpsWalkMark: 'कोना चिह्नित करें',
     gpsWalkClear: 'साफ़ करें',
     otherScales: 'अन्य',
+    mobileMap: 'नक्शा',
+    mobileAreaReport: 'चयनित प्लॉट · क्षेत्रफल रिपोर्ट',
+    mobileSurveySection: 'बटवारा व सर्वे',
+    mobileOptions: 'विकल्प',
   },
 };
 

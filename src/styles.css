@@ -655,6 +655,7 @@ select:focus-visible {
   font-weight: 600;
   color: var(--muted);
   margin-top: 2px;
+  margin-bottom: 4px;
 }
 
 .micro-label {
@@ -669,6 +670,7 @@ select:focus-visible {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 7px;
+  align-items: end;
 }
 
 .checkbox-align {
@@ -946,13 +948,21 @@ select:focus-visible {
 }
 
 .zoom-readout input {
-  width: 34px;
+  width: 38px;
   border: 0;
   text-align: right;
   font-size: 11.5px;
   font-weight: 700;
   color: var(--ink);
   outline: none;
+  background: transparent;
+  -moz-appearance: textfield;
+}
+
+.zoom-readout input::-webkit-outer-spin-button,
+.zoom-readout input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .layer-filter-select {
@@ -1011,15 +1021,16 @@ select:focus-visible {
 }
 
 .tool-strip {
-  flex: 0 0 62px;
+  flex: 0 0 68px;
   background: #fbfcfe;
   border-right: 1px solid var(--line);
-  padding: 8px 5px;
+  padding: 8px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .tool-btn {
@@ -1061,6 +1072,12 @@ select:focus-visible {
 
 .tool-btn.bm-edit-pdf:hover {
   background: #c5efe4;
+}
+
+.tool-btn.bm-edit-pdf.active {
+  background: var(--green);
+  border-color: var(--accent-dark);
+  color: #ffffff;
 }
 
 .tool-btn:disabled {
@@ -1284,6 +1301,8 @@ select:focus-visible {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .map-options-row {
@@ -2256,6 +2275,13 @@ select:focus-visible {
   color: var(--ink);
 }
 
+/* Mobile-only elements (hidden on desktop) */
+.mobile-bottom-nav,
+.mobile-sec-header,
+.mobile-opts-btn {
+  display: none;
+}
+
 /* Responsive */
 @media (max-width: 1180px) {
   .workbench {
@@ -2264,18 +2290,562 @@ select:focus-visible {
 }
 
 @media (max-width: 900px) {
-  .topbar {
-    flex-wrap: wrap;
-    height: auto;
-    padding: 8px 10px;
+  html,
+  body {
+    height: 100dvh;
+    overflow: hidden;
   }
+
+  body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Zero-overflow compact mobile header */
+  .topbar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 7px 10px 8px;
+    gap: 6px 6px;
+    flex-shrink: 0;
+  }
+
+  .brand-group,
+  .topbar-actions {
+    display: contents;
+  }
+
+  .brand {
+    order: 1;
+    margin-right: auto;
+    font-size: 14.5px;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .brand-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+
+  .brand-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .menu-wrap {
+    order: 2;
+  }
+
+  .lang-switch {
+    order: 3;
+    flex-shrink: 0;
+  }
+
+  .lang-btn {
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+
+  .help-btn {
+    order: 4;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+  }
+
+  .topbar-menu-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .popover-menu {
+    left: auto;
+    right: 0;
+  }
+
+  /* Hide desktop panel toggles (replaced by mobile bottom nav) */
+  #toggleSetupBtn,
+  #togglePlotsBtn {
+    display: none !important;
+  }
+
+  /* Row 2: balanced full-width primary actions */
+  .btn-boundary {
+    order: 5;
+    flex: 1 1 calc(50% - 4px);
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    text-align: center;
+  }
+
+  .btn-vector {
+    order: 6;
+    flex: 1 1 calc(50% - 4px);
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    text-align: center;
+  }
+
+  /* Single-screen switched mobile workbench */
   .workbench,
   .workbench.hide-setup,
-  .workbench.hide-plots {
-    grid-template-columns: 1fr;
+  .workbench.hide-plots,
+  .workbench.hide-setup.hide-plots {
+    flex: 1;
+    min-height: 0;
     height: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
   }
+
+  .workbench > .panel {
+    display: none !important;
+    flex: 1;
+    min-height: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    box-shadow: none;
+  }
+
+  .workbench[data-mobile-view='setup'] > #setupPanel,
+  .workbench[data-mobile-view='map'] > #mapPanel,
+  .workbench[data-mobile-view='plots'] > #plotsPanel {
+    display: flex !important;
+  }
+
+  .panel-scroll {
+    padding: 12px 12px 22px;
+    gap: 10px;
+  }
+
+  /* Fixed Bottom Navigation Bar */
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: stretch;
+    background: #ffffff;
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -2px 12px rgba(27, 34, 88, 0.08);
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    gap: 4px;
+    flex-shrink: 0;
+    z-index: 45;
+  }
+
+  .mobile-nav-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 10px;
+    padding: 6px 4px;
+    min-height: 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .mobile-nav-btn.active {
+    background: var(--mint);
+    color: var(--accent-dark);
+  }
+
+  .mobile-nav-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .mobile-nav-badge {
+    background: var(--green);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 800;
+    border-radius: 999px;
+    padding: 1px 6px;
+    line-height: 1.3;
+  }
+
+  /* Map panel: maximize canvas, move tool-strip to bottom horizontal bar */
   .map-panel {
-    min-height: 460px;
+    min-height: 0;
+  }
+
+  .map-topbar {
+    padding: 5px 6px;
+    gap: 4px 6px;
+  }
+
+  .map-topbar-group {
+    padding-right: 4px;
+    border-right: 0;
+    gap: 4px;
+  }
+
+  .map-topbar-group:last-child {
+    margin-left: 0;
+    flex: 1 1 100%;
+    padding-top: 2px;
+  }
+
+  .layer-filter-select {
+    flex: 0 0 auto;
+    max-width: 110px;
+    min-height: 32px;
+  }
+
+  .top-find-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    min-height: 32px;
+  }
+
+  .search-go-btn {
+    width: 34px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+
+  .tool-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .zoom-readout {
+    min-height: 32px;
+    padding: 2px 6px;
+  }
+
+  /* Edit PDF bar: sleek horizontal scrollable ribbons instead of 6 stacked rows */
+  .edit-pdf-bar {
+    padding: 5px 6px;
+    gap: 4px;
+  }
+
+  .edit-pdf-row-btns {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 1px;
+    gap: 5px;
+  }
+
+  .edit-pdf-row-btns::-webkit-scrollbar,
+  .tool-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .edit-pdf-row-btns > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 32px;
+  }
+
+  .scale-banner {
+    padding: 5px 8px;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+
+  .scale-banner-actions .btn-xs {
+    min-height: 30px;
+    padding: 4px 10px;
+  }
+
+  .map-body {
+    flex-direction: column;
+  }
+
+  .map-stage {
+    width: 100%;
+    flex: 1;
+    min-height: 220px;
+  }
+
+  .tool-strip {
+    order: 2;
+    flex: 0 0 auto;
+    width: 100%;
+    flex-direction: row;
+    align-items: stretch;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    padding: 5px 8px;
+    gap: 6px;
+  }
+
+  .tool-btn {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 60px;
+    min-height: 46px;
+    padding: 4px 9px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  /* Collapsible mobile status options strip */
+  .map-status-strip {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .status-msg-row {
+    font-size: 11px;
+    gap: 6px;
+  }
+
+  #statusMessage {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-opts-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-height: 28px;
+    padding: 2px 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .map-options-row {
+    display: none;
+    padding-top: 6px;
+    border-top: 1px solid var(--line-soft);
+    gap: 8px 12px;
+  }
+
+  .map-options-row.mobile-open {
+    display: flex;
+  }
+
+  .welcome-card {
+    top: 10px;
+    width: calc(100% - 20px);
+    max-width: 380px;
+    max-height: calc(100% - 20px);
+    overflow-y: auto;
+    padding: 12px 14px;
+    gap: 7px;
+  }
+
+  .welcome-plot-num {
+    font-size: 24px;
+  }
+
+  .welcome-body {
+    font-size: 12px;
+  }
+
+  .welcome-open-btn,
+  .welcome-a0-btn {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+
+  /* Worked Plots on mobile: replace 3-tab bar with unified scrollable sections */
+  .result-panel {
+    padding: 10px 10px 22px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+  }
+
+  .result-tabs {
+    display: none !important;
+  }
+
+  .result-tab-pane {
+    display: flex !important;
+    flex: 0 0 auto;
+    overflow-y: visible;
+    padding-right: 0;
+    gap: 8px;
+  }
+
+  .result-tab-pane.mobile-collapsed {
+    display: none !important;
+  }
+
+  .mobile-sec-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #f5f7fc;
+    color: var(--indigo);
+    font-size: 13.5px;
+    font-weight: 800;
+    text-align: left;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin-top: 4px;
+  }
+
+  .mobile-sec-header[aria-expanded='true'] {
+    background: var(--mint);
+    border-color: var(--mint-border);
+    color: var(--accent-dark);
+  }
+
+  .mobile-sec-meta {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent-dark);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 42%;
+  }
+
+  .mobile-sec-chev {
+    font-size: 12px;
+    transition: transform 0.15s ease;
+  }
+
+  .mobile-sec-header[aria-expanded='true'] .mobile-sec-chev {
+    transform: rotate(180deg);
+  }
+
+  /* Equal-height Mauja buttons & touch-friendly plot actions */
+  .mauja-card .btn-row {
+    align-items: stretch;
+  }
+
+  .mauja-card .btn-row > button {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .plot-card {
+    padding: 10px 11px;
+    gap: 6px;
+  }
+
+  .plot-card-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .plot-action-btn {
+    min-height: 34px;
+    min-width: 34px;
+    padding: 4px 10px;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .batch-actions-bar {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .batch-actions-bar > button {
+    min-height: 36px;
+    font-size: 12px;
+  }
+
+  #openBlankSelectedBtn {
+    grid-column: 1 / -1;
+  }
+
+  /* Touch-friendly Setup controls */
+  .scale-pill {
+    min-height: 34px;
+    font-size: 12px;
+  }
+
+  .toast {
+    top: auto;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 24px);
+    text-align: center;
+    border-radius: 12px;
+  }
+
+  /* Better modal ergonomics on mobile */
+  .bm-dialog,
+  .bm-dialog-wide,
+  .bm-dialog-match {
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: 88dvh;
+    overflow-y: auto;
+    padding: 15px 15px;
+    border-radius: 14px;
+  }
+
+  .dialog-footer {
+    flex-wrap: wrap;
+  }
+
+  .dialog-footer > button {
+    min-height: 36px;
   }
 }
+
+@media (max-width: 640px) {
+  .zoom-slider,
+  .rot-slider {
+    display: none;
+  }
+
+  .scale-readout-pill {
+    display: none !important;
+  }
+
+  .map-hud-bottom-left {
+    left: 8px;
+    bottom: 8px;
+  }
+
+  .zoom-pill {
+    right: 8px;
+    bottom: 8px;
+    padding: 3px 9px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 420px) {
+  .brand-name {
+    max-width: 150px;
+  }
+}
+
