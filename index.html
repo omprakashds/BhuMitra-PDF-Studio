@@ -112,6 +112,7 @@
               <button type="button" class="btn-soft btn-full" id="expPlotOnlyBtn" data-i18n="expPlotOnly">▱ Plot only (blank paper)…</button>
               <button type="button" class="btn-soft btn-full" id="expLandReportBtn" data-i18n="expLandReport">📄 Land measurement report…</button>
               <button type="button" class="btn-soft btn-full" id="expRegisterBtn" data-i18n="expRegisterExcel">Plot register · Excel</button>
+              <button type="button" class="btn-soft btn-full" id="expWordReportBtn" data-i18n="expWordReport">Report · Word</button>
             </div>
           </details>
 
@@ -222,6 +223,7 @@
               <button type="button" class="scale-pill" data-scale="1000">1:1000</button>
             </div>
             <div class="chip-row">
+              <button type="button" class="btn-soft btn-xs" id="excelScaleBtn">Excel scale</button>
               <button type="button" class="btn-soft btn-xs" id="customScaleBtn" data-i18n="custom">Custom</button>
               <button type="button" class="btn-soft btn-xs" id="calibrateScaleBtn" data-i18n="calibrate">Calibrate</button>
               <button type="button" class="btn-soft btn-xs" id="otherScalesToggleBtn"><span data-i18n="otherScales">Other</span> ▾</button>
@@ -276,6 +278,8 @@
                 <span class="muted" id="lineWidthLabel">1.8px</span>
               </label>
               <input type="range" id="lineWidthRange" min="0.8" max="4" step="0.2" value="1.8" class="range-input" />
+
+              <button type="button" class="btn-soft btn-full btn-xs" id="managePdfLayersBtn">Manage PDF layers</button>
 
               <div id="layersListWrap" hidden>
                 <div class="micro-label"><span data-i18n="layersInPdf">Layers in this PDF</span> <span id="layerCount">0</span></div>
@@ -471,6 +475,90 @@
           <div class="scale-banner-actions">
             <button type="button" class="btn-soft btn-xs" id="bannerCalibrateBtn" data-i18n="calibrate">Calibrate</button>
             <button type="button" class="btn-accent btn-xs" id="bannerGotItBtn" data-i18n="gotIt">Got it</button>
+          </div>
+        </div>
+
+        <!-- Edit PDF CAD Studio Inline Bar (matches live BhuMitra Edit PDF) -->
+        <div class="edit-pdf-bar" id="editPdfBar" hidden>
+          <div class="edit-pdf-row-btns">
+            <button type="button" class="btn-soft btn-xs epb-btn active" data-epb-mode="select">PDF select</button>
+            <button type="button" class="btn-soft btn-xs epb-btn" data-epb-mode="drawLine">Draw line</button>
+            <button type="button" class="btn-soft btn-xs epb-btn" data-epb-mode="addText">+ Text</button>
+            <select id="epbLayerSelect" class="select-xs" title="Active layer"></select>
+            <select id="epbPickSelect" class="select-xs" title="Pick filter">
+              <option value="both">Lines &amp; text</option>
+              <option value="lines">Lines</option>
+              <option value="text">Text</option>
+              <option value="pan">Pan</option>
+            </select>
+            <select id="epbLineToolsSelect" class="select-xs" title="Line tools">
+              <option value="">Line tools</option>
+              <option value="trim">Trim</option>
+              <option value="extend">Extend</option>
+              <option value="join">Join</option>
+              <option value="repair">Repair gaps</option>
+              <option value="delete">Delete</option>
+            </select>
+            <button type="button" class="btn-soft btn-xs" id="epbOffsetBtn">Offset</button>
+            <button type="button" class="btn-soft btn-xs" id="epbResetObjBtn">Reset object</button>
+            <button type="button" class="btn-accent btn-xs" id="epbVectorPdfBtn">Vector PDF</button>
+          </div>
+          <div class="edit-pdf-row-btns">
+            <button type="button" class="btn-soft btn-xs" id="epbRsSsBtn">RS → SS</button>
+            <button type="button" class="btn-soft btn-xs" id="epbPlotStudioBtn">Plot Studio</button>
+            <button type="button" class="btn-soft btn-xs" id="epbExcelMapBtn">Excel Mapping</button>
+            <button type="button" class="btn-soft btn-xs" id="epbAlignToRedBtn" title="Align blue SS layer onto red RS boundary">Align to red</button>
+            <label class="check-label" title="Drag blue corners onto red boundaries"><input type="checkbox" id="epbAutoAlignCheck" /> Auto-align</label>
+            <button type="button" class="btn-soft btn-xs" id="epbModifyBtn">Modify</button>
+            <button type="button" class="btn-accent btn-xs" id="epbAddToPlotsBtn">Add to Plots</button>
+            <button type="button" class="btn-soft btn-xs" id="epbCadOptsToggleBtn">CAD options ▾</button>
+            <button type="button" class="btn-soft btn-xs" id="epbPlotsCountBtn">Plots (0)</button>
+            <button type="button" class="btn-danger-soft btn-xs" id="epbCloseBtn">Close editor</button>
+          </div>
+          <div class="edit-pdf-subbar" id="epbTextBar" hidden>
+            <input type="text" id="epbTextInput" class="text-input epb-text-inp" placeholder="125/1" />
+            <label class="check-label"><input type="checkbox" id="epbAutoIncCheck" /> Auto +1</label>
+            <button type="button" class="btn-soft btn-xs" id="epbNumAsciiBtn">123</button>
+            <button type="button" class="btn-soft btn-xs" id="epbNumDevaBtn">१२३</button>
+            <select id="epbHindiTermsSelect" class="select-xs">
+              <option value="">हिन्दी शब्द</option>
+              <option>खेसरा</option><option>खसरा</option><option>खाता</option><option>मौजा</option>
+              <option>थाना</option><option>जिला</option><option>हल्का</option><option>रकबा</option>
+              <option>नक्शा</option><option>प्लॉट</option><option>उत्तर</option><option>दक्षिण</option>
+              <option>पूर्व</option><option>पश्चिम</option><option>रास्ता</option><option>सड़क</option>
+              <option>नाला</option><option>नहर</option><option>नदी</option><option>तालाब</option>
+              <option>पोखर</option><option>खेत</option><option>मकान</option><option>मंदिर</option>
+              <option>विद्यालय</option><option>सरकारी</option><option>भूमि</option><option>बटवारा</option>
+              <option>भाग</option><option>सीमा</option><option>पुराना</option><option>नया</option>
+              <option>क्षेत्रफल</option><option>एकड़</option><option>डिसमिल</option><option>कट्ठा</option><option>धुर</option>
+            </select>
+            <input type="number" id="epbTextSizeInput" class="text-input epb-num-inp" value="12" min="6" max="72" title="Size pt" />
+            <input type="color" id="epbTextColorInput" value="#d11b24" class="color-dot" title="Ink colour" />
+            <label class="check-label"><input type="checkbox" id="epbTextBoldCheck" checked /> Bold</label>
+            <button type="button" class="btn-soft btn-xs" id="epbTextDoneBtn">Done</button>
+          </div>
+          <div class="edit-pdf-subbar" id="epbOffsetBar" hidden>
+            <select id="epbOffsetDirSelect" class="select-xs">
+              <option value="-1">Inward</option>
+              <option value="1">Outward</option>
+            </select>
+            <input type="number" id="epbOffsetDistInput" class="text-input epb-num-inp" value="10" min="0.5" step="0.5" />
+            <span class="muted" style="font-size:11px;">ft</span>
+            <button type="button" class="btn-accent btn-xs" id="epbOffsetApplyBtn">Create copy</button>
+            <button type="button" class="btn-soft btn-xs" id="epbOffsetDoneBtn">Done</button>
+          </div>
+          <div class="edit-pdf-subbar" id="epbCadOptsBar" hidden>
+            <label class="check-label"><input type="checkbox" id="epbOrthoCheck" /> Ortho</label>
+            <select id="epbCadSnapSelect" class="select-xs">
+              <option value="off">CAD snap: Off</option>
+              <option value="end">Endpoint</option>
+              <option value="mid">Midpoint</option>
+              <option value="endmid">End + mid</option>
+              <option value="polar30">Polar 30°</option>
+              <option value="polar45">Polar 45°</option>
+            </select>
+            <button type="button" class="btn-soft btn-xs" id="epbZoomSelBtn">Zoom to selection</button>
+            <button type="button" class="btn-soft btn-xs" id="epbFitSheetBtn">Fit sheet</button>
           </div>
         </div>
 
@@ -930,6 +1018,342 @@
       <div class="dialog-footer">
         <button type="button" class="btn-soft" data-close-dialog="gpsDialog" data-i18n="cancel">Cancel</button>
         <button type="button" class="btn-accent" id="applyGcpBtn" data-i18n="save">Save</button>
+      </div>
+    </dialog>
+
+    <!-- 1. Manage PDF Layers Dialog -->
+    <dialog id="pdfLayersDialog" class="bm-dialog bm-dialog-wide">
+      <h2 class="dialog-title">PDF layers</h2>
+      <p class="dialog-subtitle">Show controls the workspace. Print sets the default export selection. Lock protects PDF geometry and labels.</p>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <button type="button" class="btn-soft btn-xs" id="plShowAllBtn">Show all</button>
+        <button type="button" class="btn-soft btn-xs" id="plIsolateBtn">Isolate active</button>
+        <button type="button" class="btn-soft btn-xs" id="plPrintVisibleBtn">Print visible</button>
+      </div>
+      <div id="pdfLayersCards" class="edit-pdf-body"></div>
+      <p class="muted" style="font-size:11.5px;margin-top:8px;">Opacity affects vector lines and text. Line width and ink override strokes. Leave mm blank for the original weight.</p>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="pdfLayersDialog">Cancel</button>
+        <button type="button" class="btn-accent" id="plApplyBtn">Apply layers</button>
+      </div>
+    </dialog>
+
+    <!-- 2. Excel Scale Dialog -->
+    <dialog id="excelScaleDialog" class="bm-dialog">
+      <div class="calc-eyebrow">MAP SCALE</div>
+      <h2 class="dialog-title">Estimate scale from Excel</h2>
+      <p class="dialog-subtitle">1 · Which area statement are you uploading?</p>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <label class="check-label"><input type="radio" name="exScaleMapType" value="rs" checked /> RS · Red map</label>
+        <label class="check-label"><input type="radio" name="exScaleMapType" value="ss" /> SS · Blue map</label>
+      </div>
+      <div class="field-grid-2">
+        <div>
+          <label class="field-label" for="exScaleLayerSelect">Boundary layer</label>
+          <select id="exScaleLayerSelect" class="select-input"></select>
+        </div>
+        <div>
+          <label class="field-label" for="exScaleUnitSelect">Rakba unit</label>
+          <select id="exScaleUnitSelect" class="select-input"></select>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:10px;">
+        <label class="btn-accent btn-xs" for="exScaleFileInput" style="cursor:pointer;">Upload Excel or CSV</label>
+        <input type="file" id="exScaleFileInput" accept=".xlsx,.xls,.csv" hidden />
+        <button type="button" class="btn-soft btn-xs" id="exScaleTemplateBtn">Excel template ↓</button>
+      </div>
+      <div id="exScaleMapCols" class="field-grid-2" style="margin-top:10px;" hidden>
+        <div>
+          <label class="field-label" for="exScalePlotCol">Plot column</label>
+          <select id="exScalePlotCol" class="select-input"></select>
+        </div>
+        <div>
+          <label class="field-label" for="exScaleRakbaCol">Rakba column</label>
+          <select id="exScaleRakbaCol" class="select-input"></select>
+        </div>
+      </div>
+      <div id="exScaleResultBox" class="calc-result-box" style="margin-top:10px;" hidden></div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="excelScaleDialog">Cancel</button>
+        <button type="button" class="btn-accent" id="exScaleApplyBtn" disabled>Apply scale</button>
+      </div>
+    </dialog>
+
+    <!-- 3. Records · GPS · Backup Dialog -->
+    <dialog id="recordsBackupDialog" class="bm-dialog bm-dialog-wide">
+      <h2 class="dialog-title">Records · GPS · Backup</h2>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <button type="button" class="btn-soft btn-xs" id="recBackupProjectBtn">Back up project</button>
+        <button type="button" class="btn-soft btn-xs" id="recRestoreProjectBtn">Restore project</button>
+        <button type="button" class="btn-soft btn-xs" id="recExportXlsxBtn">Plots → Excel</button>
+        <label class="btn-accent btn-xs" for="recImportFileInput" style="cursor:pointer;">Import Excel records</label>
+        <input type="file" id="recImportFileInput" accept=".xlsx,.xls,.csv" hidden />
+        <button type="button" class="btn-soft btn-xs" id="recTemplateBtn">Template ↓</button>
+      </div>
+      <input type="text" id="recSearchInput" class="text-input" placeholder="Search Khesra, Khata, Owner…" style="margin-bottom:8px;" />
+      <div id="recTableWrap" class="edit-pdf-body"></div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-accent" data-close-dialog="recordsBackupDialog">Close</button>
+      </div>
+    </dialog>
+
+    <!-- 4. Modify PDF Geometry Dialog -->
+    <dialog id="modifyDialog" class="bm-dialog">
+      <h2 class="dialog-title">Modify PDF geometry</h2>
+      <p class="dialog-subtitle">Transform the selected plot or polygon. Distances use the current sheet scale.</p>
+      <div class="dialog-form">
+        <label class="field-label" for="modOpSelect">Operation</label>
+        <select id="modOpSelect" class="select-input">
+          <option value="move">Move</option>
+          <option value="copy">Copy</option>
+          <option value="rotate">Rotate</option>
+          <option value="scale">Scale</option>
+          <option value="mirror">Mirror</option>
+          <option value="shiftEdge">Shift edge (P1→P2)</option>
+        </select>
+        <div class="field-grid-2" id="modMoveFields">
+          <div><label class="field-label" for="modDxInput">Right (+) / left (−) (ft)</label><input type="number" step="any" id="modDxInput" class="text-input" value="0" /></div>
+          <div><label class="field-label" for="modDyInput">Up (+) / down (−) (ft)</label><input type="number" step="any" id="modDyInput" class="text-input" value="0" /></div>
+        </div>
+        <div id="modAngleWrap" hidden><label class="field-label" for="modAngleInput">Angle (degrees)</label><input type="number" step="1" id="modAngleInput" class="text-input" value="15" /></div>
+        <div id="modFactorWrap" hidden><label class="field-label" for="modFactorInput">Scale factor</label><input type="number" step="0.05" min="0.1" id="modFactorInput" class="text-input" value="1.1" /></div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="modifyDialog">Cancel</button>
+        <button type="button" class="btn-accent" id="modApplyBtn">Apply</button>
+      </div>
+    </dialog>
+
+    <!-- 5. RS → SS Reconciliation Dialog -->
+    <dialog id="rsSsDialog" class="bm-dialog bm-dialog-wide">
+      <h2 class="dialog-title">RS → SS reconciliation</h2>
+      <div class="field-grid-2" style="margin-bottom:8px;">
+        <div><label class="field-label" for="rsLayerSelect">RS · red</label><select id="rsLayerSelect" class="select-input"></select></div>
+        <div><label class="field-label" for="ssLayerSelect">SS · blue</label><select id="ssLayerSelect" class="select-input"></select></div>
+      </div>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <button type="button" class="btn-accent btn-xs" id="rsSsReviewBtn">Review sheet</button>
+        <input type="text" id="rsSsFilterInput" class="text-input flex-1" placeholder="Filter plot numbers…" />
+        <select id="rsSsCatSelect" class="select-xs">
+          <option value="all">All categories</option>
+          <option value="One to one">One to one</option>
+          <option value="Unchanged">Unchanged</option>
+          <option value="Subdivision">Subdivision</option>
+          <option value="Merger">Merger</option>
+          <option value="Conflict">Conflict</option>
+        </select>
+      </div>
+      <div id="rsSsSummaryRow" class="chip-row" style="margin-bottom:8px;"></div>
+      <div id="rsSsResultsList" class="edit-pdf-body"></div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" id="rsSsExportXlsxBtn">Excel report</button>
+        <button type="button" class="btn-soft" id="rsSsExportPdfBtn">Layered PDF</button>
+        <button type="button" class="btn-accent" data-close-dialog="rsSsDialog">Close</button>
+      </div>
+    </dialog>
+
+    <!-- 6. Plot Studio Dialog -->
+    <dialog id="plotStudioDialog" class="bm-dialog bm-dialog-wide">
+      <h2 class="dialog-title">Plot Studio</h2>
+      <p class="dialog-subtitle">Inspect, retain, or merge plots across RS and SS layers into Worked Plots.</p>
+      <div class="field-grid-2" style="margin-bottom:8px;">
+        <div><label class="field-label" for="psLayerSelect">Source layer</label><select id="psLayerSelect" class="select-input"></select></div>
+        <div><label class="field-label" for="psPlotsInput">Plot numbers (comma separated)</label><input type="text" id="psPlotsInput" class="text-input" placeholder="e.g. 1, 2, 3" /></div>
+      </div>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <button type="button" class="btn-soft btn-xs" id="psRetainBtn">Retain unchanged</button>
+        <button type="button" class="btn-soft btn-xs" id="psMergeBtn">Merge RS → 1 SS</button>
+      </div>
+      <div id="psPreviewBox" class="calc-result-box" hidden></div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="plotStudioDialog">Cancel</button>
+        <button type="button" class="btn-accent" id="psApplyBtn">Confirm and apply</button>
+      </div>
+    </dialog>
+
+    <!-- 7. Excel Mapping Dialog -->
+    <dialog id="excelMappingDialog" class="bm-dialog bm-dialog-wide">
+      <div class="calc-eyebrow">EXCEL MAPPING</div>
+      <h2 class="dialog-title">Adjust plot geometry</h2>
+      <p class="dialog-subtitle">Upload your plot list (first worksheet · up to 8 MB) and match columns against RS / SS vector layers.</p>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <label class="btn-accent btn-xs" for="emFileInput" style="cursor:pointer;">Choose Excel or CSV</label>
+        <input type="file" id="emFileInput" accept=".xlsx,.xls,.csv" hidden />
+        <button type="button" class="btn-soft btn-xs" id="emTplXlsxBtn">↓ Excel template</button>
+        <button type="button" class="btn-soft btn-xs" id="emTplCsvBtn">↓ CSV</button>
+      </div>
+      <div class="field-grid-2" id="emColSelects" hidden style="margin-bottom:8px;">
+        <div><label class="field-label" for="emRsPlotCol">RS Plot</label><select id="emRsPlotCol" class="select-input"></select></div>
+        <div><label class="field-label" for="emRsRakbaCol">RS Rakba</label><select id="emRsRakbaCol" class="select-input"></select></div>
+        <div><label class="field-label" for="emSsPlotCol">SS Plot</label><select id="emSsPlotCol" class="select-input"></select></div>
+        <div><label class="field-label" for="emSsRakbaCol">SS Rakba</label><select id="emSsRakbaCol" class="select-input"></select></div>
+      </div>
+      <div id="emTableWrap" class="edit-pdf-body"></div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" id="emRecalcBtn">Recalculate</button>
+        <button type="button" class="btn-accent" data-close-dialog="excelMappingDialog">Close</button>
+      </div>
+    </dialog>
+
+    <!-- 8. Boundary Lock Dialog -->
+    <dialog id="boundaryLockDialog" class="bm-dialog">
+      <h2 class="dialog-title">Boundary lock</h2>
+      <p class="dialog-subtitle">Keep edits within a fixed outline. Locks apply to this PDF page on this device. They won’t print.</p>
+      <div class="studio-card">
+        <div class="studio-card-head">
+          <strong id="blMaujaStatus">Whole mauja · Unlocked</strong>
+          <button type="button" class="btn-soft btn-xs" id="blUnlockMaujaBtn" hidden>Unlock mauja</button>
+        </div>
+        <label class="field-label" for="blSourceSelect">Mauja boundary source</label>
+        <select id="blSourceSelect" class="select-input">
+          <option value="separate">Visible PDF layers · separately</option>
+          <option value="saved">Saved plot outlines</option>
+          <option value="combined">Combine visible PDF layers</option>
+        </select>
+        <div class="btn-row" style="margin-top:6px;">
+          <button type="button" class="btn-accent btn-xs" id="blDetectBtn">Detect mauja boundary</button>
+          <button type="button" class="btn-soft btn-xs" id="blTraceBtn">Trace mauja</button>
+        </div>
+        <div id="blPreviewNav" class="btn-row" style="margin-top:6px;" hidden>
+          <button type="button" class="btn-soft btn-xs" id="blPrevBtn">Previous</button>
+          <span id="blOutlineLabel" class="muted" style="font-size:11.5px;"></span>
+          <button type="button" class="btn-soft btn-xs" id="blNextBtn">Next</button>
+          <button type="button" class="btn-accent btn-xs" id="blLockMaujaBtn">Lock whole mauja</button>
+        </div>
+      </div>
+      <div class="studio-card" style="margin-top:8px;">
+        <strong>Plot lock</strong>
+        <div class="btn-row" style="margin-top:6px;">
+          <button type="button" class="btn-soft btn-xs" id="blLockSelPlotBtn">Use selected plot</button>
+          <button type="button" class="btn-soft btn-xs" id="blCheckBoundariesBtn">Check boundaries</button>
+        </div>
+        <div id="blCheckResult" class="muted" style="font-size:12px;margin-top:6px;"></div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-accent" data-close-dialog="boundaryLockDialog">Done</button>
+      </div>
+    </dialog>
+
+    <!-- 9. Vector PDF Print & Export Studio Dialog -->
+    <dialog id="vectorPdfDialog" class="bm-dialog">
+      <h2 class="dialog-title">Print &amp; export vector PDF</h2>
+      <div class="dialog-form">
+        <label class="field-label" for="vpContentSelect">Print content</label>
+        <select id="vpContentSelect" class="select-input">
+          <option value="all_plots">Full page + survey plots and Batwara</option>
+          <option value="all">Full page · all source layers</option>
+          <option value="plots_only">Survey plots and Batwara only</option>
+          <option value="layers">Choose PDF layers</option>
+        </select>
+        <div id="vpLayersWrap" class="chip-row" hidden></div>
+        <label class="check-label"><input type="checkbox" id="vpIncludeMeasCheck" checked /> Include measurement lines with survey plots</label>
+        <div class="field-grid-2">
+          <div>
+            <label class="field-label" for="vpPaperSelect">Paper</label>
+            <select id="vpPaperSelect" class="select-input">
+              <option value="original">Original</option>
+              <option value="A0">A0</option><option value="A1">A1</option><option value="A2">A2</option>
+              <option value="A3">A3</option><option value="A4">A4</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="vpOrientSelect">Orientation</label>
+            <select id="vpOrientSelect" class="select-input">
+              <option value="auto">Auto</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-grid-2">
+          <div><label class="field-label" for="vpMarginInput">Margin mm</label><input type="number" id="vpMarginInput" class="text-input" value="0" min="0" max="50" /></div>
+          <div class="checkbox-align"><label class="check-label"><input type="checkbox" id="vpBlackOnlyCheck" /> Black lines and text</label></div>
+        </div>
+        <label class="check-label"><input type="checkbox" id="vpOrigStylesCheck" checked /> Use original layer styles</label>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="vectorPdfDialog">Cancel</button>
+        <button type="button" class="btn-soft" id="vpPreviewBtn">Preview PDF</button>
+        <button type="button" class="btn-accent" id="vpDownloadBtn">Download PDF</button>
+      </div>
+    </dialog>
+
+    <!-- 10. Land Measurement Report Dialog -->
+    <dialog id="landReportDialog" class="bm-dialog bm-dialog-wide">
+      <h2 class="dialog-title">Land measurement report</h2>
+      <div class="field-grid-2">
+        <div><label class="field-label" for="lrOfficeInput">Office name</label><input type="text" id="lrOfficeInput" class="text-input" placeholder="Office or firm name" /></div>
+        <div><label class="field-label" for="lrOfficeColor">Heading colour</label><input type="color" id="lrOfficeColor" class="color-dot" value="#27265c" /></div>
+        <div><label class="field-label" for="lrMauzaInput">Mauza (village)</label><input type="text" id="lrMauzaInput" class="text-input" /></div>
+        <div><label class="field-label" for="lrThanaInput">Thana no.</label><input type="text" id="lrThanaInput" class="text-input" /></div>
+        <div><label class="field-label" for="lrAnchalInput">Anchal</label><input type="text" id="lrAnchalInput" class="text-input" /></div>
+        <div><label class="field-label" for="lrDistrictInput">District</label><input type="text" id="lrDistrictInput" class="text-input" /></div>
+        <div><label class="field-label" for="lrKhataInput">Khata no.</label><input type="text" id="lrKhataInput" class="text-input" /></div>
+        <div><label class="field-label" for="lrSigNameInput">Surveyor name</label><input type="text" id="lrSigNameInput" class="text-input" /></div>
+      </div>
+      <div class="field-grid-2" style="margin-top:8px;">
+        <div><label class="field-label" for="lrChauN">North</label><input type="text" id="lrChauN" class="text-input" /></div>
+        <div><label class="field-label" for="lrChauS">South</label><input type="text" id="lrChauS" class="text-input" /></div>
+        <div><label class="field-label" for="lrChauE">East</label><input type="text" id="lrChauE" class="text-input" /></div>
+        <div><label class="field-label" for="lrChauW">West</label><input type="text" id="lrChauW" class="text-input" /></div>
+      </div>
+      <label class="field-label" for="lrNotesInput" style="margin-top:8px;">Notes</label>
+      <textarea id="lrNotesInput" class="text-input notes-textarea" rows="3">1. Area calculated from traced PDF geometry at the stated scale.
+2. Verify field boundaries with original survey records.
+3. Prepared using BhuMitra PDF Studio.</textarea>
+      <div class="btn-row" style="margin-top:8px;">
+        <label class="check-label"><input type="checkbox" id="lrCalcPagesCheck" checked /> Include calculation pages</label>
+        <label class="check-label"><input type="checkbox" id="lrFooterCheck" checked /> BhuMitra footer with link</label>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="landReportDialog">Cancel</button>
+        <button type="button" class="btn-soft" id="lrWordBtn">Word (.doc)</button>
+        <button type="button" class="btn-accent" id="lrPrintBtn">Print / PDF</button>
+      </div>
+    </dialog>
+
+    <!-- 11. Plot Only (Blank Paper) Modal -->
+    <dialog id="plotOnlyDialog" class="bm-dialog bm-dialog-wide">
+      <h2 class="dialog-title">Plot only (blank paper)</h2>
+      <div class="field-grid-2" style="margin-bottom:8px;">
+        <div>
+          <label class="field-label" for="poScopeSelect">Plots</label>
+          <select id="poScopeSelect" class="select-input">
+            <option value="all">All shown</option>
+            <option value="selected">Selected plot(s)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="poPaperSelect">Paper</label>
+          <select id="poPaperSelect" class="select-input">
+            <option value="A4">A4</option><option value="A3">A3</option>
+            <option value="Letter">Letter</option><option value="Legal">Legal</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="poOrientSelect">Orientation</label>
+          <select id="poOrientSelect" class="select-input">
+            <option value="auto">Auto</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="poScaleSelect">Scale</label>
+          <select id="poScaleSelect" class="select-input">
+            <option value="fit">Fit to page</option><option value="500">1 : 500</option>
+            <option value="1000">1 : 1,000</option><option value="2000">1 : 2,000</option>
+            <option value="3960">1 : 3,960</option><option value="5000">1 : 5,000</option>
+          </select>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <label class="check-label"><input type="checkbox" id="poSideLengthsCheck" checked /> Side lengths</label>
+        <label class="check-label"><input type="checkbox" id="poCornerNamesCheck" checked /> Corner names</label>
+        <label class="check-label"><input type="checkbox" id="poSplitCheck" /> Split of selected plot</label>
+      </div>
+      <div id="poPreviewWrap" style="border:1px solid #dce2ee;border-radius:10px;background:#ffffff;padding:12px;text-align:center;min-height:220px;"></div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="plotOnlyDialog">Cancel</button>
+        <button type="button" class="btn-soft" id="poImageBtn">Image</button>
+        <button type="button" class="btn-soft" id="poPdfBtn">PDF</button>
+        <button type="button" class="btn-accent" id="poPrintBtn">Print</button>
       </div>
     </dialog>
 

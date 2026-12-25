@@ -1,0 +1,829 @@
+// Wires all live BhuMitra studio modals: Manage PDF layers, Edit PDF CAD bar, Offset, +Text (Hindi terms),
+// Modify geometry, RS→SS reconciliation, Plot Studio, Excel Mapping, Excel scale, Boundary lock,
+// Vector PDF print studio, Records/GPS/Backup, and Land Measurement Report.
+
+import {
+  AREA_UNITS,
+  areaToSqFt,
+  sqFtToArea,
+  formatArea,
+  formatAreaNumber,
+} from './units.js';
+import {
+  polygonAreaPx,
+  mergePolygonsHull,
+  normalizeDigits,
+  feetPerPixelFromScale,
+} from './geometry.js';
+import {
+  reconcileLayers,
+  offsetPolygonRadial,
+  transformPolygon,
+  detectMaujaOutlines,
+  checkBoundariesReport,
+} from './reconcile.js';
+import {
+  parseSpreadsheetFile,
+  autoMapColumns,
+  downloadExcelTemplate,
+  exportReconciliationXlsx,
+  estimateScaleFromExcel,
+  loadExcelRecords,
+  saveExcelRecords,
+} from './excelUtils.js';
+import {
+  exportVectorPdf,
+  exportXlsxRegister,
+  openPrintableReport,
+  exportWordReport,
+} from './exports.js';
+import { downloadJsonBackup } from './storage.js';
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+export function initStudioModals(ctx) {
+  const {
+    $,
+    state,
+    showToast,
+    setStatus,
+    pushUndo,
+    persistProject,
+    renderAll,
+    drawCanvas,
+    addPlot,
+    focusOnPolygon,
+    fitWholeMap,
+    setTool,
+  } = ctx;
+
+  let editPdfMode = 'select';
+  let lastReconcileItems = [];
+  let maujaCandidates = [];
+  let maujaCandIdx = 0;
+  let exScaleParsed = null;
+  let exScaleComputed = null;
+  let emParsed = null;
+
+  const getAllLayers = () => state.sheets.flatMap((s) => s.layers || []);
+
+  // ---------- 1. Manage PDF layers modal ----------
+  function renderPdfLayersModal() {
+    const wrap = $('pdfLayersCards');
+    wrap.innerHTML = '';
+    const layers = getAllLayers();
+    if (!layers.length) {
+      wrap.innerHTML = '<p class="muted">No embedded PDF vector layers on this sheet.</p>';
+      return;
+    }
+    layers.forEach((l, idx) => {
+      const card = document.createElement('div');
+      card.className = 'layer-style-card';
+      card.innerHTML = `
+        <div class="layer-style-head">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="layer-dot" style="background:${l.color}"></span>
+            <strong>${escapeHtml(l.name)}</strong>
+            <span class="muted">(${(l.plots || []).length} plots)</span>
+          </div>
+          <button type="button" class="btn-soft btn-xs pl-reset-btn" data-idx="${idx}">Reset style</button>
+        </div>
+        <div class="layer-style-controls">
+          <label class="check-label"><input type="checkbox" class="pl-show" data-idx="${idx}" ${l.visible !== false ? 'checked' : ''} /> Show</label>
+          <label class="check-label"><input type="checkbox" class="pl-lock" data-idx="${idx}" ${l.locked ? 'checked' : ''} /> Lock</label>
+          <label class="check-label"><input type="checkbox" class="pl-print" data-idx="${idx}" ${l.print !== false ? 'checked' : ''} /> Print</label>
+          <label class="inline-field">Opacity <input type="range" class="pl-opacity" data-idx="${idx}" min="0" max="100" value="${Math.round((l.opacity ?? 1) * 100)}" style="width:64px" /></label>
+          <label class="inline-field">Line mm <input type="number" class="text-input pl-mm" data-idx="${idx}" step="0.1" min="0.1" max="5" placeholder="PDF" value="${l.lineMm || ''}" style="width:58px;padding:2px 4px" /></label>
+          <label class="inline-field">Ink <input type="color" class="color-dot pl-ink" data-idx="${idx}" value="${l.color || '#000000'}" /></label>
+        </div>`;
+      wrap.appendChild(card);
+    });
+    wrap.querySelectorAll('.pl-reset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const l = layers[Number(btn.dataset.idx)];
+        l.opacity = 1;
+        l.lineMm = null;
+        l.color = l.originalColor || l.color;
+        l.visible = true;
+        l.print = true;
+        l.locked = false;
+        renderPdfLayersModal();
+      });
+    });
+  }
+
+  $('managePdfLayersBtn').addEventListener('click', () => {
+    renderPdfLayersModal();
+    $('pdfLayersDialog').showModal();
+  });
+  $('plShowAllBtn').addEventListener('click', () => {
+    getAllLayers().forEach((l) => (l.visible = true));
+    renderPdfLayersModal();
+  });
+  $('plIsolateBtn').addEventListener('click', () => {
+    const layers = getAllLayers();
+    layers.forEach((l, i) => (l.visible = i === 0));
+    renderPdfLayersModal();
+  });
+  $('plPrintVisibleBtn').addEventListener('click', () => {
+    getAllLayers().forEach((l) => (l.print = l.visible !== false));
+    renderPdfLayersModal();
+  });
+  $('plApplyBtn').addEventListener('click', () => {
+    const layers = getAllLayers();
+    document.querySelectorAll('.pl-show').forEach((el) => { layers[Number(el.dataset.idx)].visible = el.checked; });
+    document.querySelectorAll('.pl-lock').forEach((el) => { layers[Number(el.dataset.idx)].locked = el.checked; });
+    document.querySelectorAll('.pl-print').forEach((el) => { layers[Number(el.dataset.idx)].print = el.checked; });
+    document.querySelectorAll('.pl-opacity').forEach((el) => { layers[Number(el.dataset.idx)].opacity = Number(el.value) / 100; });
+    document.querySelectorAll('.pl-mm').forEach((el) => { layers[Number(el.dataset.idx)].lineMm = parseFloat(el.value) || null; });
+    document.querySelectorAll('.pl-ink').forEach((el) => { layers[Number(el.dataset.idx)].color = el.value; });
+    $('pdfLayersDialog').close();
+    renderAll();
+    showToast('PDF layer styles updated.');
+  });
+
+  // ---------- 2. Edit PDF Inline CAD Bar ----------
+  function syncEditPdfBar() {
+    const sel = $('epbLayerSelect');
+    sel.innerHTML = '';
+    getAllLayers().forEach((l) => {
+      sel.add(new Option(`${l.name} · ${(l.plots || []).length}`, l.id));
+    });
+    $('epbPlotsCountBtn').textContent = `Plots (${state.plots.length})`;
+  }
+
+  $('editPdfToolBtn').addEventListener('click', () => {
+    const bar = $('editPdfBar');
+    bar.hidden = !bar.hidden;
+    if (!bar.hidden) {
+      syncEditPdfBar();
+      setStatus('Edit PDF active: pick objects, place + Text annotations, Offset, Modify, RS → SS, or Excel Mapping.');
+    } else {
+      state.editPdfTextMode = false;
+      setTool('pan');
+    }
+  });
+  $('epbCloseBtn').addEventListener('click', () => {
+    $('editPdfBar').hidden = true;
+    $('epbTextBar').hidden = true;
+    $('epbOffsetBar').hidden = true;
+    $('epbCadOptsBar').hidden = true;
+    state.editPdfTextMode = false;
+    setTool('pan');
+  });
+  $('epbVectorPdfBtn').addEventListener('click', () => openVectorPdfDialog());
+  $('epbPlotsCountBtn').addEventListener('click', () => {
+    $('workbench').classList.remove('hide-plots');
+    $('togglePlotsBtn').classList.add('active');
+    ctx.setResultTab?.('plots');
+  });
+  $('epbCadOptsToggleBtn').addEventListener('click', () => {
+    $('epbCadOptsBar').hidden = !$('epbCadOptsBar').hidden;
+  });
+  $('epbFitSheetBtn').addEventListener('click', fitWholeMap);
+  $('epbZoomSelBtn').addEventListener('click', () => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (sel) focusOnPolygon(sel.pts);
+    else showToast('Select a plot first.');
+  });
+  $('epbAddToPlotsBtn').addEventListener('click', () => {
+    $('editPdfBar').hidden = true;
+    setTool('autodetect');
+    showToast('Click inside any vector plot to add it to Worked Plots.');
+  });
+  $('epbResetObjBtn').addEventListener('click', () => {
+    state.highlightedPlotName = null;
+    state.selectedVertexIdx = null;
+    drawCanvas();
+    showToast('Selection reset.');
+  });
+
+  document.querySelectorAll('.epb-btn[data-epb-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      editPdfMode = btn.dataset.epbMode;
+      document.querySelectorAll('.epb-btn[data-epb-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+      $('epbTextBar').hidden = editPdfMode !== 'addText';
+      state.editPdfTextMode = editPdfMode === 'addText';
+      if (editPdfMode === 'drawLine') setTool('draw');
+      else if (editPdfMode === 'addText') {
+        setTool('addText');
+        setStatus('Click on the map to place text annotation.');
+      } else {
+        setTool('pan');
+      }
+    });
+  });
+
+  $('epbHindiTermsSelect').addEventListener('change', (e) => {
+    if (e.target.value) $('epbTextInput').value = e.target.value;
+  });
+  $('epbNumDevaBtn').addEventListener('click', () => {
+    const map = { 0: '०', 1: '१', 2: '२', 3: '३', 4: '४', 5: '५', 6: '६', 7: '७', 8: '८', 9: '९' };
+    $('epbTextInput').value = $('epbTextInput').value.replace(/\d/g, (d) => map[d]);
+  });
+  $('epbNumAsciiBtn').addEventListener('click', () => {
+    $('epbTextInput').value = normalizeDigits($('epbTextInput').value);
+  });
+  $('epbTextDoneBtn').addEventListener('click', () => {
+    $('epbTextBar').hidden = true;
+    state.editPdfTextMode = false;
+    setTool('pan');
+  });
+
+  // Offset subbar
+  $('epbOffsetBtn').addEventListener('click', () => {
+    $('epbOffsetBar').hidden = !$('epbOffsetBar').hidden;
+  });
+  $('epbOffsetDoneBtn').addEventListener('click', () => { $('epbOffsetBar').hidden = true; });
+  $('epbOffsetApplyBtn').addEventListener('click', () => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (!sel) { showToast('Select a plot first.'); return; }
+    const dir = Number($('epbOffsetDirSelect').value) || -1;
+    const distFt = parseFloat($('epbOffsetDistInput').value) || 10;
+    const deltaPx = (distFt / feetPerPixelFromScale(state.scaleDenom)) * dir;
+    const pts = offsetPolygonRadial(sel.pts, deltaPx);
+    addPlot(pts, `${sel.name}-off`, '#0d9488', sel.layer || '');
+  });
+
+  // ---------- 3. Modify PDF Geometry Modal ----------
+  $('epbModifyBtn').addEventListener('click', () => {
+    if (!state.selectedPlotId) { showToast('Select a plot first.'); return; }
+    $('modifyDialog').showModal();
+  });
+  $('modOpSelect').addEventListener('change', (e) => {
+    const op = e.target.value;
+    $('modMoveFields').hidden = !['move', 'copy', 'shiftEdge'].includes(op);
+    $('modAngleWrap').hidden = op !== 'rotate';
+    $('modFactorWrap').hidden = op !== 'scale';
+  });
+  $('modApplyBtn').addEventListener('click', () => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (!sel) return;
+    const op = $('modOpSelect').value;
+    const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
+    const dx = (parseFloat($('modDxInput').value) || 0) / ftPerPx;
+    const dy = (parseFloat($('modDyInput').value) || 0) / ftPerPx;
+    const angle = parseFloat($('modAngleInput').value) || 0;
+    const factor = parseFloat($('modFactorInput').value) || 1;
+    const nextPts = transformPolygon(sel.pts, op, { dx, dy, angle, factor, edgeIdx: 0 });
+    if (op === 'copy') {
+      addPlot(nextPts, `${sel.name}-copy`, sel.color, sel.layer || '');
+    } else {
+      pushUndo();
+      sel.pts = nextPts;
+      persistProject();
+      renderAll();
+    }
+    $('modifyDialog').close();
+    showToast(`Applied ${op} to Plot ${sel.name}.`);
+  });
+
+  // ---------- 4. RS → SS Reconciliation Modal ----------
+  function populateLayerSelect(sel, defaultIdx = 0) {
+    sel.innerHTML = '';
+    const layers = getAllLayers();
+    layers.forEach((l) => sel.add(new Option(`${l.name} (${(l.plots || []).length})`, l.id)));
+    if (layers[defaultIdx]) sel.value = layers[defaultIdx].id;
+  }
+
+  function renderRsSsResults() {
+    const filter = normalizeDigits($('rsSsFilterInput').value || '').trim().toLowerCase();
+    const cat = $('rsSsCatSelect').value;
+    const list = $('rsSsResultsList');
+    const sumRow = $('rsSsSummaryRow');
+
+    const counts = {};
+    lastReconcileItems.forEach((it) => { counts[it.category] = (counts[it.category] || 0) + 1; });
+    sumRow.innerHTML = Object.entries(counts)
+      .map(([k, v]) => `<span class="cat-pill ${k === 'Subdivision' ? 'sub' : k === 'Merger' ? 'merge' : k === 'One to one' || k === 'Unchanged' ? 'ok' : ''}">${k}: ${v}</span>`)
+      .join('');
+
+    const shown = lastReconcileItems.filter((it) => {
+      if (cat !== 'all' && it.category !== cat) return false;
+      if (filter && !`${it.rsName} ${it.ssNames.join(' ')}`.toLowerCase().includes(filter)) return false;
+      return true;
+    });
+
+    list.innerHTML = '';
+    if (!shown.length) {
+      list.innerHTML = '<p class="muted">No matching RS→SS items. Click Review sheet to analyze layers.</p>';
+      return;
+    }
+    shown.slice(0, 60).forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'rs-ss-row';
+      row.style.flexDirection = 'column';
+      row.style.alignItems = 'stretch';
+      const pillClass = it.category === 'Subdivision' ? 'sub' : it.category === 'Merger' ? 'merge' : 'ok';
+
+      const top = document.createElement('div');
+      top.style.display = 'flex';
+      top.style.alignItems = 'center';
+      top.style.justifyContent = 'space-between';
+      top.style.gap = '6px';
+
+      const left = document.createElement('div');
+      left.style.display = 'flex';
+      left.style.alignItems = 'center';
+      left.style.gap = '6px';
+      const inc = document.createElement('input');
+      inc.type = 'checkbox';
+      inc.checked = it.include !== false;
+      inc.addEventListener('change', () => { it.include = inc.checked; });
+      const info = document.createElement('div');
+      info.innerHTML = `<strong>RS ${escapeHtml(it.rsName)}</strong> <span class="cat-pill ${pillClass}">${it.category}</span><div class="muted">${it.rsDec.toFixed(2)} dec → SS: ${escapeHtml(it.ssNames.join(', ') || 'none')} (${it.ssDec.toFixed(2)} dec)</div>`;
+      left.append(inc, info);
+
+      const showBtn = document.createElement('button');
+      showBtn.type = 'button'; showBtn.className = 'btn-soft btn-xs'; showBtn.textContent = 'Show';
+      showBtn.addEventListener('click', () => {
+        state.highlightedPlotName = it.rsName;
+        focusOnPolygon(it.rsPts);
+        $('rsSsDialog').close();
+      });
+      top.append(left, showBtn);
+
+      const bottom = document.createElement('div');
+      bottom.style.display = 'flex';
+      bottom.style.gap = '6px';
+      const decSel = document.createElement('select');
+      decSel.className = 'select-xs';
+      ['Review match', 'Keep SS', 'Development'].forEach((opt) => decSel.add(new Option(opt, opt)));
+      decSel.value = it.decision || 'Review match';
+      decSel.addEventListener('change', () => { it.decision = decSel.value; });
+      const noteInp = document.createElement('input');
+      noteInp.type = 'text';
+      noteInp.className = 'text-input flex-1';
+      noteInp.style.padding = '3px 6px';
+      noteInp.style.fontSize = '11.5px';
+      noteInp.placeholder = 'Survey note…';
+      noteInp.value = it.note || '';
+      noteInp.addEventListener('input', () => { it.note = noteInp.value; });
+      bottom.append(decSel, noteInp);
+
+      row.append(top, bottom);
+      list.appendChild(row);
+    });
+  }
+
+  $('epbRsSsBtn').addEventListener('click', () => {
+    populateLayerSelect($('rsLayerSelect'), 0);
+    populateLayerSelect($('ssLayerSelect'), Math.min(1, getAllLayers().length - 1));
+    renderRsSsResults();
+    $('rsSsDialog').showModal();
+  });
+  $('rsSsReviewBtn').addEventListener('click', () => {
+    const layers = getAllLayers();
+    const rsL = layers.find((l) => l.id === $('rsLayerSelect').value);
+    const ssL = layers.find((l) => l.id === $('ssLayerSelect').value);
+    if (!rsL || !ssL) { showToast('Load a multi-layer PDF first.'); return; }
+    lastReconcileItems = reconcileLayers(rsL.plots, ssL.plots, state.scaleDenom, state.units, 250);
+    renderRsSsResults();
+    showToast(`Reviewed ${lastReconcileItems.length} RS plots.`);
+  });
+  $('rsSsFilterInput').addEventListener('input', renderRsSsResults);
+  $('rsSsCatSelect').addEventListener('change', renderRsSsResults);
+  $('rsSsExportXlsxBtn').addEventListener('click', () => exportReconciliationXlsx(lastReconcileItems));
+  $('rsSsExportPdfBtn').addEventListener('click', () => exportVectorPdf(state, { content: 'all_plots' }));
+
+  // ---------- 5. Plot Studio Modal ----------
+  $('epbPlotStudioBtn').addEventListener('click', () => {
+    populateLayerSelect($('psLayerSelect'), 0);
+    $('psPreviewBox').hidden = true;
+    $('plotStudioDialog').showModal();
+  });
+  let psAction = 'retain';
+  $('psRetainBtn').addEventListener('click', () => { psAction = 'retain'; $('psPreviewBox').hidden = false; $('psPreviewBox').textContent = 'Mode: Retain selected plots as individual Worked Plots.'; });
+  $('psMergeBtn').addEventListener('click', () => { psAction = 'merge'; $('psPreviewBox').hidden = false; $('psPreviewBox').textContent = 'Mode: Merge selected plots into one combined Worked Plot.'; });
+  $('psApplyBtn').addEventListener('click', () => {
+    const layer = getAllLayers().find((l) => l.id === $('psLayerSelect').value);
+    if (!layer) return;
+    const names = normalizeDigits($('psPlotsInput').value || '').split(/[,\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const matched = (layer.plots || []).filter((p) => names.includes(normalizeDigits(p.name).toLowerCase()));
+    if (!matched.length) { showToast('No matching plot numbers on selected layer.'); return; }
+    if (psAction === 'merge' && matched.length >= 2) {
+      addPlot(mergePolygonsHull(matched.map((p) => p.pts)), `Merged-${matched.map((p) => p.name).join('+')}`, '#454694', layer.name);
+    } else {
+      matched.forEach((p) => addPlot(p.pts, p.name, layer.color, layer.name));
+    }
+    $('plotStudioDialog').close();
+  });
+
+  // ---------- 6. Excel Mapping Modal ----------
+  function renderEmTable() {
+    const wrap = $('emTableWrap');
+    if (!emParsed) { wrap.innerHTML = '<p class="muted">Upload an Excel or CSV file to inspect mapped rows.</p>'; return; }
+    const rsC = $('emRsPlotCol').value, rsR = $('emRsRakbaCol').value, ssC = $('emSsPlotCol').value, ssR = $('emSsRakbaCol').value;
+    wrap.innerHTML = `<table class="conv-table"><thead><tr><th>RS Plot</th><th>RS Rakba</th><th>SS Plot</th><th>SS Rakba</th></tr></thead><tbody>${emParsed.rows
+      .slice(0, 40)
+      .map((r) => `<tr><td>${escapeHtml(r[rsC] ?? '')}</td><td>${escapeHtml(r[rsR] ?? '')}</td><td>${escapeHtml(r[ssC] ?? '')}</td><td>${escapeHtml(r[ssR] ?? '')}</td></tr>`)
+      .join('')}</tbody></table>`;
+  }
+  $('epbExcelMapBtn').addEventListener('click', () => { renderEmTable(); $('excelMappingDialog').showModal(); });
+  $('emTplXlsxBtn').addEventListener('click', () => downloadExcelTemplate('xlsx', 'mapping'));
+  $('emTplCsvBtn').addEventListener('click', () => downloadExcelTemplate('csv', 'mapping'));
+  $('emFileInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      emParsed = await parseSpreadsheetFile(file);
+      const map = autoMapColumns(emParsed.headers);
+      ['emRsPlotCol', 'emRsRakbaCol', 'emSsPlotCol', 'emSsRakbaCol'].forEach((id) => {
+        const s = $(id); s.innerHTML = '<option value="">—</option>';
+        emParsed.headers.forEach((h) => s.add(new Option(h, h)));
+      });
+      $('emRsPlotCol').value = map.rsPlot;
+      $('emRsRakbaCol').value = map.rsRakba;
+      $('emSsPlotCol').value = map.ssPlot;
+      $('emSsRakbaCol').value = map.ssRakba;
+      $('emColSelects').hidden = false;
+      renderEmTable();
+      showToast(`Loaded ${emParsed.rows.length} Excel rows.`);
+    } catch (err) {
+      showToast(err.message);
+    }
+    e.target.value = '';
+  });
+  $('emRecalcBtn').addEventListener('click', renderEmTable);
+
+  // ---------- 7. Excel Scale Modal ----------
+  function recalcExcelScale() {
+    if (!exScaleParsed) return;
+    const layer = getAllLayers().find((l) => l.id === $('exScaleLayerSelect').value);
+    const unit = $('exScaleUnitSelect').value || 'decimal';
+    const res = estimateScaleFromExcel(exScaleParsed.rows, $('exScalePlotCol').value, $('exScaleRakbaCol').value, unit, layer?.plots || [], state.units);
+    exScaleComputed = res;
+    const box = $('exScaleResultBox');
+    if (res.medianDenom) {
+      box.hidden = false;
+      box.innerHTML = `<strong>Estimated scale: 1:${res.medianDenom}</strong><br>Matched ${res.samples.length} plot(s) from Excel.`;
+      $('exScaleApplyBtn').disabled = false;
+    } else {
+      box.hidden = false;
+      box.innerHTML = 'No matching plot numbers found between Excel and the selected layer.';
+      $('exScaleApplyBtn').disabled = true;
+    }
+  }
+  $('excelScaleBtn').addEventListener('click', () => {
+    populateLayerSelect($('exScaleLayerSelect'), 0);
+    const us = $('exScaleUnitSelect');
+    if (!us.options.length) AREA_UNITS.forEach((u) => us.add(new Option(u.label, u.id)));
+    us.value = 'decimal';
+    $('excelScaleDialog').showModal();
+  });
+  $('exScaleTemplateBtn').addEventListener('click', () => downloadExcelTemplate('xlsx', 'mapping'));
+  $('exScaleFileInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      exScaleParsed = await parseSpreadsheetFile(file);
+      const map = autoMapColumns(exScaleParsed.headers);
+      ['exScalePlotCol', 'exScaleRakbaCol'].forEach((id) => {
+        const s = $(id); s.innerHTML = '';
+        exScaleParsed.headers.forEach((h) => s.add(new Option(h, h)));
+      });
+      if (map.rsPlot) $('exScalePlotCol').value = map.rsPlot;
+      if (map.rsRakba) $('exScaleRakbaCol').value = map.rsRakba;
+      if (map.rsUnit) $('exScaleUnitSelect').value = map.rsUnit;
+      $('exScaleMapCols').hidden = false;
+      recalcExcelScale();
+    } catch (err) {
+      showToast(err.message);
+    }
+    e.target.value = '';
+  });
+  $('exScalePlotCol').addEventListener('change', recalcExcelScale);
+  $('exScaleRakbaCol').addEventListener('change', recalcExcelScale);
+  $('exScaleUnitSelect').addEventListener('change', recalcExcelScale);
+  $('exScaleLayerSelect').addEventListener('change', recalcExcelScale);
+  $('exScaleApplyBtn').addEventListener('click', () => {
+    if (!exScaleComputed?.medianDenom) return;
+    pushUndo();
+    state.scaleDenom = exScaleComputed.medianDenom;
+    state.scaleConfirmed = true;
+    persistProject();
+    renderAll();
+    $('excelScaleDialog').close();
+    showToast(`Applied Excel scale: 1:${state.scaleDenom}`);
+  });
+
+  // ---------- 8. Boundary Lock Modal ----------
+  function refreshBoundaryLockUI() {
+    $('blMaujaStatus').textContent = state.boundaryLocked ? 'Whole mauja · Locked' : 'Whole mauja · Unlocked';
+    $('blUnlockMaujaBtn').hidden = !state.boundaryLocked;
+  }
+  $('boundaryLockBtn').addEventListener('click', (e) => {
+    e.stopImmediatePropagation();
+    refreshBoundaryLockUI();
+    $('boundaryLockDialog').showModal();
+  }, true);
+  $('blUnlockMaujaBtn').addEventListener('click', () => {
+    state.boundaryLocked = false;
+    state.maujaBoundary = null;
+    refreshBoundaryLockUI();
+    renderAll();
+  });
+  $('blDetectBtn').addEventListener('click', () => {
+    maujaCandidates = detectMaujaOutlines(getAllLayers(), state.plots, $('blSourceSelect').value);
+    maujaCandIdx = 0;
+    if (!maujaCandidates.length) { showToast('No visible layer outlines found.'); return; }
+    state.maujaBoundary = maujaCandidates[0].pts;
+    $('blPreviewNav').hidden = false;
+    $('blOutlineLabel').textContent = `${maujaCandidates[0].label} (1/${maujaCandidates.length})`;
+    drawCanvas();
+  });
+  $('blPrevBtn').addEventListener('click', () => {
+    if (!maujaCandidates.length) return;
+    maujaCandIdx = (maujaCandIdx - 1 + maujaCandidates.length) % maujaCandidates.length;
+    state.maujaBoundary = maujaCandidates[maujaCandIdx].pts;
+    $('blOutlineLabel').textContent = `${maujaCandidates[maujaCandIdx].label} (${maujaCandIdx + 1}/${maujaCandidates.length})`;
+    drawCanvas();
+  });
+  $('blNextBtn').addEventListener('click', () => {
+    if (!maujaCandidates.length) return;
+    maujaCandIdx = (maujaCandIdx + 1) % maujaCandidates.length;
+    state.maujaBoundary = maujaCandidates[maujaCandIdx].pts;
+    $('blOutlineLabel').textContent = `${maujaCandidates[maujaCandIdx].label} (${maujaCandIdx + 1}/${maujaCandidates.length})`;
+    drawCanvas();
+  });
+  $('blLockMaujaBtn').addEventListener('click', () => {
+    if (!state.maujaBoundary) return;
+    state.boundaryLocked = true;
+    const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
+    state.maujaTargetSqFt = polygonAreaPx(state.maujaBoundary) * ftPerPx * ftPerPx;
+    refreshBoundaryLockUI();
+    persistProject();
+    renderAll();
+    showToast('Whole mauja boundary locked.');
+  });
+  $('blTraceBtn').addEventListener('click', () => {
+    $('boundaryLockDialog').close();
+    setTool('draw');
+    state.maujaBoundaryMode = true;
+    setStatus('Trace the Mauja boundary. Double-click or press Enter to lock.');
+  });
+  $('blLockSelPlotBtn').addEventListener('click', () => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (!sel) { showToast('Select a plot first.'); return; }
+    sel.locked = true;
+    persistProject();
+    renderAll();
+    showToast(`Plot ${sel.name} locked.`);
+  });
+  $('blCheckBoundariesBtn').addEventListener('click', () => {
+    const rep = checkBoundariesReport(state.plots, state.maujaBoundary, state.scaleDenom);
+    const lines = [`Overlaps found: ${rep.overlaps.length}`];
+    if (rep.overlaps.length) {
+      state.overlapPoly = rep.overlaps[0].poly;
+      state.overlapLabel = `Overlap: ${formatArea(rep.overlaps[0].sqft, state.units.areaUnit, state.units, state.lang)}`;
+    }
+    if (rep.uncoveredSqFt != null) {
+      lines.push(`Uncovered inside Mauja: ${formatArea(rep.uncoveredSqFt, 'decimal', state.units, state.lang)}`);
+    }
+    $('blCheckResult').textContent = lines.join(' · ');
+    drawCanvas();
+  });
+
+  // ---------- 9. Vector PDF Print & Export Studio Modal ----------
+  function openVectorPdfDialog() {
+    const wrap = $('vpLayersWrap');
+    wrap.innerHTML = '';
+    getAllLayers().forEach((l) => {
+      const lbl = document.createElement('label');
+      lbl.className = 'check-label';
+      lbl.innerHTML = `<input type="checkbox" class="vp-layer-cb" value="${l.id}" ${l.print !== false ? 'checked' : ''} /> ${escapeHtml(l.name)}`;
+      wrap.appendChild(lbl);
+    });
+    $('vectorPdfDialog').showModal();
+  }
+  $('vpContentSelect').addEventListener('change', (e) => {
+    $('vpLayersWrap').hidden = e.target.value !== 'layers';
+  });
+  $('vectorPdfBtn').addEventListener('click', (e) => {
+    e.stopImmediatePropagation();
+    openVectorPdfDialog();
+  }, true);
+  const runVpExport = async (previewOnly) => {
+    const selectedLayerIds = [...document.querySelectorAll('.vp-layer-cb:checked')].map((el) => el.value);
+    try {
+      await exportVectorPdf(state, {
+        content: $('vpContentSelect').value,
+        selectedLayerIds,
+        paper: $('vpPaperSelect').value,
+        orientation: $('vpOrientSelect').value,
+        marginMm: Number($('vpMarginInput').value) || 0,
+        blackOnly: $('vpBlackOnlyCheck').checked,
+        useOriginalStyles: $('vpOrigStylesCheck').checked,
+        includeMeasurements: $('vpIncludeMeasCheck').checked,
+        previewOnly,
+      });
+      if (!previewOnly) showToast('Vector PDF downloaded.');
+    } catch (err) {
+      showToast('PDF export error: ' + err.message);
+    }
+  };
+  $('vpPreviewBtn').addEventListener('click', () => runVpExport(true));
+  $('vpDownloadBtn').addEventListener('click', () => runVpExport(false));
+
+  // ---------- 10. Records · GPS · Backup Modal ----------
+  function renderRecordsTable() {
+    const q = normalizeDigits($('recSearchInput').value || '').trim().toLowerCase();
+    const rows = loadExcelRecords();
+    const wrap = $('recTableWrap');
+    if (!rows.length) {
+      wrap.innerHTML = '<p class="muted">No imported Excel records yet. Use <strong>Import Excel records</strong> to store Khesra/Khata/Rakba locally.</p>';
+      return;
+    }
+    const headers = Object.keys(rows[0]).slice(0, 6);
+    const filtered = rows.filter((r) => !q || Object.values(r).some((v) => String(v).toLowerCase().includes(q)));
+    wrap.innerHTML = `<table class="conv-table"><thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${filtered
+      .slice(0, 40)
+      .map((r) => `<tr>${headers.map((h) => `<td>${escapeHtml(r[h])}</td>`).join('')}</tr>`)
+      .join('')}</tbody></table>`;
+  }
+  $('expBackupBtn').addEventListener('click', (e) => {
+    e.stopImmediatePropagation();
+    renderRecordsTable();
+    $('recordsBackupDialog').showModal();
+  }, true);
+  $('recBackupProjectBtn').addEventListener('click', () => downloadJsonBackup(state));
+  $('recRestoreProjectBtn').addEventListener('click', () => $('restoreFileInput').click());
+  $('recExportXlsxBtn').addEventListener('click', () => exportXlsxRegister(state));
+  $('recTemplateBtn').addEventListener('click', () => downloadExcelTemplate('xlsx', 'records'));
+  $('recSearchInput').addEventListener('input', renderRecordsTable);
+  $('recImportFileInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      saveExcelRecords(parsed.rows);
+      renderRecordsTable();
+      showToast(`Imported ${parsed.rows.length} record rows.`);
+    } catch (err) {
+      showToast(err.message);
+    }
+    e.target.value = '';
+  });
+
+  // ---------- 11. Land Measurement Report Modal & Word export ----------
+  const getReportOpts = () => ({
+    officeName: $('lrOfficeInput').value,
+    officeColor: $('lrOfficeColor').value,
+    mauza: $('lrMauzaInput').value,
+    thanaNo: $('lrThanaInput').value,
+    anchal: $('lrAnchalInput').value,
+    district: $('lrDistrictInput').value,
+    khataNo: $('lrKhataInput').value,
+    signatureName: $('lrSigNameInput').value,
+    chauhaddi: { n: $('lrChauN').value, s: $('lrChauS').value, e: $('lrChauE').value, w: $('lrChauW').value },
+    notes: $('lrNotesInput').value,
+    includeCalcPages: $('lrCalcPagesCheck').checked,
+    includeFooter: $('lrFooterCheck').checked,
+  });
+  function openLandReportModal() {
+    const m = state.sheets[0]?.sheetMeta || {};
+    if (!$('lrMauzaInput').value && m.mauza) $('lrMauzaInput').value = m.mauza;
+    if (!$('lrThanaInput').value && m.thanaNo) $('lrThanaInput').value = m.thanaNo;
+    if (!$('lrAnchalInput').value && m.anchal) $('lrAnchalInput').value = m.anchal;
+    if (!$('lrDistrictInput').value && m.district) $('lrDistrictInput').value = m.district;
+    $('landReportDialog').showModal();
+  }
+  $('expLandReportBtn').addEventListener('click', (e) => {
+    e.stopImmediatePropagation();
+    openLandReportModal();
+  }, true);
+  $('expWordReportBtn').addEventListener('click', () => exportWordReport(state, getReportOpts()));
+  $('lrWordBtn').addEventListener('click', () => exportWordReport(state, getReportOpts()));
+  $('lrPrintBtn').addEventListener('click', () => openPrintableReport(state, $('lrOfficeInput').value || 'Land Measurement Report', getReportOpts()));
+
+  // ---------- 12. Align to red & Line tools in Edit PDF bar ----------
+  $('epbAlignToRedBtn').addEventListener('click', () => {
+    const layers = getAllLayers();
+    if (layers.length < 2) { showToast('Need at least 2 layers (RS & SS) to align.'); return; }
+    const rs = layers.find((l) => /red|cs|rs/i.test(l.name)) || layers[0];
+    const ss = layers.find((l) => l !== rs && (/blue|ss|ass/i.test(l.name) || l.plots?.length)) || layers[1];
+    if (!rs?.plots?.length || !ss?.plots?.length) { showToast('Layers need polygons to align.'); return; }
+    const avgCenter = (plots) => {
+      let sx = 0, sy = 0, n = 0;
+      for (const p of plots) {
+        for (const pt of p.pts) { sx += pt.x; sy += pt.y; n++; }
+      }
+      return n ? { x: sx / n, y: sy / n } : { x: 0, y: 0 };
+    };
+    const cRS = avgCenter(rs.plots);
+    const cSS = avgCenter(ss.plots);
+    ss.offsetX = (ss.offsetX || 0) + (cRS.x - cSS.x);
+    ss.offsetY = (ss.offsetY || 0) + (cRS.y - cSS.y);
+    drawCanvas();
+    persistProject();
+    showToast(`Aligned "${ss.name}" onto "${rs.name}".`);
+  });
+
+  $('epbLineToolsSelect').addEventListener('change', (e) => {
+    const act = e.target.value;
+    if (!act) return;
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (!sel && act !== 'repair') { showToast('Select a plot first.'); e.target.value = ''; return; }
+    if (act === 'delete' && sel) {
+      pushUndo();
+      state.plots = state.plots.filter((p) => p.id !== sel.id);
+      state.selectedPlotId = null;
+      persistProject();
+      renderAll();
+      showToast('Deleted selected polygon.');
+    } else if (act === 'repair') {
+      let fixed = 0;
+      state.plots.forEach((p) => {
+        if (p.pts.length >= 3) {
+          p.pts = p.pts.map((pt) => ({ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 }));
+          fixed++;
+        }
+      });
+      drawCanvas();
+      showToast(`Repaired coordinates on ${fixed} plot(s).`);
+    } else {
+      showToast(`Line tool "${act}" active — drag vertices in Pan mode to adjust.`);
+    }
+    e.target.value = '';
+  });
+
+  // ---------- 13. Dedicated Plot only (blank paper) Modal ----------
+  function renderPlotOnlyPreview() {
+    const wrap = $('poPreviewWrap');
+    const scope = $('poScopeSelect').value;
+    const plots = scope === 'selected' && state.selectedPlotId
+      ? state.plots.filter((p) => p.id === state.selectedPlotId || state.checkedPlotIds.includes(p.id))
+      : state.plots;
+    if (!plots.length) {
+      wrap.innerHTML = '<p class="muted" style="margin:60px 0;">No worked plots yet. Trace or add a plot first.</p>';
+      return;
+    }
+    const allPts = plots.flatMap((p) => p.pts);
+    const minX = Math.min(...allPts.map((p) => p.x));
+    const maxX = Math.max(...allPts.map((p) => p.x));
+    const minY = Math.min(...allPts.map((p) => p.y));
+    const maxY = Math.max(...allPts.map((p) => p.y));
+    const bw = Math.max(20, maxX - minX);
+    const bh = Math.max(20, maxY - minY);
+    const pad = Math.max(bw, bh) * 0.14;
+    const vb = `${minX - pad} ${minY - pad} ${bw + pad * 2} ${bh + pad * 2}`;
+    const showSides = $('poSideLengthsCheck').checked;
+    const showCorners = $('poCornerNamesCheck').checked;
+    const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
+
+    const polysSvg = plots.map((p) => {
+      const ptsStr = p.pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
+      const cx = p.pts.reduce((s, pt) => s + pt.x, 0) / p.pts.length;
+      const cy = p.pts.reduce((s, pt) => s + pt.y, 0) / p.pts.length;
+      const sqft = polygonAreaPx(p.pts) * ftPerPx * ftPerPx;
+      const fs = Math.max(bw, bh) * 0.038;
+      let extra = '';
+      if (showCorners) {
+        p.pts.forEach((pt, i) => {
+          extra += `<circle cx="${pt.x}" cy="${pt.y}" r="${fs * 0.18}" fill="#d95b37" /><text x="${pt.x + fs * 0.25}" y="${pt.y - fs * 0.2}" font-size="${fs * 0.6}" fill="#27265c">P${i + 1}</text>`;
+        });
+      }
+      if (showSides) {
+        p.pts.forEach((pt, i) => {
+          const nxt = p.pts[(i + 1) % p.pts.length];
+          const mx = (pt.x + nxt.x) / 2, my = (pt.y + nxt.y) / 2;
+          const lf = Math.hypot(nxt.x - pt.x, nxt.y - pt.y) * ftPerPx;
+          extra += `<text x="${mx}" y="${my}" font-size="${fs * 0.55}" text-anchor="middle" fill="#334155">${lf.toFixed(1)} ft</text>`;
+        });
+      }
+      return `<polygon points="${ptsStr}" fill="rgba(0,122,99,0.1)" stroke="${p.color || '#007a63'}" stroke-width="${fs * 0.08}" />
+        <text x="${cx}" y="${cy}" font-size="${fs * 0.85}" font-weight="700" text-anchor="middle" fill="#212445">${escapeHtml(p.name)}</text>
+        <text x="${cx}" y="${cy + fs}" font-size="${fs * 0.65}" text-anchor="middle" fill="#007a63">${formatArea(sqft, state.units.areaUnit, state.units, state.lang)}</text>${extra}`;
+    }).join('');
+
+    wrap.innerHTML = `<svg viewBox="${vb}" style="width:100%;max-height:300px;background:#fff;" xmlns="http://www.w3.org/2000/svg">${polysSvg}</svg>`;
+  }
+
+  function openPlotOnlyModal() {
+    renderPlotOnlyPreview();
+    $('plotOnlyDialog').showModal();
+  }
+  $('expPlotOnlyBtn').addEventListener('click', (e) => { e.stopImmediatePropagation(); openPlotOnlyModal(); }, true);
+  $('menuPlotOnlyBtn').addEventListener('click', (e) => { e.stopImmediatePropagation(); openPlotOnlyModal(); }, true);
+  $('menuReportBtn').addEventListener('click', (e) => { e.stopImmediatePropagation(); openLandReportModal(); }, true);
+  ['poScopeSelect', 'poPaperSelect', 'poOrientSelect', 'poScaleSelect', 'poSideLengthsCheck', 'poCornerNamesCheck', 'poSplitCheck'].forEach((id) => {
+    $(id).addEventListener('change', renderPlotOnlyPreview);
+  });
+  $('poPrintBtn').addEventListener('click', () => {
+    const scope = $('poScopeSelect').value;
+    const plots = scope === 'selected' && state.selectedPlotId
+      ? state.plots.filter((p) => p.id === state.selectedPlotId || state.checkedPlotIds.includes(p.id))
+      : state.plots;
+    openPrintableReport({ ...state, plots }, 'Plot Only Sheet');
+  });
+  $('poPdfBtn').addEventListener('click', () => exportVectorPdf(state, { content: 'plots_only', paper: $('poPaperSelect').value, orientation: $('poOrientSelect').value, includeMeasurements: $('poSideLengthsCheck').checked }));
+  $('poImageBtn').addEventListener('click', () => {
+    const svg = $('poPreviewWrap').querySelector('svg');
+    if (!svg) return;
+    const data = new Blob([svg.outerHTML], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(data);
+    const a = document.createElement('a'); a.href = url; a.download = 'bhumitra-plot-only.svg'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  return { syncEditPdfBar };
+}

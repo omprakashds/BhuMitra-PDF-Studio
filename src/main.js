@@ -63,6 +63,7 @@ import {
   exportCsvExcel,
   openPrintableReport,
 } from './exports.js';
+import { initStudioModals } from './studioModals.js';
 
 const PLOT_COLORS = ['#007a63', '#d95b37', '#2563eb', '#7c3aed', '#d97706', '#0d9488', '#be185d'];
 
@@ -563,36 +564,57 @@ function drawLoadedSheets() {
       const ox = sx + (layer.offsetX || 0);
       const oy = sy + (layer.offsetY || 0);
       const stroke = sheet.lineColor && sheet.lineColor !== '#000000' ? sheet.lineColor : layer.color;
+      const dense = (layer.plots || []).length > 400;
+      const showLayerLabels =
+        !sheet.mapOnly && state.options.labels && (!dense || state.view.zoom >= 0.9);
+      const baseLw = layer.lineMm ? layer.lineMm * 3.7795 : (sheet.lineWidth || (dense ? 1.0 : 1.8));
 
+      ctx.save();
+      ctx.globalAlpha = layer.opacity ?? 1;
       for (const lp of layer.plots || []) {
         const isMatched =
           state.highlightedPlotName &&
           state.highlightedPlotName.split(',').map((s) => s.trim().toLowerCase()).includes(String(lp.name).toLowerCase());
 
-        ctx.save();
         ctx.beginPath();
         lp.pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x + ox, p.y + oy) : ctx.lineTo(p.x + ox, p.y + oy)));
         ctx.closePath();
         if (isMatched) {
-          ctx.fillStyle = 'rgba(217, 91, 55, 0.22)';
+          ctx.fillStyle = 'rgba(217, 91, 55, 0.25)';
           ctx.fill();
+          ctx.strokeStyle = '#d95b37';
+          ctx.lineWidth = 2.8 / Math.max(0.5, state.view.zoom * 0.85);
+        } else {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = baseLw / Math.max(0.5, state.view.zoom * 0.85);
         }
-        ctx.strokeStyle = isMatched ? '#d95b37' : stroke;
-        ctx.lineWidth = (isMatched ? 3 : sheet.lineWidth || 1.8) / Math.max(0.5, state.view.zoom * 0.85);
         ctx.stroke();
 
-        if (!sheet.mapOnly && state.options.labels) {
+        if (!lp.unlabeled && (isMatched || showLayerLabels)) {
           const c = polygonCentroid(lp.pts);
-          const alpha = sheet.fadeText === 'all' ? 0.25 : sheet.fadeText === 'names' ? 0.5 : 1;
+          const alpha = (layer.opacity ?? 1) * (sheet.fadeText === 'all' ? 0.25 : sheet.fadeText === 'names' ? 0.5 : 1);
+          ctx.save();
           ctx.globalAlpha = alpha;
-          ctx.font = `700 ${Math.max(11, 15 / Math.max(0.7, state.view.zoom * 0.8))}px Inter, Arial, sans-serif`;
+          ctx.font = `700 ${dense ? Math.max(6, 10 / Math.max(0.6, state.view.zoom * 0.8)) : Math.max(11, 15 / Math.max(0.7, state.view.zoom * 0.8))}px Inter, Arial, sans-serif`;
           ctx.fillStyle = isMatched ? '#b83f1d' : stroke;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(String(lp.name), c.x + ox, c.y + oy);
+          ctx.restore();
         }
-        ctx.restore();
       }
+      ctx.restore();
+    }
+
+    // Custom text annotations added via Edit PDF + Text
+    for (const tx of sheet.customTexts || []) {
+      ctx.save();
+      ctx.font = `${tx.bold ? '700' : '500'} ${tx.size || 12}px Inter, 'Noto Sans Devanagari', Arial, sans-serif`;
+      ctx.fillStyle = tx.color || '#d11b24';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(tx.text), sx + tx.x, sy + tx.y);
+      ctx.restore();
     }
   }
 }
@@ -787,7 +809,11 @@ function activateMap(sheet, projectName, initialScale = 3960, confirmed = false)
   persistProject();
   renderAll();
 
-  if (sheet.kind === 'vector-example' && sheet.layers?.length > 1) {
+  if (sheet.kind === 'vector-pdf') {
+    const totalPolys = (sheet.layers || []).reduce((s, l) => s + (l.plots || []).length, 0);
+    const meta = sheet.metaNote ? ` · ${sheet.metaNote}` : '';
+    setStatus(`Loaded ${sheet.layers.length} PDF layer(s) · ${totalPolys.toLocaleString('en-IN')} vector plots${meta}`);
+  } else if (sheet.kind === 'vector-example' && sheet.layers?.length > 1) {
     setStatus(t(state.lang, 'twoLayerHint'));
   } else {
     setStatus(`${sheet.name} (${sheet.width}×${sheet.height}px)`);
@@ -2227,7 +2253,7 @@ function bindEvents() {
       if (tool === 'batwara' && state.selectedPlotId) $('batwaraDialog').showModal();
     });
   });
-  $('editPdfToolBtn').addEventListener('click', openEditPdfDialog);
+  // editPdfToolBtn is wired in studioModals.js (inline Edit PDF CAD studio bar)
 
   // Batwara ratio dialog
   $('batwaraRatioRange').addEventListener('input', (e) => {
@@ -2504,5 +2530,21 @@ function bindEvents() {
 // Initialize
 updateUnitSelectors();
 bindEvents();
+const studio = initStudioModals({
+  $,
+  state,
+  showToast,
+  setStatus,
+  pushUndo,
+  persistProject,
+  renderAll,
+  drawCanvas,
+  addPlot,
+  focusOnPolygon,
+  fitWholeMap,
+  setTool,
+  setResultTab,
+});
+void studio;
 resizeCanvas();
 applyTranslations();

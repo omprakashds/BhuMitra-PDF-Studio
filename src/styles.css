@@ -329,6 +329,7 @@ select:focus-visible {
   border-radius: 10px;
   background: #ffffff;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .accordion > summary {
@@ -390,6 +391,7 @@ select:focus-visible {
   gap: 8px;
   padding: 4px 0 8px;
   border-bottom: 1px solid var(--line-soft);
+  flex-shrink: 0;
 }
 
 .step-heading {
@@ -2030,6 +2032,115 @@ select:focus-visible {
   color: var(--accent-dark);
   font-size: 12.5px;
 }
+
+/* Live BhuMitra Edit PDF CAD bar & Studio Modals */
+.edit-pdf-bar {
+  background: #effcf7;
+  border-bottom: 1px solid var(--mint-border);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.edit-pdf-row-btns,
+.edit-pdf-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.edit-pdf-subbar {
+  padding-top: 4px;
+  border-top: 1px dashed var(--mint-border);
+}
+
+.edit-pdf-bar .epb-btn.active,
+.edit-pdf-bar .epb-btn.active:hover {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+}
+
+.epb-text-inp {
+  width: 110px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.epb-num-inp {
+  width: 58px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.studio-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fbfcfe;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.studio-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.layer-style-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  background: #fbfcfe;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.layer-style-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.layer-style-controls {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: 11.5px;
+}
+
+.rs-ss-row {
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cat-pill {
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--paper);
+  color: var(--indigo);
+}
+
+.cat-pill.sub { background: #fef3c7; color: #92400e; }
+.cat-pill.merge { background: #ede9fe; color: #5b21b6; }
+.cat-pill.ok { background: var(--mint); color: var(--accent-dark); }
 
 /* Responsive */
 @media (max-width: 1180px) {
