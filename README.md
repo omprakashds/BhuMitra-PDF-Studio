@@ -63,12 +63,20 @@ npm install
 npm run dev
 ```
 
+To run the unit tests (`geometry.js` and `units.js`):
+
+```bash
+npm test
+```
+
 To build the production bundle:
 
 ```bash
 npm run build
 npm run preview
 ```
+
+**GitHub Pages URL:** https://omprakashds.github.io/BhuMitra-PDF-Studio/
 
 ## Project Structure
 
