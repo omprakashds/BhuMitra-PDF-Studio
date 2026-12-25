@@ -1,0 +1,195 @@
+// 2D geometry helpers: polygon area, centroid, hit testing, Batwara clipping, snapping
+
+export function dist(a, b) {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+export function polygonAreaPx(pts) {
+  if (!pts || pts.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) / 2;
+}
+
+export function polygonPerimeterPx(pts) {
+  if (!pts || pts.length < 2) return 0;
+  let p = 0;
+  for (let i = 0; i < pts.length; i++) {
+    p += dist(pts[i], pts[(i + 1) % pts.length]);
+  }
+  return p;
+}
+
+export function polygonCentroid(pts) {
+  if (!pts || pts.length === 0) return { x: 0, y: 0 };
+  if (pts.length < 3) {
+    return {
+      x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+      y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
+    };
+  }
+  let cx = 0, cy = 0, twiceA = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const cross = a.x * b.y - b.x * a.y;
+    twiceA += cross;
+    cx += (a.x + b.x) * cross;
+    cy += (a.y + b.y) * cross;
+  }
+  if (Math.abs(twiceA) < 1e-6) {
+    return {
+      x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+      y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
+    };
+  }
+  return { x: cx / (3 * twiceA), y: cy / (3 * twiceA) };
+}
+
+export function polygonBounds(pts) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+}
+
+export function pointInPolygon(pt, pts) {
+  if (!pts || pts.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y;
+    const xj = pts[j].x, yj = pts[j].y;
+    const intersect =
+      yi > pt.y !== yj > pt.y &&
+      pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+// Clip a polygon by a half-plane defined by directed line A -> B (keeps left or right side)
+export function clipPolygonByLine(pts, a, b, keepPositive = true) {
+  if (!pts || pts.length < 3) return [];
+  const side = (p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  const inside = (p) => (keepPositive ? side(p) >= -1e-6 : side(p) <= 1e-6);
+
+  const intersect = (p1, p2) => {
+    const d1 = side(p1);
+    const d2 = side(p2);
+    const denom = d1 - d2;
+    if (Math.abs(denom) < 1e-9) return { x: p1.x, y: p1.y };
+    const t = d1 / denom;
+    return {
+      x: p1.x + t * (p2.x - p1.x),
+      y: p1.y + t * (p2.y - p1.y),
+    };
+  };
+
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const cur = pts[i];
+    const prev = pts[(i + pts.length - 1) % pts.length];
+    const curIn = inside(cur);
+    const prevIn = inside(prev);
+    if (curIn) {
+      if (!prevIn) out.push(intersect(prev, cur));
+      out.push({ x: cur.x, y: cur.y });
+    } else if (prevIn) {
+      out.push(intersect(prev, cur));
+    }
+  }
+
+  // Deduplicate near-identical adjacent points
+  const clean = [];
+  for (const p of out) {
+    if (!clean.length || dist(clean[clean.length - 1], p) > 0.25) {
+      clean.push(p);
+    }
+  }
+  if (clean.length > 2 && dist(clean[0], clean[clean.length - 1]) <= 0.25) {
+    clean.pop();
+  }
+  return clean;
+}
+
+// Split a polygon by a line passing through A and B into 2 non-trivial polygons
+export function splitPolygonByLine(pts, a, b) {
+  const part1 = clipPolygonByLine(pts, a, b, true);
+  const part2 = clipPolygonByLine(pts, a, b, false);
+  if (part1.length >= 3 && part2.length >= 3 && polygonAreaPx(part1) > 1 && polygonAreaPx(part2) > 1) {
+    return [part1, part2];
+  }
+  return null;
+}
+
+// Split a polygon vertically/horizontally to achieve target ratio (0 < ratio < 1) using binary search
+export function splitPolygonByRatio(pts, ratio = 0.5) {
+  const b = polygonBounds(pts);
+  const total = polygonAreaPx(pts);
+  if (total <= 1) return null;
+  const horizontal = b.h > b.w * 1.15;
+  const target = total * Math.max(0.05, Math.min(0.95, ratio));
+  let lo = horizontal ? b.minY : b.minX;
+  let hi = horizontal ? b.maxY : b.maxX;
+  let best = null;
+  for (let i = 0; i < 28; i++) {
+    const mid = (lo + hi) / 2;
+    const p1 = horizontal ? { x: b.minX - 10, y: mid } : { x: mid, y: b.minY - 10 };
+    const p2 = horizontal ? { x: b.maxX + 10, y: mid } : { x: mid, y: b.maxY + 10 };
+    const left = clipPolygonByLine(pts, p1, p2, true);
+    const areaL = polygonAreaPx(left);
+    best = [p1, p2];
+    if (areaL < target) {
+      if (horizontal) hi = mid;
+      else lo = mid;
+    } else {
+      if (horizontal) lo = mid;
+      else hi = mid;
+    }
+  }
+  return best ? splitPolygonByLine(pts, best[0], best[1]) : null;
+}
+
+export function cornerName(idx) {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  if (idx < 26) return letters[idx];
+  return `${letters[Math.floor(idx / 26) - 1]}${letters[idx % 26]}`;
+}
+
+export function findNearestVertex(pt, candidatePolys, threshold = 14) {
+  let best = null;
+  let bestD = threshold;
+  for (const poly of candidatePolys) {
+    for (const v of poly) {
+      const d = dist(pt, v);
+      if (d < bestD) {
+        bestD = d;
+        best = { x: v.x, y: v.y };
+      }
+    }
+  }
+  return best;
+}
+
+// Convert PDF points / canvas pixels to feet using standard 96 DPI and survey scale 1:N
+// 1 inch = 96 CSS px -> 1 cm = 96 / 2.54 = 37.7952756 px
+export const PX_PER_CM = 96 / 2.54;
+export const CM_PER_FT = 30.48;
+
+export function feetPerPixelFromScale(scaleDenom) {
+  const denom = Math.max(1, Number(scaleDenom) || 3960);
+  const cmRealPerPx = denom / PX_PER_CM;
+  return cmRealPerPx / CM_PER_FT;
+}
+
+export function feetPerCmFromScale(scaleDenom) {
+  return Math.max(1, Number(scaleDenom) || 3960) / CM_PER_FT;
+}

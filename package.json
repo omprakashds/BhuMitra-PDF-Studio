@@ -1,0 +1,19 @@
+{
+  "name": "bhumitra-pdf-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bilingual (English / हिन्दी) cadastral survey map editor for viewing, measuring, subdividing (Batwara), and exporting PDF land survey maps at original scale.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
