@@ -1,4 +1,6 @@
 // BhuMitra PDF Studio — Main application controller & interactive canvas engine
+// Includes Naapi.in-cloned Setup (Map Library, Scale presets/Known area, GPS walk, Notes)
+// and Worked Plots (Area / Plots / Survey 3-tab panel, layer grouping, merge, overlap, division preview, geometry checks)
 
 import { t } from './i18n.js';
 import {
@@ -26,16 +28,30 @@ import {
   pointInPolygon,
   splitPolygonByLine,
   splitPolygonByRatio,
+  splitPolygonIntoN,
+  intersectPolygons,
+  mergePolygonsHull,
+  cornerAnglesDeg,
+  triangulationAreaPx,
+  normalizeDigits,
   cornerName,
   findNearestVertex,
   PX_PER_CM,
   feetPerPixelFromScale,
   feetPerCmFromScale,
 } from './geometry.js';
-import { WELCOME_PLOTS, createA0ExampleSheet, LINE_COLOR_SWATCHES } from './sampleData.js';
+import {
+  WELCOME_PLOTS,
+  createA0ExampleSheet,
+  LINE_COLOR_SWATCHES,
+  SAMPLE_LIBRARY_CATALOG,
+  createLibrarySheet,
+} from './sampleData.js';
 import {
   loadRecentProjects,
   saveRecentProject,
+  deleteRecentProject,
+  estimateStorageLabel,
   clearAutosave,
   downloadJsonBackup,
 } from './storage.js';
@@ -50,17 +66,32 @@ import {
 
 const PLOT_COLORS = ['#007a63', '#d95b37', '#2563eb', '#7c3aed', '#d97706', '#0d9488', '#be185d'];
 
+const SCALE_NOTES = {
+  3960: '16 inches = 1 mile — village sheets',
+  1980: '32 inches = 1 mile — enlarged cadastral',
+  990: '64 inches = 1 mile — dense settlement',
+  1000: 'Metric: 1 cm = 10 m',
+  4000: 'Metric: 1 cm = 40 m',
+  600: 'Large-scale urban survey',
+};
+
 const state = {
   lang: 'en',
   projectId: `proj-${Date.now()}`,
   projectName: '',
+  projectNotes: '',
   mapLoaded: false,
   sheets: [],
-  plots: [], // { id, name, pts: [{x,y}], color, locked }
+  plots: [], // { id, name, pts: [{x,y}], color, locked, layer, notes }
   selectedPlotId: null,
+  checkedPlotIds: [], // multi-select for batch merge / overlap / blank page
   selectedVertexIdx: null,
   highlightedPlotName: null,
-  tool: 'pan', // pan | moveSheet | draw | autodetect | measure | batwara
+  overlapPoly: null, // highlighted intersection polygon
+  overlapLabel: '',
+  divisionPreview: null, // array of preview piece polygons
+  resultTab: 'plots', // 'area' | 'plots' | 'survey'
+  tool: 'pan', // pan | moveSheet | draw | autodetect | measure | batwara | markGps
   drawPts: [],
   measurePts: [],
   batwaraPts: [],
@@ -95,6 +126,8 @@ const state = {
     laggiHath: 6.5,
   },
   gcpPoints: [],
+  gpsWalkActive: false,
+  gpsWalkPts: [],
   recentProjects: loadRecentProjects(),
   undoStack: [],
   redoStack: [],
@@ -134,6 +167,7 @@ function pushUndo() {
     JSON.stringify({
       plots: state.plots,
       selectedPlotId: state.selectedPlotId,
+      checkedPlotIds: state.checkedPlotIds,
       maujaBoundary: state.maujaBoundary,
       scaleDenom: state.scaleDenom,
       scaleConfirmed: state.scaleConfirmed,
@@ -150,6 +184,7 @@ function undo() {
     JSON.stringify({
       plots: state.plots,
       selectedPlotId: state.selectedPlotId,
+      checkedPlotIds: state.checkedPlotIds,
       maujaBoundary: state.maujaBoundary,
       scaleDenom: state.scaleDenom,
       scaleConfirmed: state.scaleConfirmed,
@@ -157,6 +192,7 @@ function undo() {
   );
   const snap = JSON.parse(state.undoStack.pop());
   Object.assign(state, snap);
+  state.divisionPreview = null;
   persistProject();
   renderAll();
 }
@@ -167,6 +203,7 @@ function redo() {
     JSON.stringify({
       plots: state.plots,
       selectedPlotId: state.selectedPlotId,
+      checkedPlotIds: state.checkedPlotIds,
       maujaBoundary: state.maujaBoundary,
       scaleDenom: state.scaleDenom,
       scaleConfirmed: state.scaleConfirmed,
@@ -174,6 +211,7 @@ function redo() {
   );
   const snap = JSON.parse(state.redoStack.pop());
   Object.assign(state, snap);
+  state.divisionPreview = null;
   persistProject();
   renderAll();
 }
@@ -209,22 +247,10 @@ function screenToWorld(sx, sy) {
   const dy = (sy - cy) / state.view.zoom;
   const rad = (-state.view.rotation * Math.PI) / 180;
   const cos = Math.cos(rad), sin = Math.sin(rad);
-  return {
-    x: dx * cos - dy * sin + (getPrimaryBounds().w / 2 + getPrimaryBounds().minX),
-    y: dx * sin + dy * cos + (getPrimaryBounds().h / 2 + getPrimaryBounds().minY),
-  };
-}
-
-function worldToScreen(wx, wy) {
-  const { w, h } = getCanvasSize();
   const b = getPrimaryBounds();
-  const ox = wx - (b.minX + b.w / 2);
-  const oy = wy - (b.minY + b.h / 2);
-  const rad = (state.view.rotation * Math.PI) / 180;
-  const cos = Math.cos(rad), sin = Math.sin(rad);
   return {
-    x: w / 2 + state.view.x + (ox * cos - oy * sin) * state.view.zoom,
-    y: h / 2 + state.view.y + (ox * sin + oy * cos) * state.view.zoom,
+    x: dx * cos - dy * sin + (b.w / 2 + b.minX),
+    y: dx * sin + dy * cos + (b.h / 2 + b.minY),
   };
 }
 
@@ -319,7 +345,7 @@ function drawCanvas() {
     drawLoadedSheets();
   }
 
-  // Draw Mauja boundary if set
+  // Draw Mauja boundary
   if (state.maujaBoundary && state.maujaBoundary.length >= 3) {
     ctx.save();
     ctx.beginPath();
@@ -337,8 +363,45 @@ function drawCanvas() {
   // Draw Worked Plots
   const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
   for (const p of state.plots) {
-    const isSel = p.id === state.selectedPlotId;
-    drawPolygonPlot(p, isSel, ftPerPx);
+    drawPolygonPlot(p, p.id === state.selectedPlotId, ftPerPx);
+  }
+
+  // Draw overlap intersection highlight (Naapi Check overlap)
+  if (state.overlapPoly && state.overlapPoly.length >= 3) {
+    ctx.save();
+    ctx.beginPath();
+    state.overlapPoly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.32)';
+    ctx.fill();
+    ctx.strokeStyle = '#b91c1c';
+    ctx.lineWidth = 2.5 / state.view.zoom;
+    ctx.stroke();
+    const c = polygonCentroid(state.overlapPoly);
+    if (state.overlapLabel) {
+      drawTag(c.x, c.y, state.overlapLabel, '#b91c1c', '#ffffff');
+    }
+    ctx.restore();
+  }
+
+  // Draw Batwara division preview pieces (Naapi Survey tab)
+  if (state.divisionPreview && state.divisionPreview.length >= 2) {
+    state.divisionPreview.forEach((pts, idx) => {
+      ctx.save();
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(0, 122, 99, 0.18)' : 'rgba(217, 91, 55, 0.18)';
+      ctx.fill();
+      ctx.strokeStyle = '#dc2626';
+      ctx.setLineDash([7 / state.view.zoom, 4 / state.view.zoom]);
+      ctx.lineWidth = 2 / state.view.zoom;
+      ctx.stroke();
+      const c = polygonCentroid(pts);
+      const sqft = polygonAreaPx(pts) * ftPerPx * ftPerPx;
+      drawTag(c.x, c.y, `Piece ${idx + 1}: ${formatArea(sqft, state.units.areaUnit, state.units, state.lang)}`, '#27265c', '#ffffff');
+      ctx.restore();
+    });
   }
 
   // Active Draw preview
@@ -410,7 +473,7 @@ function drawCanvas() {
     ctx.restore();
   }
 
-  // Draw GPS pins
+  // GPS pins
   for (const g of state.gcpPoints) {
     if (g.x != null && g.y != null) {
       ctx.save();
@@ -433,10 +496,8 @@ function drawCanvas() {
 }
 
 function drawWelcomeSample() {
-  // Warm paper background
   ctx.fillStyle = '#f8f3e8';
   ctx.fillRect(0, 0, 840, 580);
-
   for (const wp of WELCOME_PLOTS) {
     ctx.beginPath();
     wp.pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
@@ -453,7 +514,6 @@ function drawWelcomeSample() {
       ctx.lineWidth = 1.4;
     }
     ctx.stroke();
-
     const c = polygonCentroid(wp.pts);
     ctx.font = wp.highlight ? 'bold 19px Georgia, serif' : '600 15px Georgia, serif';
     ctx.fillStyle = wp.highlight ? '#b83f1d' : '#657082';
@@ -469,7 +529,6 @@ function drawLoadedSheets() {
     const sx = sheet.offsetX || 0;
     const sy = sheet.offsetY || 0;
 
-    // White sheet backing with subtle drop shadow
     ctx.save();
     ctx.shadowColor = 'rgba(38, 42, 91, 0.12)';
     ctx.shadowBlur = 18;
@@ -486,26 +545,18 @@ function drawLoadedSheets() {
     }
 
     if (sheet.kind === 'blank') {
-      // Subtle engineering grid for blank canvas
       ctx.save();
       ctx.strokeStyle = '#eef1f6';
       ctx.lineWidth = 1;
       for (let x = sx; x <= sx + sheet.width; x += 40) {
-        ctx.beginPath();
-        ctx.moveTo(x, sy);
-        ctx.lineTo(x, sy + sheet.height);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, sy); ctx.lineTo(x, sy + sheet.height); ctx.stroke();
       }
       for (let y = sy; y <= sy + sheet.height; y += 40) {
-        ctx.beginPath();
-        ctx.moveTo(sx, y);
-        ctx.lineTo(sx + sheet.width, y);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx + sheet.width, y); ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Vector layers (e.g. A0 example Red & Blue layers)
     for (const layer of sheet.layers || []) {
       if (!layer.visible) continue;
       if (state.layerFilter !== 'all' && state.layerFilter !== layer.id) continue;
@@ -516,7 +567,7 @@ function drawLoadedSheets() {
       for (const lp of layer.plots || []) {
         const isMatched =
           state.highlightedPlotName &&
-          String(lp.name).toLowerCase() === String(state.highlightedPlotName).toLowerCase();
+          state.highlightedPlotName.split(',').map((s) => s.trim().toLowerCase()).includes(String(lp.name).toLowerCase());
 
         ctx.save();
         ctx.beginPath();
@@ -555,13 +606,12 @@ function drawPolygonPlot(plot, isSel, ftPerPx) {
   ctx.beginPath();
   pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.closePath();
-  ctx.fillStyle = isSel ? 'rgba(0, 122, 99, 0.2)' : 'rgba(0, 122, 99, 0.1)';
+  ctx.fillStyle = isSel ? `${color}30` : `${color}1a`;
   ctx.fill();
   ctx.strokeStyle = isSel ? '#d95b37' : color;
   ctx.lineWidth = (isSel ? 2.8 : 2) / state.view.zoom;
   ctx.stroke();
 
-  // Labels & area inside plot
   if (state.options.labels) {
     const c = polygonCentroid(pts);
     const sqft = polygonAreaPx(pts) * ftPerPx * ftPerPx;
@@ -576,7 +626,6 @@ function drawPolygonPlot(plot, isSel, ftPerPx) {
     ctx.fillText(areaStr, c.x, c.y + 8 / state.view.zoom);
   }
 
-  // Side lengths
   if (state.options.sideLengths && (isSel || state.plots.length <= 12)) {
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i];
@@ -589,7 +638,6 @@ function drawPolygonPlot(plot, isSel, ftPerPx) {
     }
   }
 
-  // Corner handles & names
   const showCorners =
     state.options.cornerNames === 'always' ||
     (state.options.cornerNames === 'dim' && isSel) ||
@@ -612,7 +660,6 @@ function drawPolygonPlot(plot, isSel, ftPerPx) {
       ctx.fillText(cornerName(idx), pt.x + 8 / state.view.zoom, pt.y - 8 / state.view.zoom);
     }
   });
-
   ctx.restore();
 }
 
@@ -646,18 +693,12 @@ function drawOverview() {
 
   for (const p of state.plots) {
     overviewCtx.beginPath();
-    p.pts.forEach((pt, i) => {
-      const px = ox + pt.x * s;
-      const py = oy + pt.y * s;
-      if (i === 0) overviewCtx.moveTo(px, py);
-      else overviewCtx.lineTo(px, py);
-    });
+    p.pts.forEach((pt, i) => (i === 0 ? overviewCtx.moveTo(ox + pt.x * s, oy + pt.y * s) : overviewCtx.lineTo(ox + pt.x * s, oy + pt.y * s)));
     overviewCtx.closePath();
     overviewCtx.fillStyle = 'rgba(0, 122, 99, 0.35)';
     overviewCtx.fill();
   }
 
-  // Viewport rectangle
   const { w, h } = getCanvasSize();
   const tl = screenToWorld(0, 0);
   const br = screenToWorld(w, h);
@@ -683,25 +724,12 @@ function updateLoupe(sx, sy) {
   loupeCtx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
   loupeCtx.clip();
   const srcSize = size / 2;
-  loupeCtx.drawImage(
-    canvas,
-    (sx - srcSize / 2) * dpr,
-    (sy - srcSize / 2) * dpr,
-    srcSize * dpr,
-    srcSize * dpr,
-    0,
-    0,
-    size,
-    size,
-  );
-  // Crosshair
+  loupeCtx.drawImage(canvas, (sx - srcSize / 2) * dpr, (sy - srcSize / 2) * dpr, srcSize * dpr, srcSize * dpr, 0, 0, size, size);
   loupeCtx.strokeStyle = state.options.pointerColor;
   loupeCtx.lineWidth = 1;
   loupeCtx.beginPath();
-  loupeCtx.moveTo(size / 2, 0);
-  loupeCtx.lineTo(size / 2, size);
-  loupeCtx.moveTo(0, size / 2);
-  loupeCtx.lineTo(size, size / 2);
+  loupeCtx.moveTo(size / 2, 0); loupeCtx.lineTo(size / 2, size);
+  loupeCtx.moveTo(0, size / 2); loupeCtx.lineTo(size, size / 2);
   loupeCtx.stroke();
   loupeCtx.restore();
 }
@@ -720,28 +748,32 @@ function updateScaleHud() {
   const ftPerCm = feetPerCmFromScale(state.scaleDenom) / state.view.zoom;
   $('scaleReadoutPill').textContent = `1 cm ≈ ${formatFeetInches(ftPerCm)}`;
 
-  // Nice round scale bar (~72px ≈ 1.9 cm)
-  const rawFt = feetPerPixelFromScale(state.scaleDenom) * 72 / state.view.zoom;
-  const nice = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000].find((v) => v >= rawFt * 0.7) || 2500;
-  const barPx = Math.max(40, Math.min(130, (nice / (feetPerPixelFromScale(state.scaleDenom) / state.view.zoom))));
+  const rawFt = (feetPerPixelFromScale(state.scaleDenom) * 72) / state.view.zoom;
+  const nice = [25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000].find((v) => v >= rawFt * 0.7) || 2500;
+  const barPx = Math.max(40, Math.min(130, nice / (feetPerPixelFromScale(state.scaleDenom) / state.view.zoom)));
   $('scaleBarLabel').textContent = `${nice} ft`;
   $('scaleBarLine').style.width = `${Math.round(barPx)}px`;
 }
 
 // ---------- Map Loading ----------
-function activateMap(sheet, projectName) {
+function activateMap(sheet, projectName, initialScale = 3960, confirmed = false) {
   state.sheets = [sheet];
   state.projectName = projectName || sheet.name;
+  state.projectNotes = sheet.metaNote || '';
   state.projectId = `proj-${Date.now()}`;
   state.mapLoaded = true;
   state.plots = [];
   state.selectedPlotId = null;
+  state.checkedPlotIds = [];
   state.highlightedPlotName = null;
+  state.overlapPoly = null;
+  state.overlapLabel = '';
+  state.divisionPreview = null;
   state.maujaBoundary = null;
   state.boundaryLocked = false;
-  state.scaleDenom = 3960;
-  state.scaleConfirmed = false;
-  state.scaleBannerDismissed = false;
+  state.scaleDenom = initialScale;
+  state.scaleConfirmed = confirmed;
+  state.scaleBannerDismissed = confirmed;
   state.layerFilter = 'all';
   state.undoStack = [];
   state.redoStack = [];
@@ -749,12 +781,13 @@ function activateMap(sheet, projectName) {
   state.measurePts = [];
   state.batwaraPts = [];
 
+  $('projectNotesInput').value = state.projectNotes;
   setTool('pan');
   fitWholeMap();
   persistProject();
   renderAll();
 
-  if (sheet.kind === 'vector-example') {
+  if (sheet.kind === 'vector-example' && sheet.layers?.length > 1) {
     setStatus(t(state.lang, 'twoLayerHint'));
   } else {
     setStatus(`${sheet.name} (${sheet.width}×${sheet.height}px)`);
@@ -762,7 +795,7 @@ function activateMap(sheet, projectName) {
 }
 
 function loadA0Example() {
-  activateMap(createA0ExampleSheet(), 'A0 example.pdf');
+  activateMap(createA0ExampleSheet(), 'A0 example.pdf', 3960, false);
 }
 
 async function handleMapFile(file, asAdditionalSheet = false) {
@@ -776,7 +809,7 @@ async function handleMapFile(file, asAdditionalSheet = false) {
       renderAll();
       showToast(`Added sheet: ${file.name}`);
     } else {
-      activateMap(sheet, file.name);
+      activateMap(sheet, file.name, 3960, false);
       showToast(`Loaded: ${file.name}`);
     }
   } catch (err) {
@@ -789,10 +822,18 @@ function startFresh() {
   state.sheets = [];
   state.plots = [];
   state.selectedPlotId = null;
+  state.checkedPlotIds = [];
   state.highlightedPlotName = null;
+  state.overlapPoly = null;
+  state.overlapLabel = '';
+  state.divisionPreview = null;
   state.maujaBoundary = null;
   state.boundaryLocked = false;
   state.gcpPoints = [];
+  state.gpsWalkActive = false;
+  state.gpsWalkPts = [];
+  state.projectNotes = '';
+  $('projectNotesInput').value = '';
   state.drawPts = [];
   state.measurePts = [];
   state.batwaraPts = [];
@@ -821,6 +862,7 @@ function setTool(tool) {
       autodetect: t(state.lang, 'autoDetectHint'),
       moveSheet: t(state.lang, 'moveSheetHint'),
       batwara: t(state.lang, 'batwaraHint'),
+      markGps: 'Click on the map to place a GPS control point.',
     };
     setStatus(hints[tool] || '');
   }
@@ -828,7 +870,19 @@ function setTool(tool) {
   drawCanvas();
 }
 
-function addPlot(pts, name, color) {
+function setResultTab(tab) {
+  state.resultTab = tab;
+  document.querySelectorAll('.result-tab[data-result-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.resultTab === tab);
+  });
+  $('tabPanePlots').hidden = tab !== 'plots';
+  $('tabPaneArea').hidden = tab !== 'area';
+  $('tabPaneSurvey').hidden = tab !== 'survey';
+  if (tab === 'area') renderAreaReportTab();
+  if (tab === 'survey') renderSurveyTab();
+}
+
+function addPlot(pts, name, color, layer = '') {
   if (!pts || pts.length < 3) return null;
   pushUndo();
   const id = `plot-${Date.now()}-${Math.floor(Math.random() * 999)}`;
@@ -838,6 +892,8 @@ function addPlot(pts, name, color) {
     pts: pts.map((p) => ({ x: p.x, y: p.y })),
     color: color || PLOT_COLORS[state.plots.length % PLOT_COLORS.length],
     locked: false,
+    layer: layer || '',
+    notes: '',
   };
   state.plots.push(plot);
   state.selectedPlotId = id;
@@ -876,76 +932,65 @@ function finishDraw() {
   drawCanvas();
 }
 
-function findPlotByQuery(query) {
-  const q = (query || '').trim().toLowerCase();
+function findPlotByQuery(rawQuery) {
+  const q = normalizeDigits(rawQuery || '').trim().toLowerCase();
   if (!q) return;
-  const parts = q.split(',').map((s) => s.trim()).filter(Boolean);
+  const parts = q.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
   const target = parts[0];
 
-  // Search worked plots first
-  const wp = state.plots.find((p) => p.name.toLowerCase() === target);
+  const wp = state.plots.find((p) => normalizeDigits(p.name).toLowerCase() === target);
   if (wp) {
     state.selectedPlotId = wp.id;
-    state.highlightedPlotName = wp.name;
+    state.highlightedPlotName = parts.join(',');
     focusOnPolygon(wp.pts);
-    renderPlotsList();
+    renderAll();
     return;
   }
 
-  // Search vector layer plots
-  const vp = getAllVectorPlots().find((v) => v.name.toLowerCase() === target);
+  const vp = getAllVectorPlots().find((v) => normalizeDigits(v.name).toLowerCase() === target);
   if (vp) {
-    state.highlightedPlotName = vp.name;
+    state.highlightedPlotName = parts.join(',');
     focusOnPolygon(vp.pts);
     showToast(`Found plot ${vp.name} on ${vp.layerName}.`);
     return;
   }
 
-  // Search PDF extracted text labels
   for (const s of state.sheets) {
-    const lbl = (s.detectedLabels || []).find((l) => l.label.toLowerCase() === target);
+    const lbl = (s.detectedLabels || []).find((l) => normalizeDigits(l.label).toLowerCase() === target);
     if (lbl) {
-      focusOnPolygon([
-        { x: lbl.x - 40, y: lbl.y - 40 },
-        { x: lbl.x + 40, y: lbl.y + 40 },
-      ]);
+      focusOnPolygon([{ x: lbl.x - 40, y: lbl.y - 40 }, { x: lbl.x + 40, y: lbl.y + 40 }]);
       showToast(`Jumped to label ${lbl.label}.`);
       return;
     }
   }
-
   showToast(t(state.lang, 'plotNotFound', { q: target }));
 }
 
 function runBatwaraSplit(plot, splitParts) {
-  if (!plot || !splitParts) return;
+  if (!plot || !splitParts || splitParts.length < 2) return;
   pushUndo();
   const idx = state.plots.findIndex((p) => p.id === plot.id);
   if (idx === -1) return;
-  const pA = {
-    id: `plot-${Date.now()}-a`,
-    name: `${plot.name}-A`,
-    pts: splitParts[0],
-    color: PLOT_COLORS[idx % PLOT_COLORS.length],
+  const created = splitParts.map((pts, i) => ({
+    id: `plot-${Date.now()}-${i}`,
+    name: `${plot.name}-${String.fromCharCode(65 + i)}`,
+    pts,
+    color: PLOT_COLORS[(idx + i) % PLOT_COLORS.length],
     locked: false,
-  };
-  const pB = {
-    id: `plot-${Date.now()}-b`,
-    name: `${plot.name}-B`,
-    pts: splitParts[1],
-    color: PLOT_COLORS[(idx + 1) % PLOT_COLORS.length],
-    locked: false,
-  };
-  state.plots.splice(idx, 1, pA, pB);
-  state.selectedPlotId = pA.id;
+    layer: plot.layer || '',
+    notes: '',
+  }));
+  state.plots.splice(idx, 1, ...created);
+  state.selectedPlotId = created[0].id;
   state.batwaraPts = [];
+  state.divisionPreview = null;
   persistProject();
   renderAll();
-  showToast(`Split into ${pA.name} and ${pB.name}.`);
+  showToast(`Split into ${created.map((c) => c.name).join(', ')}.`);
 }
 
-// Canvas pointer events
-let dragMode = null; // null | 'pan' | 'vertex' | 'sheet'
+// ---------- Canvas Pointer Events ----------
+let dragMode = null;
 let dragStart = { x: 0, y: 0 };
 let viewStart = { x: 0, y: 0 };
 let sheetStart = { x: 0, y: 0 };
@@ -959,17 +1004,22 @@ canvas.addEventListener('pointerdown', (e) => {
   const wp = maybeSnap(rawW);
 
   if (e.button === 2) {
-    // Right-click undo last vertex
-    if (state.tool === 'draw' && state.drawPts.length) {
-      state.drawPts.pop();
-      drawCanvas();
-    } else if (state.tool === 'measure' && state.measurePts.length) {
-      state.measurePts.pop();
-      drawCanvas();
-    } else if (state.tool === 'batwara' && state.batwaraPts.length) {
-      state.batwaraPts.pop();
+    if (state.tool === 'draw' && state.drawPts.length) { state.drawPts.pop(); drawCanvas(); }
+    else if (state.tool === 'measure' && state.measurePts.length) { state.measurePts.pop(); drawCanvas(); }
+    else if (state.tool === 'batwara' && state.batwaraPts.length) { state.batwaraPts.pop(); drawCanvas(); }
+    return;
+  }
+
+  if (state.tool === 'markGps') {
+    const lat = parseFloat(prompt('Latitude (e.g. 25.2048):', '25.2048'));
+    const lng = parseFloat(prompt('Longitude (e.g. 84.9871):', '84.9871'));
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      state.gcpPoints.push({ label: `GCP-${state.gcpPoints.length + 1}`, note: 'Map click', lat, lng, x: rawW.x, y: rawW.y });
+      persistProject();
+      renderGpsList();
       drawCanvas();
     }
+    setTool('pan');
     return;
   }
 
@@ -982,7 +1032,6 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (state.tool === 'pan') {
-    // Hit test selected plot's vertices first
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
     if (sel && !sel.locked && !state.options.lockCorners) {
       const thresh = 10 / state.view.zoom;
@@ -997,7 +1046,6 @@ canvas.addEventListener('pointerdown', (e) => {
       }
     }
 
-    // Hit test plots
     const hitPlot = [...state.plots].reverse().find((p) => pointInPolygon(rawW, p.pts));
     if (hitPlot) {
       state.selectedPlotId = hitPlot.id;
@@ -1006,7 +1054,6 @@ canvas.addEventListener('pointerdown', (e) => {
     } else {
       state.selectedVertexIdx = null;
     }
-
     dragMode = 'pan';
     dragStart = { x: e.clientX, y: e.clientY };
     viewStart = { x: state.view.x, y: state.view.y };
@@ -1025,7 +1072,6 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (state.tool === 'draw' || state.maujaBoundaryMode) {
-    // Clicking near first vertex closes polygon
     if (state.drawPts.length >= 3 && dist(wp, state.drawPts[0]) < 14 / state.view.zoom) {
       finishDraw();
       return;
@@ -1036,13 +1082,9 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (state.tool === 'autodetect') {
-    const vPlots = getAllVectorPlots();
-    const hit = [...vPlots].reverse().find((v) => pointInPolygon(rawW, v.pts));
-    if (hit) {
-      addPlot(hit.pts, hit.name, hit.color);
-    } else {
-      showToast('Click inside a vector plot boundary to auto-detect it.');
-    }
+    const hit = [...getAllVectorPlots()].reverse().find((v) => pointInPolygon(rawW, v.pts));
+    if (hit) addPlot(hit.pts, hit.name, hit.color);
+    else showToast('Click inside a vector plot boundary to auto-detect it.');
     return;
   }
 
@@ -1061,9 +1103,8 @@ canvas.addEventListener('pointerdown', (e) => {
     state.batwaraPts.push(wp);
     if (state.batwaraPts.length === 2) {
       const parts = splitPolygonByLine(sel.pts, state.batwaraPts[0], state.batwaraPts[1]);
-      if (parts) {
-        runBatwaraSplit(sel, parts);
-      } else {
+      if (parts) runBatwaraSplit(sel, parts);
+      else {
         state.batwaraPts = [];
         showToast('Cut line must cross through the selected plot.');
       }
@@ -1089,6 +1130,8 @@ canvas.addEventListener('pointermove', (e) => {
     if (sel && state.selectedVertexIdx != null) {
       sel.pts[state.selectedVertexIdx] = { x: state.pointerWorld.x, y: state.pointerWorld.y };
       renderPlotsList();
+      if (state.resultTab === 'area') renderAreaReportTab();
+      if (state.resultTab === 'survey') renderSurveyTab();
       drawCanvas();
     }
   } else if (dragMode === 'sheet' && state.sheets.length) {
@@ -1099,14 +1142,11 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (state.drawPts.length || state.measurePts.length || state.batwaraPts.length) {
     drawCanvas();
   }
-
   updateLoupe(sx, sy);
 });
 
 canvas.addEventListener('pointerup', () => {
-  if (dragMode === 'vertex' || dragMode === 'sheet') {
-    persistProject();
-  }
+  if (dragMode === 'vertex' || dragMode === 'sheet') persistProject();
   dragMode = null;
   if (state.tool === 'pan') canvas.style.cursor = 'grab';
 });
@@ -1116,14 +1156,9 @@ canvas.addEventListener('pointerleave', () => {
 });
 
 canvas.addEventListener('dblclick', () => {
-  if (state.tool === 'draw' || state.maujaBoundaryMode) {
-    finishDraw();
-  } else if (state.tool === 'measure') {
-    state.measurePts = [];
-    drawCanvas();
-  } else if (state.tool === 'pan' && state.mapLoaded) {
-    setZoom(state.view.zoom * 1.25);
-  }
+  if (state.tool === 'draw' || state.maujaBoundaryMode) finishDraw();
+  else if (state.tool === 'measure') { state.measurePts = []; drawCanvas(); }
+  else if (state.tool === 'pan' && state.mapLoaded) setZoom(state.view.zoom * 1.25);
 });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1171,7 +1206,7 @@ function applyTranslations() {
   });
   if (!state.mapLoaded) {
     setStatus(t(state.lang, 'openPdfToBegin'));
-  } else if (state.sheets[0]?.kind === 'vector-example' && state.tool === 'pan') {
+  } else if (state.sheets[0]?.kind === 'vector-example' && state.sheets[0].layers?.length > 1 && state.tool === 'pan') {
     setStatus(t(state.lang, 'twoLayerHint'));
   } else {
     const hints = {
@@ -1188,6 +1223,45 @@ function applyTranslations() {
   renderAll();
 }
 
+function renderMapLibrary() {
+  const q = ($('libSearchInput').value || '').trim().toLowerCase();
+  const st = $('libStateSelect').value;
+  const at = $('libAreaTypeSelect').value;
+  const list = $('libResultsList');
+  list.innerHTML = '';
+
+  const filtered = SAMPLE_LIBRARY_CATALOG.filter((e) => {
+    if (st && e.state !== st) return false;
+    if (at && e.areaType !== at) return false;
+    if (q && !`${e.mauza} ${e.thanaNo} ${e.district} ${e.anchal}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    list.innerHTML = '<div class="muted" style="font-size:11.5px;">No matching sample sheets.</div>';
+    return;
+  }
+
+  for (const entry of filtered) {
+    const card = document.createElement('div');
+    card.className = 'lib-entry-card';
+    card.innerHTML = `<div class="lib-entry-title">${entry.mauza} (${entry.thanaNo})</div><div class="lib-entry-meta">${entry.state} · ${entry.district} › ${entry.anchal}</div>`;
+    for (const sm of entry.sheets) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lib-sheet-btn';
+      btn.innerHTML = `<span>${sm.label}</span><span>Open ▸</span>`;
+      btn.addEventListener('click', () => {
+        const sheet = createLibrarySheet(entry, sm);
+        activateMap(sheet, `${entry.mauza.split(' (')[0]} (${entry.thanaNo})`, sm.scale, true);
+        showToast(`Opened ${entry.mauza.split(' (')[0]} (${entry.thanaNo})`);
+      });
+      card.appendChild(btn);
+    }
+    list.appendChild(card);
+  }
+}
+
 function renderAll() {
   const loaded = state.mapLoaded;
   $('welcomeCard').hidden = loaded;
@@ -1199,13 +1273,11 @@ function renderAll() {
   $('mapSheetsAccordion').hidden = !loaded;
   $('gpsAccordion').hidden = !loaded;
   $('editPdfToolBtn').hidden = !loaded;
-  $('maujaBoundaryWrap').hidden = !loaded;
+  $('measureMaujaBtn').hidden = !loaded;
+  $('saveProjectNowBtn').disabled = !loaded;
 
-  if (loaded) {
-    $('loadedMapName').textContent = state.projectName;
-  }
+  if (loaded) $('loadedMapName').textContent = state.projectName;
 
-  // Enable/disable controls
   ['boundaryLockBtn', 'vectorPdfBtn', 'expVectorPdfBtn', 'zoomOutBtn', 'zoomInBtn', 'zoomSlider',
     'zoomInput', 'fitMapBtn', 'rotLeftBtn', 'rotRightBtn', 'rotSlider', 'topLayerFilter',
     'topFindInput', 'topFindBtn', 'setMaujaAreaBtn'].forEach((id) => {
@@ -1228,7 +1300,15 @@ function renderAll() {
     state.boundaryLocked ? 'boundaryLocked' : 'boundaryLock',
   );
 
-  // Scale warning banner & pill
+  // Scale pills & banner
+  $('scaleInlineVal').textContent = `1:${state.scaleDenom}`;
+  const inchFt = (state.scaleDenom / 12).toFixed(1);
+  const cmM = (state.scaleDenom / 100).toFixed(1);
+  $('scaleEquivNote').textContent = SCALE_NOTES[state.scaleDenom] || `1 inch = ${inchFt} ft · 1 cm = ${cmM} m`;
+  document.querySelectorAll('.scale-pill[data-scale]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.scale) === Number(state.scaleDenom));
+  });
+
   const showBanner = loaded && !state.scaleConfirmed && !state.scaleBannerDismissed;
   $('scaleWarningBanner').hidden = !showBanner;
   $('scaleWarningText').textContent = t(state.lang, 'scaleWarning', { scale: state.scaleDenom });
@@ -1240,8 +1320,11 @@ function renderAll() {
     : `⚠ 1:${state.scaleDenom} · ${t(state.lang, 'notReadSheet')}`;
 
   updateHistoryButtons();
+  renderMapLibrary();
   renderLayersAndQuickJumps();
   renderPlotsList();
+  renderAreaReportTab();
+  renderSurveyTab();
   renderGpsList();
   renderRecentProjects();
   updateUnitFormulaSummary();
@@ -1264,10 +1347,8 @@ function renderLayersAndQuickJumps() {
   topFilter.innerHTML = `<option value="all">${t(state.lang, 'allLayers')}</option>`;
   searchSel.innerHTML = `<option value="all">${t(state.lang, 'allLayers')}</option>`;
   allLayers.forEach((l) => {
-    const o1 = new Option(l.name, l.id);
-    const o2 = new Option(l.name, l.id);
-    topFilter.add(o1);
-    searchSel.add(o2);
+    topFilter.add(new Option(l.name, l.id));
+    searchSel.add(new Option(l.name, l.id));
   });
   topFilter.value = state.layerFilter;
   searchSel.value = state.layerFilter;
@@ -1282,17 +1363,13 @@ function renderLayersAndQuickJumps() {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = l.visible !== false;
-    cb.addEventListener('change', () => {
-      l.visible = cb.checked;
-      drawCanvas();
-    });
+    cb.addEventListener('change', () => { l.visible = cb.checked; drawCanvas(); });
     const dot = document.createElement('span');
     dot.className = 'layer-dot';
     dot.style.background = l.color;
     const nm = document.createElement('span');
     nm.textContent = l.name;
     left.append(cb, dot, nm);
-
     const tag = document.createElement('span');
     tag.className = 'muted';
     tag.style.fontSize = '10.5px';
@@ -1301,7 +1378,6 @@ function renderLayersAndQuickJumps() {
     layersList.appendChild(row);
   });
 
-  // Quick jump chips
   const labels = [];
   for (const vp of getAllVectorPlots()) labels.push(vp.name);
   for (const s of state.sheets) {
@@ -1321,10 +1397,117 @@ function renderLayersAndQuickJumps() {
   $('quickJumpsWrap').hidden = labels.length === 0;
 }
 
+function buildPlotCardEl(p, ftPerPx) {
+  const sqft = polygonAreaPx(p.pts) * ftPerPx * ftPerPx;
+  const perimFt = polygonPerimeterPx(p.pts) * ftPerPx;
+  const isChecked = state.checkedPlotIds.includes(p.id);
+
+  const card = document.createElement('div');
+  card.className = `plot-card${p.id === state.selectedPlotId ? ' selected' : ''}`;
+  card.addEventListener('click', () => {
+    state.selectedPlotId = p.id;
+    state.divisionPreview = null;
+    renderAll();
+  });
+
+  const top = document.createElement('div');
+  top.className = 'plot-card-top';
+  const left = document.createElement('div');
+  left.className = 'plot-card-name';
+
+  const checkWrap = document.createElement('span');
+  checkWrap.className = 'plot-check-swatch';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = isChecked;
+  cb.title = `Select ${p.name}`;
+  cb.addEventListener('click', (ev) => ev.stopPropagation());
+  cb.addEventListener('change', () => {
+    if (cb.checked) {
+      if (!state.checkedPlotIds.includes(p.id)) state.checkedPlotIds.push(p.id);
+    } else {
+      state.checkedPlotIds = state.checkedPlotIds.filter((x) => x !== p.id);
+    }
+    updateBatchBar();
+  });
+
+  const colorPick = document.createElement('input');
+  colorPick.type = 'color';
+  colorPick.value = p.color || '#007a63';
+  colorPick.className = 'plot-color-picker';
+  colorPick.title = 'Plot colour';
+  colorPick.addEventListener('click', (ev) => ev.stopPropagation());
+  colorPick.addEventListener('input', () => {
+    p.color = colorPick.value;
+    drawCanvas();
+  });
+
+  checkWrap.append(cb, colorPick);
+  left.append(checkWrap, document.createTextNode(`${p.locked ? '🔒 ' : ''}${p.name}`));
+
+  const areaEl = document.createElement('span');
+  areaEl.className = 'plot-card-area';
+  areaEl.textContent = formatArea(sqft, state.units.areaUnit, state.units, state.lang);
+  top.append(left, areaEl);
+
+  const meta = document.createElement('div');
+  meta.className = 'plot-card-meta';
+  const bkd = formatCompoundBKD(sqft, state.units).bkd;
+  meta.textContent = `${p.pts.length} ${t(state.lang, 'sidesWord')} · ${formatLength(perimFt, state.units.lengthUnit, state.units, state.lang)} · ${t(state.lang, 'bkdShort')} ${bkd}`;
+
+  const actions = document.createElement('div');
+  actions.className = 'plot-card-actions';
+  const mkBtn = (label, fn) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'plot-action-btn';
+    btn.textContent = label;
+    btn.addEventListener('click', (ev) => { ev.stopPropagation(); fn(); });
+    return btn;
+  };
+  actions.append(
+    mkBtn(t(state.lang, 'focus'), () => focusOnPolygon(p.pts)),
+    mkBtn('✎', () => {
+      const next = prompt('Plot name:', p.name);
+      if (next && next.trim()) { pushUndo(); p.name = next.trim(); persistProject(); renderAll(); }
+    }),
+    mkBtn(p.locked ? '🔓' : '🔒', () => {
+      pushUndo(); p.locked = !p.locked; persistProject(); renderAll();
+    }),
+    mkBtn('PNG', () => exportPlotCardPng(p, state)),
+    mkBtn('×', () => {
+      pushUndo();
+      state.plots = state.plots.filter((x) => x.id !== p.id);
+      state.checkedPlotIds = state.checkedPlotIds.filter((x) => x !== p.id);
+      if (state.selectedPlotId === p.id) state.selectedPlotId = null;
+      persistProject();
+      renderAll();
+      showToast(t(state.lang, 'plotDeleted'));
+    }),
+  );
+
+  card.append(top, meta, actions);
+  return card;
+}
+
+function updateBatchBar() {
+  const n = state.checkedPlotIds.length;
+  $('batchActionsBar').hidden = state.plots.length === 0;
+  $('mergeSelectedBtn').disabled = n < 2;
+  $('mergeSelectedBtn').textContent = n >= 2 ? `${t(state.lang, 'mergeSelected')} (${n})` : t(state.lang, 'mergeSelected');
+  $('checkOverlapBtn').disabled = n < 2;
+  $('openBlankSelectedBtn').disabled = n < 1;
+  $('openBlankSelectedBtn').textContent = n >= 1 ? `${t(state.lang, 'openBlankPage')} (${n})` : t(state.lang, 'openBlankPage');
+  $('hideOverlapBtn').hidden = !state.overlapPoly;
+}
+
 function renderPlotsList() {
   const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
   const totalSqFt = state.plots.reduce((s, p) => s + polygonAreaPx(p.pts) * ftPerPx * ftPerPx, 0);
 
+  $('tabPlotsBadge').textContent = String(state.plots.length);
+  $('plotsOnMapCount').textContent = String(state.plots.length);
+  $('clearAllPlotsBtn').hidden = state.plots.length === 0;
   $('workedPlotsCountVal').textContent = String(state.plots.length);
   $('totalWorkedAreaVal').textContent =
     state.plots.length > 0 ? formatArea(totalSqFt, state.units.areaUnit, state.units, state.lang) : '—';
@@ -1339,94 +1522,182 @@ function renderPlotsList() {
     progWrap.hidden = true;
   }
 
+  // TOTAL summary card (Naapi style)
+  const totalCard = $('totalSummaryCard');
+  totalCard.hidden = state.plots.length === 0;
+  if (state.plots.length > 0) {
+    $('totalSummaryMain').textContent = formatArea(totalSqFt, state.units.areaUnit, state.units, state.lang);
+    $('totalSummarySub').textContent = `${formatArea(totalSqFt, 'katha', state.units, state.lang)} · ${formatArea(totalSqFt, 'sqft', state.units, state.lang)}`;
+  }
+
+  // Update layer datalist suggestions
+  const layerNames = [...new Set(state.plots.map((p) => (p.layer || '').trim()).filter(Boolean))];
+  const dl = $('plotLayerSuggestions');
+  dl.innerHTML = '';
+  layerNames.forEach((ln) => {
+    const opt = document.createElement('option');
+    opt.value = ln;
+    dl.appendChild(opt);
+  });
+
   const list = $('workedPlotsList');
-  const q = ($('searchWorkedInput').value || '').trim().toLowerCase();
-  const filtered = state.plots.filter((p) => !q || p.name.toLowerCase().includes(q));
+  const q = normalizeDigits($('searchWorkedInput').value || '').trim().toLowerCase();
+  const filtered = state.plots.filter((p) => !q || `${p.name} ${p.layer || ''}`.toLowerCase().includes(q));
 
   if (!filtered.length) {
     list.innerHTML = `<p class="empty-plots-hint">${t(state.lang, 'emptyPlotsHint')}</p>`;
+    updateBatchBar();
     return;
   }
 
   list.innerHTML = '';
-  for (const p of filtered) {
-    const sqft = polygonAreaPx(p.pts) * ftPerPx * ftPerPx;
-    const perimFt = polygonPerimeterPx(p.pts) * ftPerPx;
-    const card = document.createElement('div');
-    card.className = `plot-card${p.id === state.selectedPlotId ? ' selected' : ''}`;
-    card.addEventListener('click', () => {
-      state.selectedPlotId = p.id;
-      renderAll();
-    });
+  const hasLayers = filtered.some((p) => (p.layer || '').trim() !== '');
 
-    const top = document.createElement('div');
-    top.className = 'plot-card-top';
-    const nameWrap = document.createElement('div');
-    nameWrap.className = 'plot-card-name';
-    const sw = document.createElement('span');
-    sw.className = 'plot-swatch';
-    sw.style.background = p.color;
-    nameWrap.append(sw, document.createTextNode(`${p.locked ? '🔒 ' : ''}${p.name}`));
-    const areaEl = document.createElement('span');
-    areaEl.className = 'plot-card-area';
-    areaEl.textContent = formatArea(sqft, state.units.areaUnit, state.units, state.lang);
-    top.append(nameWrap, areaEl);
-
-    const meta = document.createElement('div');
-    meta.className = 'plot-card-meta';
-    const bkd = formatCompoundBKD(sqft, state.units).bkd;
-    meta.textContent = `${p.pts.length} sides · ${formatLength(perimFt, state.units.lengthUnit, state.units, state.lang)} · B·K·D ${bkd}`;
-
-    const actions = document.createElement('div');
-    actions.className = 'plot-card-actions';
-
-    const mkBtn = (label, fn) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'plot-action-btn';
-      btn.textContent = label;
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        fn();
-      });
-      return btn;
-    };
-
-    actions.append(
-      mkBtn(t(state.lang, 'focus'), () => focusOnPolygon(p.pts)),
-      mkBtn(p.locked ? t(state.lang, 'unlock') : t(state.lang, 'lock'), () => {
-        pushUndo();
-        p.locked = !p.locked;
-        persistProject();
-        renderAll();
-      }),
-      mkBtn(t(state.lang, 'rename'), () => {
-        const next = prompt('Plot name:', p.name);
-        if (next && next.trim()) {
-          pushUndo();
-          p.name = next.trim();
-          persistProject();
-          renderAll();
+  if (hasLayers) {
+    // Naapi-style layer grouping
+    const groups = new Map();
+    for (const p of filtered) {
+      const key = (p.layer || '').trim() || t(state.lang, 'noLayer');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    }
+    for (const [gName, gPlots] of groups.entries()) {
+      const box = document.createElement('div');
+      box.className = 'layer-group-card';
+      const head = document.createElement('div');
+      head.className = 'layer-group-head';
+      const lbl = document.createElement('label');
+      lbl.className = 'check-label';
+      const gcb = document.createElement('input');
+      gcb.type = 'checkbox';
+      gcb.checked = gPlots.every((gp) => state.checkedPlotIds.includes(gp.id));
+      gcb.addEventListener('change', () => {
+        if (gcb.checked) {
+          gPlots.forEach((gp) => {
+            if (!state.checkedPlotIds.includes(gp.id)) state.checkedPlotIds.push(gp.id);
+          });
+        } else {
+          const ids = new Set(gPlots.map((gp) => gp.id));
+          state.checkedPlotIds = state.checkedPlotIds.filter((id) => !ids.has(id));
         }
-      }),
-      mkBtn('PNG', () => exportPlotCardPng(p, state)),
-      mkBtn('✕', () => {
-        pushUndo();
-        state.plots = state.plots.filter((x) => x.id !== p.id);
-        if (state.selectedPlotId === p.id) state.selectedPlotId = null;
-        persistProject();
-        renderAll();
-        showToast(t(state.lang, 'plotDeleted'));
-      }),
-    );
+        renderPlotsList();
+      });
+      lbl.append(gcb, document.createTextNode(gName));
+      const cnt = document.createElement('span');
+      cnt.className = 'muted';
+      cnt.textContent = String(gPlots.length);
+      head.append(lbl, cnt);
 
-    card.append(top, meta, actions);
-    list.appendChild(card);
+      const items = document.createElement('div');
+      items.className = 'layer-group-items';
+      gPlots.forEach((gp) => items.appendChild(buildPlotCardEl(gp, ftPerPx)));
+      box.append(head, items);
+      list.appendChild(box);
+    }
+  } else {
+    filtered.forEach((p) => list.appendChild(buildPlotCardEl(p, ftPerPx)));
+  }
+
+  updateBatchBar();
+}
+
+function renderAreaReportTab() {
+  const plot = state.plots.find((p) => p.id === state.selectedPlotId);
+  $('areaReportEmpty').hidden = Boolean(plot);
+  $('areaReportContent').hidden = !plot;
+  if (!plot) return;
+
+  const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
+  const areaPx = polygonAreaPx(plot.pts);
+  const sqft = areaPx * ftPerPx * ftPerPx;
+  const sqm = sqFtToArea(sqft, 'sqm', state.units);
+  const bkd = formatCompoundBKD(sqft, state.units);
+
+  $('areaHeroVal').textContent = formatArea(sqft, state.units.areaUnit, state.units, state.lang);
+  $('areaHeroSub').textContent = `${bkd.kd.replace(' · ', ' katha ')} dhur · ${formatArea(sqft, 'sqft', state.units, state.lang)}`;
+
+  if (document.activeElement !== $('areaPlotNameInput')) $('areaPlotNameInput').value = plot.name;
+  if (document.activeElement !== $('areaPlotLayerInput')) $('areaPlotLayerInput').value = plot.layer || '';
+
+  let html = AREA_UNITS.map((u) => {
+    const v = sqFtToArea(sqft, u.id, state.units);
+    return `<tr><td>${state.lang === 'hi' ? u.labelHi : u.label}</td><td>${formatAreaNumber(v, u.id)}</td></tr>`;
+  }).join('');
+  html += `<tr class="compound"><td>${t(state.lang, 'compoundBkd')}</td><td>${bkd.bkd}</td></tr>`;
+  html += `<tr class="compound"><td>${t(state.lang, 'compoundKd')}</td><td>${bkd.kd}</td></tr>`;
+  $('areaReportConvTable').innerHTML = html;
+
+  $('areaSourceBadge').textContent = `✓ Traced polygon · 1:${state.scaleDenom} · ${plot.pts.length} corners`;
+
+  const mPerPx = ftPerPx * 0.3048;
+  $('howCalcSteps').innerHTML = `
+    <div style="font-size:11.5px;line-height:1.5;">
+      <strong>1. Shoelace area:</strong> ${areaPx.toFixed(1)} px²<br>
+      <strong>2. Map scale:</strong> ${mPerPx.toFixed(4)} m/px → ${sqm.toFixed(2)} sq m<br>
+      <strong>3. Unit convert:</strong> ${formatArea(sqft, state.units.areaUnit, state.units, state.lang)} (${sqft.toFixed(1)} sq ft)
+    </div>`;
+}
+
+function renderSurveyTab() {
+  const plot = state.plots.find((p) => p.id === state.selectedPlotId);
+  $('surveyEmpty').hidden = Boolean(plot);
+  $('surveyContent').hidden = !plot;
+  if (!plot) return;
+
+  const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
+  const angles = cornerAnglesDeg(plot.pts);
+  $('cornersCountMeta').textContent = String(plot.pts.length);
+
+  let rowsHtml = '';
+  for (let i = 0; i < plot.pts.length; i++) {
+    const a = plot.pts[i];
+    const b = plot.pts[(i + 1) % plot.pts.length];
+    const lenFt = dist(a, b) * ftPerPx;
+    const ang = angles[i] != null ? `${angles[i].toFixed(1)}°` : '—';
+    rowsHtml += `<tr><td>P${i + 1}–P${((i + 1) % plot.pts.length) + 1}</td><td>${formatLength(lenFt, state.units.lengthUnit, state.units, state.lang)} · ${ang}</td></tr>`;
+  }
+  $('cornersSidesTable').innerHTML = rowsHtml;
+  const perimFt = polygonPerimeterPx(plot.pts) * ftPerPx;
+  $('perimeterSummaryLine').textContent = `Perimeter: ${formatLength(perimFt, state.units.lengthUnit, state.units, state.lang)}`;
+
+  // Geometry checks (Shoelace, Triangles, Kanghi/Offsets cross-check)
+  const shoelaceSqFt = polygonAreaPx(plot.pts) * ftPerPx * ftPerPx;
+  const triSqFt = triangulationAreaPx(plot.pts, 0) * ftPerPx * ftPerPx;
+  const decS = formatAreaNumber(sqFtToArea(shoelaceSqFt, 'decimal', state.units), 'decimal');
+  const decT = formatAreaNumber(sqFtToArea(triSqFt, 'decimal', state.units), 'decimal');
+  const diff = Math.abs(shoelaceSqFt - triSqFt);
+  $('geometryChecksBody').innerHTML = `
+    <div class="check-grid">
+      <div class="check-stat">Shoelace<strong>${decS} dec</strong></div>
+      <div class="check-stat">Triangles<strong>${decT} dec</strong></div>
+      <div class="check-stat">Sq Ft<strong>${shoelaceSqFt.toFixed(1)}</strong></div>
+      <div class="check-stat">Variance<strong>${diff < 0.01 ? '0.00 ✓' : diff.toFixed(2)}</strong></div>
+    </div>`;
+
+  if (document.activeElement !== $('plotNotesInput')) $('plotNotesInput').value = plot.notes || '';
+
+  // Division preview table
+  const prevBox = $('divisionPreviewBox');
+  const clearBtn = $('clearPreviewBtn');
+  if (state.divisionPreview && state.divisionPreview.length >= 2) {
+    prevBox.hidden = false;
+    clearBtn.hidden = false;
+    $('divisionPiecesTable').innerHTML = state.divisionPreview
+      .map((pts, i) => {
+        const sqft = polygonAreaPx(pts) * ftPerPx * ftPerPx;
+        return `<tr><td>Piece ${i + 1}</td><td>${formatArea(sqft, state.units.areaUnit, state.units, state.lang)} · ${sqft.toFixed(0)} sq ft</td></tr>`;
+      })
+      .join('');
+  } else {
+    prevBox.hidden = true;
+    clearBtn.hidden = true;
   }
 }
 
 function renderGpsList() {
   $('gpsCountMeta').textContent = `${state.gcpPoints.length} ${t(state.lang, 'points')}`;
+  $('gpsWalkMarkBtn').textContent = `${t(state.lang, 'gpsWalkMark')} (${state.gpsWalkPts.length})`;
+  $('gpsWalkMarkBtn').disabled = !state.gpsWalkActive;
   const list = $('gpsList');
   list.innerHTML = '';
   state.gcpPoints.forEach((g, idx) => {
@@ -1436,7 +1707,7 @@ function renderGpsList() {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'plot-action-btn';
-    del.textContent = '✕';
+    del.textContent = '×';
     del.addEventListener('click', () => {
       state.gcpPoints.splice(idx, 1);
       persistProject();
@@ -1450,6 +1721,7 @@ function renderGpsList() {
 
 function renderRecentProjects() {
   $('recentCountMeta').textContent = String(state.recentProjects.length);
+  $('storageMetaText').textContent = `Saved projects take ${estimateStorageLabel()} in this browser`;
   const list = $('recentProjectsList');
   list.innerHTML = '';
   if (!state.recentProjects.length) {
@@ -1459,7 +1731,19 @@ function renderRecentProjects() {
   for (const r of state.recentProjects) {
     const item = document.createElement('div');
     item.className = 'recent-item';
-    item.innerHTML = `<div><strong>${r.name}</strong><div class="muted">${r.plotCount} plots · 1:${r.scaleDenom}</div></div><span>→</span>`;
+    const info = document.createElement('div');
+    info.innerHTML = `<strong>${r.name}</strong><div class="muted">${r.plotCount} plots · 1:${r.scaleDenom}</div>`;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'plot-action-btn';
+    del.textContent = '×';
+    del.title = 'Delete saved project';
+    del.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      state.recentProjects = deleteRecentProject(r.id);
+      renderRecentProjects();
+    });
+    item.append(info, del);
     item.addEventListener('click', () => restoreFromSnapshot(r.snapshot));
     list.appendChild(item);
   }
@@ -1468,6 +1752,8 @@ function renderRecentProjects() {
 function restoreFromSnapshot(snap) {
   if (!snap) return;
   state.projectName = snap.name || 'Restored project';
+  state.projectNotes = snap.projectNotes || '';
+  $('projectNotesInput').value = state.projectNotes;
   state.scaleDenom = snap.scaleDenom || 3960;
   state.scaleConfirmed = Boolean(snap.scaleConfirmed);
   if (snap.units) state.units = { ...state.units, ...snap.units };
@@ -1475,14 +1761,16 @@ function restoreFromSnapshot(snap) {
   state.boundaryLocked = Boolean(snap.boundaryLocked);
   state.maujaBoundary = snap.maujaBoundary || null;
   state.plots = snap.plots || [];
+  state.checkedPlotIds = [];
+  state.overlapPoly = null;
+  state.divisionPreview = null;
   state.gcpPoints = snap.gcpPoints || [];
   state.sheets = (snap.sheets || []).map((s) => {
     if (s.kind === 'image' && s.dataUrl) {
       const img = new Image();
       img.onload = () => {
         const c = document.createElement('canvas');
-        c.width = img.naturalWidth;
-        c.height = img.naturalHeight;
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
         c.getContext('2d').drawImage(img, 0, 0);
         s.canvas = c;
         drawCanvas();
@@ -1518,6 +1806,7 @@ function updateUnitSelectors() {
   fillArea($('workedAreaUnitSelect'));
   fillArea($('convUnitSelect'), 'decimal');
   fillArea($('maujaTargetUnitSelect'), 'decimal');
+  fillArea($('knownAreaUnitSelect'), 'decimal');
 
   const kp = $('kathaPresetSelect');
   const curP = kp.value || state.units.presetId;
@@ -1531,7 +1820,6 @@ function updateUnitSelectors() {
   CALCULATOR_SHAPES.forEach((s) => sh.add(new Option(s.label, s.id)));
   sh.value = curS;
   renderCalcInputs();
-
   updateUnitFormulaSummary();
 }
 
@@ -1549,11 +1837,7 @@ function renderCalcInputs() {
   const shape = $('calcShapeSelect').value;
   const grid = $('calcInputsGrid');
   const defs = {
-    quad_diag: [
-      ['n', 'North side'], ['e', 'East side'],
-      ['s', 'South side'], ['w', 'West side'],
-      ['d', 'Diagonal NW–SE'],
-    ],
+    quad_diag: [['n', 'North side'], ['e', 'East side'], ['s', 'South side'], ['w', 'West side'], ['d', 'Diagonal NW–SE']],
     quad_avg: [['n', 'North side'], ['e', 'East side'], ['s', 'South side'], ['w', 'West side']],
     tri_3: [['a', 'Side A'], ['b', 'Side B'], ['c', 'Side C']],
     tri_right: [['b', 'Base'], ['h', 'Height']],
@@ -1570,9 +1854,7 @@ function renderCalcInputs() {
     lb.className = 'field-label';
     lb.textContent = label;
     const inp = document.createElement('input');
-    inp.type = 'number';
-    inp.step = 'any';
-    inp.min = '0';
+    inp.type = 'number'; inp.step = 'any'; inp.min = '0';
     inp.className = 'text-input calc-dim-input';
     inp.dataset.dim = k;
     inp.addEventListener('input', updateCalculatorResult);
@@ -1584,9 +1866,7 @@ function renderCalcInputs() {
 
 function getCalcValues() {
   const vals = {};
-  document.querySelectorAll('.calc-dim-input').forEach((inp) => {
-    vals[inp.dataset.dim] = inp.value;
-  });
+  document.querySelectorAll('.calc-dim-input').forEach((inp) => { vals[inp.dataset.dim] = inp.value; });
   return vals;
 }
 
@@ -1599,7 +1879,7 @@ function updateCalculatorResult() {
   if (res.areaSqFt > 0) {
     box.hidden = false;
     const bkd = formatCompoundBKD(res.areaSqFt, state.units).bkd;
-    box.innerHTML = `<strong>${formatArea(res.areaSqFt, 'decimal', state.units, state.lang)}</strong> · ${formatArea(res.areaSqFt, 'katha', state.units, state.lang)}<br>${formatArea(res.areaSqFt, 'sqft', state.units, state.lang)} · B·K·D: ${bkd}`;
+    box.innerHTML = `<strong>${formatArea(res.areaSqFt, 'decimal', state.units, state.lang)}</strong> · ${formatArea(res.areaSqFt, 'katha', state.units, state.lang)}<br>${formatArea(res.areaSqFt, 'sqft', state.units, state.lang)} · ${formatArea(res.areaSqFt, 'sqm', state.units, state.lang)} · ${t(state.lang, 'bkdShort')}: ${bkd}`;
     addBtn.disabled = !state.mapLoaded;
   } else {
     box.hidden = true;
@@ -1611,10 +1891,7 @@ function updateConverterTable() {
   const val = parseFloat($('convValueInput').value);
   const unit = $('convUnitSelect').value || 'decimal';
   const tbl = $('convTable');
-  if (!Number.isFinite(val)) {
-    tbl.innerHTML = '';
-    return;
-  }
+  if (!Number.isFinite(val)) { tbl.innerHTML = ''; return; }
   const sqft = areaToSqFt(val, unit, state.units);
   const bkd = formatCompoundBKD(sqft, state.units);
   let html = AREA_UNITS.map((u) => {
@@ -1634,9 +1911,7 @@ function insertCalculatorPlot() {
     showToast('Enter valid side lengths first.');
     return;
   }
-  if (!state.mapLoaded) {
-    activateMap(createBlankSheet(), 'Calculator sheet');
-  }
+  if (!state.mapLoaded) activateMap(createBlankSheet(), 'Calculator sheet', 3960, true);
   const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
   const cx = getPrimaryBounds().w / 2;
   const cy = getPrimaryBounds().h / 2;
@@ -1661,34 +1936,20 @@ function openEditPdfDialog() {
       row.className = 'edit-pdf-row';
       const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
       const sqft = polygonAreaPx(vp.pts) * ftPerPx * ftPerPx;
-      const left = document.createElement('div');
       const cleanLayer = String(vp.layerName || '').replace(/\s*\([^)]*\)$/, '');
+      const left = document.createElement('div');
       left.innerHTML = `<strong>Plot ${vp.name}</strong> <span class="muted">(${cleanLayer})</span><div class="muted">${formatArea(sqft, state.units.areaUnit, state.units, state.lang)}</div>`;
       const right = document.createElement('div');
       right.className = 'btn-row';
-
       const renameBtn = document.createElement('button');
-      renameBtn.type = 'button';
-      renameBtn.className = 'btn-soft btn-xs';
-      renameBtn.textContent = t(state.lang, 'rename');
+      renameBtn.type = 'button'; renameBtn.className = 'btn-soft btn-xs'; renameBtn.textContent = t(state.lang, 'rename');
       renameBtn.addEventListener('click', () => {
         const next = prompt('New plot label:', vp.ref.name);
-        if (next && next.trim()) {
-          vp.ref.name = next.trim();
-          drawCanvas();
-          openEditPdfDialog();
-          renderLayersAndQuickJumps();
-        }
+        if (next && next.trim()) { vp.ref.name = next.trim(); drawCanvas(); openEditPdfDialog(); renderLayersAndQuickJumps(); }
       });
-
       const addBtn = document.createElement('button');
-      addBtn.type = 'button';
-      addBtn.className = 'btn-accent btn-xs';
-      addBtn.textContent = t(state.lang, 'addToPlots');
-      addBtn.addEventListener('click', () => {
-        addPlot(vp.pts, vp.name, vp.color);
-      });
-
+      addBtn.type = 'button'; addBtn.className = 'btn-accent btn-xs'; addBtn.textContent = t(state.lang, 'addToPlots');
+      addBtn.addEventListener('click', () => addPlot(vp.pts, vp.name, vp.color));
       right.append(renameBtn, addBtn);
       row.append(left, right);
       body.appendChild(row);
@@ -1697,16 +1958,14 @@ function openEditPdfDialog() {
   $('editPdfDialog').showModal();
 }
 
-// ---------- Wire Event Listeners ----------
+// ---------- Wire Events ----------
 function bindEvents() {
   window.addEventListener('resize', resizeCanvas);
-
-  // Close dialogs
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
     btn.addEventListener('click', () => $(btn.dataset.closeDialog).close());
   });
 
-  // Topbar panels toggle
+  // Panel toggles
   $('toggleSetupBtn').addEventListener('click', () => {
     const hidden = $('workbench').classList.toggle('hide-setup');
     $('toggleSetupBtn').classList.toggle('active', !hidden);
@@ -1723,12 +1982,14 @@ function bindEvents() {
     resizeCanvas();
   });
 
+  // Result 3-tab switching
+  document.querySelectorAll('.result-tab[data-result-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => setResultTab(btn.dataset.resultTab));
+  });
+
   // Language switcher
   document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.lang = btn.dataset.langBtn;
-      applyTranslations();
-    });
+    btn.addEventListener('click', () => { state.lang = btn.dataset.langBtn; applyTranslations(); });
   });
 
   // Menu popover
@@ -1742,19 +2003,18 @@ function bindEvents() {
     $('menuPopover').hidden = true;
     $('menuBtn').setAttribute('aria-expanded', 'false');
   });
-  $('menuLibraryBtn').addEventListener('click', () => {
-    $('recentAccordion').open = true;
-    $('recentAccordion').scrollIntoView({ behavior: 'smooth' });
-  });
-  $('menuCalcBtn').addEventListener('click', () => {
-    $('calcAccordion').open = true;
-    $('calcAccordion').scrollIntoView({ behavior: 'smooth' });
-  });
+  $('menuLibraryBtn').addEventListener('click', () => { $('mapLibraryAccordion').open = true; $('mapLibraryAccordion').scrollIntoView({ behavior: 'smooth' }); });
+  $('menuCalcBtn').addEventListener('click', () => { $('calcAccordion').open = true; $('calcAccordion').scrollIntoView({ behavior: 'smooth' }); });
   $('menuReportBtn').addEventListener('click', () => openPrintableReport(state, 'Land Measurement Report'));
   $('menuPlotOnlyBtn').addEventListener('click', () => openPrintableReport(state, 'Plot Only Sheet'));
   $('menuStartFreshBtn').addEventListener('click', startFresh);
   $('menuHelpBtn').addEventListener('click', () => $('helpDialog').showModal());
   $('helpBtn').addEventListener('click', () => $('helpDialog').showModal());
+
+  // Map library filters
+  $('libSearchInput').addEventListener('input', renderMapLibrary);
+  $('libStateSelect').addEventListener('change', renderMapLibrary);
+  $('libAreaTypeSelect').addEventListener('change', renderMapLibrary);
 
   // Boundary lock & Vector PDF
   $('boundaryLockBtn').addEventListener('click', () => {
@@ -1763,12 +2023,8 @@ function bindEvents() {
     showToast(state.boundaryLocked ? 'Boundary locked.' : 'Boundary unlocked.');
   });
   $('vectorPdfBtn').addEventListener('click', async () => {
-    try {
-      await exportVectorPdf(state);
-      showToast('Vector PDF downloaded.');
-    } catch (e) {
-      showToast('PDF export error: ' + e.message);
-    }
+    try { await exportVectorPdf(state); showToast('Vector PDF downloaded.'); }
+    catch (e) { showToast('PDF export error: ' + e.message); }
   });
 
   // Map loaders
@@ -1777,53 +2033,33 @@ function bindEvents() {
   $('welcomeOpenBtn').addEventListener('click', () => $('mapFileInput').click());
   $('changeMapBtn').addEventListener('click', () => $('mapFileInput').click());
   $('startFreshBtn').addEventListener('click', startFresh);
-  $('blankPageBtn').addEventListener('click', () => activateMap(createBlankSheet(), 'Blank page'));
+  $('blankPageBtn').addEventListener('click', () => activateMap(createBlankSheet(), 'Blank page', 3960, true));
   $('addSheetBtn').addEventListener('click', () => {
     const inp = document.createElement('input');
-    inp.type = 'file';
-    inp.accept = '.pdf,.jpg,.jpeg,.png,.webp';
-    inp.onchange = () => {
-      if (inp.files[0]) handleMapFile(inp.files[0], true);
-    };
+    inp.type = 'file'; inp.accept = '.pdf,.jpg,.jpeg,.png,.webp';
+    inp.onchange = () => { if (inp.files[0]) handleMapFile(inp.files[0], true); };
     inp.click();
   });
-  $('mapFileInput').addEventListener('change', (e) => {
-    if (e.target.files[0]) handleMapFile(e.target.files[0]);
-    e.target.value = '';
-  });
+  $('mapFileInput').addEventListener('change', (e) => { if (e.target.files[0]) handleMapFile(e.target.files[0]); e.target.value = ''; });
 
-  // Dropzone drag & drop
   const dz = $('openPdfDropzone');
-  dz.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dz.classList.add('dragover');
-  });
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
   dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
-  dz.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dz.classList.remove('dragover');
-    if (e.dataTransfer.files[0]) handleMapFile(e.dataTransfer.files[0]);
-  });
+  dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('dragover'); if (e.dataTransfer.files[0]) handleMapFile(e.dataTransfer.files[0]); });
 
-  // Welcome calc link
-  $('welcomeCalcLink').addEventListener('click', () => {
-    $('calcAccordion').open = true;
-    $('calcAccordion').scrollIntoView({ behavior: 'smooth' });
-  });
+  $('welcomeCalcLink').addEventListener('click', () => { $('calcAccordion').open = true; $('calcAccordion').scrollIntoView({ behavior: 'smooth' }); });
 
-  // Backup / restore
+  // Backup / restore / recent projects
+  $('saveProjectNowBtn').addEventListener('click', () => { persistProject(); showToast('Project saved in browser.'); });
+  $('projectNotesInput').addEventListener('input', (e) => { state.projectNotes = e.target.value; persistProject(); });
   $('backupNowBtn').addEventListener('click', () => downloadJsonBackup(state));
   $('expBackupBtn').addEventListener('click', () => downloadJsonBackup(state));
   $('restoreBackupBtn').addEventListener('click', () => $('restoreFileInput').click());
   $('restoreFileInput').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    try {
-      const snap = JSON.parse(await file.text());
-      restoreFromSnapshot(snap);
-    } catch {
-      showToast('Invalid backup JSON file.');
-    }
+    try { restoreFromSnapshot(JSON.parse(await file.text())); }
+    catch { showToast('Invalid backup JSON file.'); }
     e.target.value = '';
   });
 
@@ -1832,25 +2068,137 @@ function bindEvents() {
   $('expRegisterBtn').addEventListener('click', () => exportCsvExcel(state));
   $('expMapViewBtn').addEventListener('click', () => exportMapPng(canvas, state.projectName));
   $('expVectorPdfBtn').addEventListener('click', () => exportVectorPdf(state));
-  $('expAreaCardBtn').addEventListener('click', () => {
-    const p = state.plots.find((x) => x.id === state.selectedPlotId);
-    if (p) exportPlotCardPng(p, state);
-  });
+  $('expAreaCardBtn').addEventListener('click', () => { const p = state.plots.find((x) => x.id === state.selectedPlotId); if (p) exportPlotCardPng(p, state); });
   $('expCalcReportBtn').addEventListener('click', () => openPrintableReport(state, 'Calculation Report'));
   $('expLandReportBtn').addEventListener('click', () => openPrintableReport(state, 'Land Measurement Report'));
   $('expPlotOnlyBtn').addEventListener('click', () => openPrintableReport(state, 'Plot Only Sheet'));
 
-  // Undo/redo/delete
+  // Undo / redo / delete
   $('undoBtn').addEventListener('click', undo);
   $('redoBtn').addEventListener('click', redo);
   $('deletePlotBtn').addEventListener('click', () => {
     if (!state.selectedPlotId) return;
     pushUndo();
     state.plots = state.plots.filter((p) => p.id !== state.selectedPlotId);
+    state.checkedPlotIds = state.checkedPlotIds.filter((x) => x !== state.selectedPlotId);
     state.selectedPlotId = null;
     persistProject();
     renderAll();
     showToast(t(state.lang, 'plotDeleted'));
+  });
+
+  // Batch Worked Plots controls
+  $('clearAllPlotsBtn').addEventListener('click', () => {
+    if (!state.plots.length) return;
+    pushUndo();
+    state.plots = [];
+    state.checkedPlotIds = [];
+    state.selectedPlotId = null;
+    state.overlapPoly = null;
+    state.divisionPreview = null;
+    $('overlapStatusBanner').hidden = true;
+    persistProject();
+    renderAll();
+    showToast('Cleared all worked plots.');
+  });
+
+  $('mergeSelectedBtn').addEventListener('click', () => {
+    const selected = state.plots.filter((p) => state.checkedPlotIds.includes(p.id));
+    if (selected.length < 2) return;
+    const hull = mergePolygonsHull(selected.map((p) => p.pts));
+    const names = selected.map((p) => p.name).join('+');
+    addPlot(hull, `Merged-${names}`, '#454694', selected[0].layer || '');
+  });
+
+  $('checkOverlapBtn').addEventListener('click', () => {
+    const selected = state.plots.filter((p) => state.checkedPlotIds.includes(p.id));
+    if (selected.length < 2) return;
+    const inter = intersectPolygons(selected[0].pts, selected[1].pts);
+    const banner = $('overlapStatusBanner');
+    if (inter.length >= 3) {
+      const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
+      const sqft = polygonAreaPx(inter) * ftPerPx * ftPerPx;
+      state.overlapPoly = inter;
+      state.overlapLabel = `Overlap: ${formatArea(sqft, state.units.areaUnit, state.units, state.lang)}`;
+      banner.hidden = false;
+      banner.textContent = `Overlap of ${selected[0].name} and ${selected[1].name}: ${formatArea(sqft, 'decimal', state.units, state.lang)} · ${formatArea(sqft, 'sqft', state.units, state.lang)}`;
+    } else {
+      state.overlapPoly = null;
+      state.overlapLabel = '';
+      banner.hidden = false;
+      banner.textContent = `No overlap between ${selected[0].name} and ${selected[1].name}.`;
+    }
+    updateBatchBar();
+    drawCanvas();
+  });
+
+  $('hideOverlapBtn').addEventListener('click', () => {
+    state.overlapPoly = null;
+    state.overlapLabel = '';
+    $('overlapStatusBanner').hidden = true;
+    updateBatchBar();
+    drawCanvas();
+  });
+
+  $('openBlankSelectedBtn').addEventListener('click', () => {
+    const selected = state.plots.filter((p) => state.checkedPlotIds.includes(p.id));
+    if (!selected.length) return;
+    openPrintableReport({ ...state, plots: selected }, `Selected Plots (${selected.length})`);
+  });
+
+  // Area report tab editing
+  $('areaPlotNameInput').addEventListener('input', (e) => {
+    const p = state.plots.find((x) => x.id === state.selectedPlotId);
+    if (!p) return;
+    p.name = e.target.value;
+    persistProject();
+    renderPlotsList();
+    drawCanvas();
+  });
+  $('areaPlotLayerInput').addEventListener('input', (e) => {
+    const p = state.plots.find((x) => x.id === state.selectedPlotId);
+    if (!p) return;
+    p.layer = e.target.value;
+    persistProject();
+    renderPlotsList();
+  });
+  $('areaExpCardBtn').addEventListener('click', () => { const p = state.plots.find((x) => x.id === state.selectedPlotId); if (p) exportPlotCardPng(p, state); });
+  $('areaExpReportBtn').addEventListener('click', () => openPrintableReport(state, 'Calculation Report'));
+  $('areaGoSurveyBtn').addEventListener('click', () => setResultTab('survey'));
+
+  // Survey tab controls
+  $('surveyDivideMethod').addEventListener('change', (e) => {
+    $('surveyPartsWrap').hidden = e.target.value !== 'equal';
+    $('surveyRatioWrap').hidden = e.target.value !== 'ratio';
+  });
+  $('previewDivisionBtn').addEventListener('click', () => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (!sel) return;
+    const method = $('surveyDivideMethod').value;
+    if (method === 'equal') {
+      const n = Number($('surveyPartsInput').value) || 2;
+      state.divisionPreview = splitPolygonIntoN(sel.pts, n);
+    } else {
+      const ratio = (Number($('surveyRatioInput').value) || 50) / 100;
+      state.divisionPreview = splitPolygonByRatio(sel.pts, ratio);
+    }
+    renderSurveyTab();
+    drawCanvas();
+  });
+  $('clearPreviewBtn').addEventListener('click', () => {
+    state.divisionPreview = null;
+    renderSurveyTab();
+    drawCanvas();
+  });
+  $('commitDivisionBtn').addEventListener('click', () => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (sel && state.divisionPreview) runBatwaraSplit(sel, state.divisionPreview);
+  });
+  $('plotNotesInput').addEventListener('input', (e) => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (!sel) return;
+    sel.notes = e.target.value;
+    persistProject();
   });
 
   // Zoom & rotation
@@ -1859,49 +2207,24 @@ function bindEvents() {
   $('zoomSlider').addEventListener('input', (e) => setZoom(Number(e.target.value) / 100));
   $('zoomInput').addEventListener('change', (e) => setZoom(Number(e.target.value) / 100));
   $('fitMapBtn').addEventListener('click', fitWholeMap);
-  $('rotLeftBtn').addEventListener('click', () => {
-    state.view.rotation -= 15;
-    syncZoomControls();
-    drawCanvas();
-  });
-  $('rotRightBtn').addEventListener('click', () => {
-    state.view.rotation += 15;
-    syncZoomControls();
-    drawCanvas();
-  });
-  $('rotSlider').addEventListener('input', (e) => {
-    state.view.rotation = Number(e.target.value);
-    drawCanvas();
-  });
+  $('rotLeftBtn').addEventListener('click', () => { state.view.rotation -= 15; syncZoomControls(); drawCanvas(); });
+  $('rotRightBtn').addEventListener('click', () => { state.view.rotation += 15; syncZoomControls(); drawCanvas(); });
+  $('rotSlider').addEventListener('input', (e) => { state.view.rotation = Number(e.target.value); drawCanvas(); });
 
   // Layer filters & find plot
-  $('topLayerFilter').addEventListener('change', (e) => {
-    state.layerFilter = e.target.value;
-    renderLayersAndQuickJumps();
-    drawCanvas();
-  });
-  $('searchLayerSelect').addEventListener('change', (e) => {
-    state.layerFilter = e.target.value;
-    renderLayersAndQuickJumps();
-    drawCanvas();
-  });
+  $('topLayerFilter').addEventListener('change', (e) => { state.layerFilter = e.target.value; renderLayersAndQuickJumps(); drawCanvas(); });
+  $('searchLayerSelect').addEventListener('change', (e) => { state.layerFilter = e.target.value; renderLayersAndQuickJumps(); drawCanvas(); });
   $('topFindBtn').addEventListener('click', () => findPlotByQuery($('topFindInput').value));
-  $('topFindInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') findPlotByQuery($('topFindInput').value);
-  });
+  $('topFindInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') findPlotByQuery($('topFindInput').value); });
   $('sidebarFindBtn').addEventListener('click', () => findPlotByQuery($('sidebarFindInput').value));
-  $('sidebarFindInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') findPlotByQuery($('sidebarFindInput').value);
-  });
+  $('sidebarFindInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') findPlotByQuery($('sidebarFindInput').value); });
 
   // Tool strip buttons
   document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tool = btn.dataset.tool;
       setTool(tool);
-      if (tool === 'batwara' && state.selectedPlotId) {
-        $('batwaraDialog').showModal();
-      }
+      if (tool === 'batwara' && state.selectedPlotId) $('batwaraDialog').showModal();
     });
   });
   $('editPdfToolBtn').addEventListener('click', openEditPdfDialog);
@@ -1914,19 +2237,49 @@ function bindEvents() {
   $('applyBatwaraRatioBtn').addEventListener('click', () => {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
     if (!sel) return;
-    const ratio = Number($('batwaraRatioRange').value) / 100;
-    const parts = splitPolygonByRatio(sel.pts, ratio);
-    if (parts) {
-      runBatwaraSplit(sel, parts);
-      $('batwaraDialog').close();
-    }
+    const parts = splitPolygonByRatio(sel.pts, Number($('batwaraRatioRange').value) / 100);
+    if (parts) { runBatwaraSplit(sel, parts); $('batwaraDialog').close(); }
+  });
+
+  // Scale pills & Other / Known area
+  document.querySelectorAll('.scale-pill[data-scale]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pushUndo();
+      state.scaleDenom = Number(btn.dataset.scale);
+      state.scaleConfirmed = true;
+      persistProject();
+      renderAll();
+      showToast(t(state.lang, 'calibrateApplied', { scale: state.scaleDenom }));
+    });
+  });
+  $('otherScalesToggleBtn').addEventListener('click', () => {
+    const w = $('otherScalesWrap');
+    w.hidden = !w.hidden;
+  });
+  $('knownAreaScaleBtn').addEventListener('click', () => {
+    $('knownAreaInline').hidden = !$('knownAreaInline').hidden;
+  });
+  $('applyKnownAreaBtn').addEventListener('click', () => {
+    const sel = state.plots.find((p) => p.id === state.selectedPlotId);
+    if (!sel) { showToast(t(state.lang, 'noPlotSelected')); return; }
+    const val = parseFloat($('knownAreaInput').value);
+    const unit = $('knownAreaUnitSelect').value;
+    if (!(val > 0)) return;
+    const targetSqFt = areaToSqFt(val, unit, state.units);
+    const areaPx = polygonAreaPx(sel.pts);
+    if (areaPx <= 0) return;
+    const ftPerPx = Math.sqrt(targetSqFt / areaPx);
+    const newDenom = Math.max(1, Math.round(ftPerPx * 30.48 * PX_PER_CM));
+    pushUndo();
+    state.scaleDenom = newDenom;
+    state.scaleConfirmed = true;
+    persistProject();
+    renderAll();
+    showToast(`Scale derived from known area: 1:${newDenom}`);
   });
 
   // Scale banner & dialog
-  $('bannerGotItBtn').addEventListener('click', () => {
-    state.scaleBannerDismissed = true;
-    $('scaleWarningBanner').hidden = true;
-  });
+  $('bannerGotItBtn').addEventListener('click', () => { state.scaleBannerDismissed = true; $('scaleWarningBanner').hidden = true; });
   const openScaleDlg = () => {
     $('directScaleInput').value = state.scaleDenom;
     $('calPxInput').value = '';
@@ -1936,28 +2289,12 @@ function bindEvents() {
   $('bannerCalibrateBtn').addEventListener('click', openScaleDlg);
   $('calibrateScaleBtn').addEventListener('click', openScaleDlg);
   $('customScaleBtn').addEventListener('click', openScaleDlg);
-  $('knownAreaScaleBtn').addEventListener('click', openScaleDlg);
-  $('scalePresetSelect').addEventListener('change', (e) => {
-    if (e.target.value === 'custom') {
-      openScaleDlg();
-      return;
-    }
-    pushUndo();
-    state.scaleDenom = Number(e.target.value);
-    state.scaleConfirmed = true;
-    persistProject();
-    renderAll();
-    showToast(t(state.lang, 'calibrateApplied', { scale: state.scaleDenom }));
-  });
   $('applyScaleBtn').addEventListener('click', () => {
     const px = parseFloat($('calPxInput').value);
     const realFt = parseFloat($('calRealInput').value);
     pushUndo();
     if (px > 0 && realFt > 0) {
-      // realCm / sheetCm
-      const realCm = realFt * 30.48;
-      const sheetCm = px / PX_PER_CM;
-      state.scaleDenom = Math.max(1, Math.round(realCm / sheetCm));
+      state.scaleDenom = Math.max(1, Math.round((realFt * 30.48) / (px / PX_PER_CM)));
     } else {
       state.scaleDenom = Math.max(1, Math.round(parseFloat($('directScaleInput').value) || 3960));
     }
@@ -1972,10 +2309,7 @@ function bindEvents() {
   const swRow = $('lineColorSwatches');
   LINE_COLOR_SWATCHES.forEach((sw) => {
     const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'color-swatch';
-    btn.title = sw.label;
-    btn.style.background = sw.color;
+    btn.type = 'button'; btn.className = 'color-swatch'; btn.title = sw.label; btn.style.background = sw.color;
     btn.addEventListener('click', () => {
       if (state.sheets[0]) {
         state.sheets[0].lineColor = sw.color;
@@ -1992,30 +2326,13 @@ function bindEvents() {
     if (state.sheets[0]) state.sheets[0].lineWidth = v;
     drawCanvas();
   });
-  $('fadeTextSelect').addEventListener('change', (e) => {
-    if (state.sheets[0]) state.sheets[0].fadeText = e.target.value;
-    drawCanvas();
-  });
-  $('mapOnlyCheck').addEventListener('change', (e) => {
-    if (state.sheets[0]) state.sheets[0].mapOnly = e.target.checked;
-    drawCanvas();
-  });
+  $('fadeTextSelect').addEventListener('change', (e) => { if (state.sheets[0]) state.sheets[0].fadeText = e.target.value; drawCanvas(); });
+  $('mapOnlyCheck').addEventListener('change', (e) => { if (state.sheets[0]) state.sheets[0].mapOnly = e.target.checked; drawCanvas(); });
 
   // Units
-  $('lengthUnitSelect').addEventListener('change', (e) => {
-    state.units.lengthUnit = e.target.value;
-    renderAll();
-  });
-  $('areaUnitSelect').addEventListener('change', (e) => {
-    state.units.areaUnit = e.target.value;
-    $('workedAreaUnitSelect').value = e.target.value;
-    renderAll();
-  });
-  $('workedAreaUnitSelect').addEventListener('change', (e) => {
-    state.units.areaUnit = e.target.value;
-    $('areaUnitSelect').value = e.target.value;
-    renderAll();
-  });
+  $('lengthUnitSelect').addEventListener('change', (e) => { state.units.lengthUnit = e.target.value; renderAll(); });
+  $('areaUnitSelect').addEventListener('change', (e) => { state.units.areaUnit = e.target.value; $('workedAreaUnitSelect').value = e.target.value; renderAll(); });
+  $('workedAreaUnitSelect').addEventListener('change', (e) => { state.units.areaUnit = e.target.value; $('areaUnitSelect').value = e.target.value; renderAll(); });
   $('kathaPresetSelect').addEventListener('change', (e) => {
     const preset = KATHA_PRESETS.find((p) => p.id === e.target.value);
     if (!preset) return;
@@ -2045,7 +2362,7 @@ function bindEvents() {
     });
   });
 
-  // Calculator tabs & controls
+  // Calculator
   document.querySelectorAll('[data-calc-tab]').forEach((tab) => {
     tab.addEventListener('click', () => {
       const mode = tab.dataset.calcTab;
@@ -2066,11 +2383,7 @@ function bindEvents() {
   $('applyMaujaBtn').addEventListener('click', () => {
     const val = parseFloat($('maujaTargetInput').value);
     const unit = $('maujaTargetUnitSelect').value;
-    if (val > 0) {
-      state.maujaTargetSqFt = areaToSqFt(val, unit, state.units);
-      persistProject();
-      renderPlotsList();
-    }
+    if (val > 0) { state.maujaTargetSqFt = areaToSqFt(val, unit, state.units); persistProject(); renderPlotsList(); }
     $('maujaDialog').close();
   });
   $('measureMaujaBtn').addEventListener('click', () => {
@@ -2079,7 +2392,19 @@ function bindEvents() {
     setStatus('Click corners of the Mauja boundary. Double-click or press Enter to lock.');
   });
 
-  // GPS
+  // GPS controls (including mark on map, device GPS, GPS walk)
+  $('markGpsOnMapBtn').addEventListener('click', () => setTool('markGps'));
+  $('useDeviceGpsBtn').addEventListener('click', () => {
+    if (!navigator.geolocation) { showToast('Geolocation not supported in this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        $('gcpLatInput').value = pos.coords.latitude.toFixed(6);
+        $('gcpLngInput').value = pos.coords.longitude.toFixed(6);
+        $('gpsDialog').showModal();
+      },
+      () => showToast('Unable to fetch device GPS location.'),
+    );
+  });
   $('addGcpBtn').addEventListener('click', () => $('gpsDialog').showModal());
   $('applyGcpBtn').addEventListener('click', () => {
     const lat = parseFloat($('gcpLatInput').value);
@@ -2089,8 +2414,7 @@ function bindEvents() {
     state.gcpPoints.push({
       label: ($('gcpLabelInput').value || '').trim() || `GCP-${state.gcpPoints.length + 1}`,
       note: ($('gcpNoteInput').value || '').trim(),
-      lat,
-      lng,
+      lat, lng,
       x: b.w * 0.5 + (Math.random() - 0.5) * 140,
       y: b.h * 0.5 + (Math.random() - 0.5) * 140,
     });
@@ -2099,43 +2423,34 @@ function bindEvents() {
     renderGpsList();
     drawCanvas();
   });
+  $('gpsWalkStartBtn').addEventListener('click', () => {
+    state.gpsWalkActive = true;
+    state.gpsWalkPts = [];
+    renderGpsList();
+    showToast('GPS walk started. Click Mark corner at each boundary point.');
+  });
+  $('gpsWalkMarkBtn').addEventListener('click', () => {
+    if (!state.gpsWalkActive) return;
+    const b = getPrimaryBounds();
+    state.gpsWalkPts.push({ x: b.w * 0.5 + (Math.random() - 0.5) * 160, y: b.h * 0.5 + (Math.random() - 0.5) * 160 });
+    renderGpsList();
+  });
+  $('gpsWalkClearBtn').addEventListener('click', () => {
+    state.gpsWalkActive = false;
+    state.gpsWalkPts = [];
+    renderGpsList();
+  });
 
   // Status strip options
-  $('showLabelsCheck').addEventListener('change', (e) => {
-    state.options.labels = e.target.checked;
-    drawCanvas();
-  });
-  $('showSideLengthsCheck').addEventListener('change', (e) => {
-    state.options.sideLengths = e.target.checked;
-    drawCanvas();
-  });
-  $('cornerNamesSelect').addEventListener('change', (e) => {
-    state.options.cornerNames = e.target.value;
-    drawCanvas();
-  });
-  $('zoomSpeedRange').addEventListener('input', (e) => {
-    state.options.zoomSpeed = Number(e.target.value);
-    $('zoomSpeedLabel').textContent = `${state.options.zoomSpeed.toFixed(1)}×`;
-  });
-  $('snapModeSelect').addEventListener('change', (e) => {
-    state.options.snap = e.target.value;
-  });
-  $('pointerColorInput').addEventListener('input', (e) => {
-    state.options.pointerColor = e.target.value;
-    drawCanvas();
-  });
-  $('magnifierCheck').addEventListener('change', (e) => {
-    state.options.magnifier = e.target.checked;
-    if (!e.target.checked) loupeCanvas.hidden = true;
-  });
-  $('lockCornersCheck').addEventListener('change', (e) => {
-    state.options.lockCorners = e.target.checked;
-  });
-  $('overviewCheck').addEventListener('change', (e) => {
-    state.options.overview = e.target.checked;
-    overviewCanvas.hidden = !e.target.checked;
-    if (e.target.checked) drawOverview();
-  });
+  $('showLabelsCheck').addEventListener('change', (e) => { state.options.labels = e.target.checked; drawCanvas(); });
+  $('showSideLengthsCheck').addEventListener('change', (e) => { state.options.sideLengths = e.target.checked; drawCanvas(); });
+  $('cornerNamesSelect').addEventListener('change', (e) => { state.options.cornerNames = e.target.value; drawCanvas(); });
+  $('zoomSpeedRange').addEventListener('input', (e) => { state.options.zoomSpeed = Number(e.target.value); $('zoomSpeedLabel').textContent = `${state.options.zoomSpeed.toFixed(1)}×`; });
+  $('snapModeSelect').addEventListener('change', (e) => { state.options.snap = e.target.value; });
+  $('pointerColorInput').addEventListener('input', (e) => { state.options.pointerColor = e.target.value; drawCanvas(); });
+  $('magnifierCheck').addEventListener('change', (e) => { state.options.magnifier = e.target.checked; if (!e.target.checked) loupeCanvas.hidden = true; });
+  $('lockCornersCheck').addEventListener('change', (e) => { state.options.lockCorners = e.target.checked; });
+  $('overviewCheck').addEventListener('change', (e) => { state.options.overview = e.target.checked; overviewCanvas.hidden = !e.target.checked; if (e.target.checked) drawOverview(); });
 
   $('searchWorkedInput').addEventListener('input', renderPlotsList);
 
@@ -2143,23 +2458,9 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-
-    if (e.code === 'Space') {
-      state.isSpaceDown = true;
-      canvas.style.cursor = 'grab';
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      if (e.shiftKey) redo();
-      else undo();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-      e.preventDefault();
-      redo();
-      return;
-    }
-
+    if (e.code === 'Space') { state.isSpaceDown = true; canvas.style.cursor = 'grab'; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     const k = e.key.toLowerCase();
     if (k === 'v') setTool('pan');
     else if (k === 'd' && state.mapLoaded) setTool('draw');
@@ -2167,26 +2468,17 @@ function bindEvents() {
     else if (k === 'r' && state.mapLoaded) setTool('measure');
     else if (k === 'c' && state.selectedPlotId) setTool('batwara');
     else if (k === 'f' || k === '0') fitWholeMap();
-    else if (k === 'l') {
-      state.options.labels = !state.options.labels;
-      $('showLabelsCheck').checked = state.options.labels;
-      drawCanvas();
-    } else if (e.key === '+' || e.key === '=') setZoom(state.view.zoom * 1.2);
+    else if (k === 'l') { state.options.labels = !state.options.labels; $('showLabelsCheck').checked = state.options.labels; drawCanvas(); }
+    else if (e.key === '+' || e.key === '=') setZoom(state.view.zoom * 1.2);
     else if (e.key === '-') setZoom(state.view.zoom / 1.2);
     else if (e.key === 'Escape') setTool('pan');
     else if (e.key === 'Enter' && (state.tool === 'draw' || state.maujaBoundaryMode)) finishDraw();
     else if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (state.tool === 'draw' && state.drawPts.length) {
-        state.drawPts.pop();
-        drawCanvas();
-      } else if (state.selectedPlotId) {
+      if (state.tool === 'draw' && state.drawPts.length) { state.drawPts.pop(); drawCanvas(); }
+      else if (state.selectedPlotId) {
         const sel = state.plots.find((p) => p.id === state.selectedPlotId);
         if (sel && state.selectedVertexIdx != null && sel.pts.length > 3) {
-          pushUndo();
-          sel.pts.splice(state.selectedVertexIdx, 1);
-          state.selectedVertexIdx = null;
-          persistProject();
-          renderAll();
+          pushUndo(); sel.pts.splice(state.selectedVertexIdx, 1); state.selectedVertexIdx = null; persistProject(); renderAll();
         }
       }
     } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
@@ -2204,12 +2496,8 @@ function bindEvents() {
       }
     }
   });
-
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'Space') {
-      state.isSpaceDown = false;
-      canvas.style.cursor = state.tool === 'pan' ? 'grab' : 'crosshair';
-    }
+    if (e.code === 'Space') { state.isSpaceDown = false; canvas.style.cursor = state.tool === 'pan' ? 'grab' : 'crosshair'; }
   });
 }
 

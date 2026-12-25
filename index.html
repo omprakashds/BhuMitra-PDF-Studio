@@ -122,6 +122,32 @@
               <span data-i18n="stepMap">Map</span>
             </h2>
 
+            <!-- Naapi-style Map Library (built-in offline survey catalog) -->
+            <details class="accordion" id="mapLibraryAccordion">
+              <summary>
+                <span class="summary-title" data-i18n="mapLibrary">Map library</span>
+                <span class="summary-meta">4 states</span>
+              </summary>
+              <div class="accordion-body">
+                <input type="text" id="libSearchInput" class="text-input" placeholder="Search mauza name or thana no." data-i18n-placeholder="searchLibraryPlaceholder" />
+                <div class="field-grid-2">
+                  <select id="libStateSelect" class="select-input">
+                    <option value="">All states</option>
+                    <option value="Bihar">Bihar</option>
+                    <option value="Jharkhand">Jharkhand</option>
+                    <option value="Rajasthan">Rajasthan</option>
+                    <option value="Chhattisgarh">Chhattisgarh</option>
+                  </select>
+                  <select id="libAreaTypeSelect" class="select-input">
+                    <option value="">All types</option>
+                    <option value="Rural">Rural</option>
+                    <option value="Urban">Urban</option>
+                  </select>
+                </div>
+                <div id="libResultsList" class="lib-results-list"></div>
+              </div>
+            </details>
+
             <div id="mapLoadedCard" class="loaded-map-card" hidden>
               <div class="loaded-map-name" id="loadedMapName">A0 example.pdf</div>
               <div class="loaded-map-status">✓ <span data-i18n="mapReady">Map ready</span></div>
@@ -168,7 +194,7 @@
               <span data-i18n="findPlotHeading">Find plot</span>
             </h2>
             <div class="input-row">
-              <input type="text" id="sidebarFindInput" class="text-input" placeholder="e.g. 1747 or 994, 995, 1000" data-i18n-placeholder="findPlotPlaceholder" />
+              <input type="text" id="sidebarFindInput" class="text-input flex-1" placeholder="e.g. 1747 or 994, 995, 1000" data-i18n-placeholder="findPlotPlaceholder" />
               <button type="button" class="btn-accent btn-sm" id="sidebarFindBtn" data-i18n="findPlotBtn">Find plot</button>
             </div>
             <label class="field-label" for="searchLayerSelect" data-i18n="searchOn">Search on</label>
@@ -184,25 +210,38 @@
             <h2 class="step-heading">
               <span class="step-badge">3</span>
               <span data-i18n="mapScaleHeading">Map scale</span>
+              <span class="scale-inline-val" id="scaleInlineVal">1:3960</span>
             </h2>
             <div class="scale-status" id="scaleStatusPill">
               <span id="scaleStatusText">⚠ 1:3960 · not read from the sheet</span>
             </div>
+            <div class="scale-preset-grid" id="scalePresetGrid">
+              <button type="button" class="scale-pill active" data-scale="3960">1:3960</button>
+              <button type="button" class="scale-pill" data-scale="1980">1:1980</button>
+              <button type="button" class="scale-pill" data-scale="990">1:990</button>
+              <button type="button" class="scale-pill" data-scale="1000">1:1000</button>
+            </div>
             <div class="chip-row">
-              <button type="button" class="btn-soft btn-xs" id="knownAreaScaleBtn" data-i18n="knownArea">Known area</button>
               <button type="button" class="btn-soft btn-xs" id="customScaleBtn" data-i18n="custom">Custom</button>
               <button type="button" class="btn-soft btn-xs" id="calibrateScaleBtn" data-i18n="calibrate">Calibrate</button>
+              <button type="button" class="btn-soft btn-xs" id="otherScalesToggleBtn"><span data-i18n="otherScales">Other</span> ▾</button>
             </div>
-            <select id="scalePresetSelect" class="select-input">
-              <option value="3960">1:3960 (16 in = 1 mile)</option>
-              <option value="1980">1:1980 (32 in = 1 mile)</option>
-              <option value="990">1:990 (64 in = 1 mile)</option>
-              <option value="1000">1:1000 (metric)</option>
-              <option value="2000">1:2000 (metric)</option>
-              <option value="4000">1:4000 (metric)</option>
-              <option value="5000">1:5000 (metric)</option>
-              <option value="custom">Custom ratio…</option>
-            </select>
+            <div id="otherScalesWrap" class="other-scales-wrap" hidden>
+              <div class="chip-row">
+                <button type="button" class="scale-pill" data-scale="4000">1:4000</button>
+                <button type="button" class="scale-pill" data-scale="600">1:600</button>
+                <button type="button" class="btn-soft btn-xs" id="knownAreaScaleBtn" data-i18n="knownArea">Known area</button>
+              </div>
+              <div id="knownAreaInline" class="known-area-inline" hidden>
+                <label class="field-label" for="knownAreaInput">Selected plot's recorded area</label>
+                <div class="input-row">
+                  <input type="number" step="any" min="0.01" id="knownAreaInput" class="text-input flex-1" placeholder="e.g. 12.5" />
+                  <select id="knownAreaUnitSelect" class="select-input unit-mini-select"></select>
+                </div>
+                <button type="button" class="btn-accent btn-xs btn-full" id="applyKnownAreaBtn">Derive scale</button>
+              </div>
+            </div>
+            <div class="muted scale-equiv-note" id="scaleEquivNote">16 inches = 1 mile — village sheets</div>
           </section>
 
           <!-- Map sheets (shown when map loaded) -->
@@ -296,7 +335,19 @@
             </summary>
             <div class="accordion-body">
               <div id="gpsList" class="gps-list"></div>
-              <button type="button" class="btn-soft btn-full btn-sm" id="addGcpBtn" data-i18n="addGcp">Add GPS point</button>
+              <button type="button" class="btn-soft btn-full btn-sm" id="markGpsOnMapBtn" data-i18n="markGpsOnMap">Mark a GPS point on the map</button>
+              <div class="btn-row">
+                <button type="button" class="btn-soft flex-1 btn-xs" id="useDeviceGpsBtn" data-i18n="useDeviceGps">Use device GPS</button>
+                <button type="button" class="btn-accent flex-1 btn-xs" id="addGcpBtn" data-i18n="addGcp">Add GPS point</button>
+              </div>
+              <div class="gps-walk-bar">
+                <span class="micro-label">GPS walk</span>
+                <div class="btn-row">
+                  <button type="button" class="btn-soft btn-xs" id="gpsWalkStartBtn" data-i18n="gpsWalkStart">Start walk</button>
+                  <button type="button" class="btn-soft btn-xs" id="gpsWalkMarkBtn" disabled>Mark corner (0)</button>
+                  <button type="button" class="btn-soft btn-xs" id="gpsWalkClearBtn" data-i18n="gpsWalkClear">Clear</button>
+                </div>
+              </div>
             </div>
           </details>
 
@@ -307,7 +358,11 @@
               <span class="summary-meta" id="recentCountMeta">0</span>
             </summary>
             <div class="accordion-body">
+              <button type="button" class="btn-soft btn-full btn-sm" id="saveProjectNowBtn" disabled data-i18n="saveProjectNow">Save this project now</button>
+              <div class="muted storage-meta" id="storageMetaText">Saved projects: 0 KB</div>
               <div id="recentProjectsList" class="recent-list"></div>
+              <label class="field-label" for="projectNotesInput" data-i18n="projectNotes">Project notes</label>
+              <textarea id="projectNotesInput" class="text-input notes-textarea" rows="2" placeholder="Mauza, thana no., survey notes…"></textarea>
             </div>
           </details>
 
@@ -580,50 +635,166 @@
         </div>
       </section>
 
-      <!-- Right Sidebar: Worked Plots -->
+      <!-- Right Sidebar: Worked Plots (Naapi Area / Plots / Survey tabs) -->
       <aside class="panel result-panel" id="plotsPanel" aria-label="Worked Plots">
-        <div class="result-header">
-          <h2 class="result-title" data-i18n="workedPlots">Worked Plots</h2>
+        <div class="result-tabs" role="tablist">
+          <button type="button" class="result-tab" data-result-tab="area" role="tab" data-i18n="tabArea">Area</button>
+          <button type="button" class="result-tab active" data-result-tab="plots" role="tab">
+            <span data-i18n="tabPlots">Plots</span>
+            <span class="tab-count-badge" id="tabPlotsBadge">0</span>
+          </button>
+          <button type="button" class="result-tab" data-result-tab="survey" role="tab" data-i18n="tabSurvey">Survey</button>
           <button type="button" class="close-x-btn" id="closePlotsBtn" aria-label="Close">×</button>
         </div>
 
-        <div class="mauja-card">
-          <h3 class="mauja-title" data-i18n="maujaProgress">Mauja Area Progress</h3>
-          <div class="mauja-stat-row">
-            <span data-i18n="workedPlotsCount">Worked plots</span>
-            <strong id="workedPlotsCountVal">0</strong>
-          </div>
-          <div class="mauja-stat-row">
-            <span data-i18n="totalWorkedArea">Total worked area</span>
-            <strong id="totalWorkedAreaVal">—</strong>
-          </div>
-          <div class="mauja-progress-wrap" id="maujaProgressWrap" hidden>
-            <div class="mauja-progress-bar">
-              <div class="mauja-progress-fill" id="maujaProgressFill"></div>
+        <!-- Tab 1: Plots (Worked Plots Manager) -->
+        <div class="result-tab-pane" id="tabPanePlots">
+          <div class="mauja-card">
+            <h3 class="mauja-title" data-i18n="maujaProgress">Mauja Area Progress</h3>
+            <div class="mauja-stat-row">
+              <span data-i18n="workedPlotsCount">Worked plots</span>
+              <strong id="workedPlotsCountVal">0</strong>
             </div>
-            <div class="mauja-progress-caption" id="maujaProgressCaption"></div>
+            <div class="mauja-stat-row">
+              <span data-i18n="totalWorkedArea">Total worked area</span>
+              <strong id="totalWorkedAreaVal">—</strong>
+            </div>
+            <div class="mauja-progress-wrap" id="maujaProgressWrap" hidden>
+              <div class="mauja-progress-bar">
+                <div class="mauja-progress-fill" id="maujaProgressFill"></div>
+              </div>
+              <div class="mauja-progress-caption" id="maujaProgressCaption"></div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn-accent btn-xs flex-1" id="setMaujaAreaBtn" disabled data-i18n="setMaujaArea">Set Mauja Area</button>
+              <button type="button" class="btn-soft btn-xs flex-1" id="measureMaujaBtn" hidden data-i18n="measureMaujaBoundary">Measure Mauja</button>
+            </div>
           </div>
-          <p class="mauja-note" data-i18n="maujaNote">
-            Closed plots added here count once, including locked plots. Confirm the map scale to include plots.
-          </p>
-          <button type="button" class="btn-accent btn-sm" id="setMaujaAreaBtn" disabled data-i18n="setMaujaArea">
-            Set Mauja Area
-          </button>
-          <div id="maujaBoundaryWrap" hidden>
-            <button type="button" class="btn-soft btn-sm mauja-boundary-btn" id="measureMaujaBtn" data-i18n="measureMaujaBoundary">
-              Measure Mauja boundary
-            </button>
-            <div class="micro-caption" data-i18n="maujaBoundaryCaption">Lock the Mauja outline to see its scaled area.</div>
+
+          <div class="plots-header-row">
+            <span class="plots-heading"><span data-i18n="plotsOnMap">Plots on this map</span> <strong id="plotsOnMapCount">0</strong></span>
+            <button type="button" class="btn-danger-soft btn-xs" id="clearAllPlotsBtn" hidden data-i18n="clearAll">Clear all</button>
+          </div>
+
+          <div class="plots-filter-row">
+            <input type="text" id="searchWorkedInput" class="text-input flex-1" placeholder="Search worked plots" data-i18n-placeholder="searchWorkedPlots" />
+            <select id="workedAreaUnitSelect" class="select-input unit-mini-select"></select>
+          </div>
+
+          <div class="worked-plots-list" id="workedPlotsList">
+            <p class="empty-plots-hint" data-i18n="emptyPlotsHint">Draw a plot or use Auto-detect / Edit PDF to add plots.</p>
+          </div>
+
+          <!-- Batch Actions -->
+          <div class="batch-actions-bar" id="batchActionsBar" hidden>
+            <button type="button" class="btn-soft btn-xs" id="mergeSelectedBtn" disabled data-i18n="mergeSelected">Merge selected</button>
+            <button type="button" class="btn-soft btn-xs" id="checkOverlapBtn" disabled data-i18n="checkOverlap">Check overlap</button>
+            <button type="button" class="btn-soft btn-xs" id="openBlankSelectedBtn" disabled data-i18n="openBlankPage">Open on a blank page</button>
+            <button type="button" class="btn-soft btn-xs" id="hideOverlapBtn" hidden data-i18n="hideOverlap">Hide overlap</button>
+          </div>
+          <div class="overlap-status-banner" id="overlapStatusBanner" hidden></div>
+
+          <!-- Total Summary Stat Card -->
+          <div class="total-summary-card" id="totalSummaryCard" hidden>
+            <div class="total-label" data-i18n="totalLabel">TOTAL</div>
+            <div class="total-main" id="totalSummaryMain">0 decimal</div>
+            <div class="total-sub" id="totalSummarySub">0 katha · 0 sq ft</div>
           </div>
         </div>
 
-        <div class="plots-filter-row">
-          <input type="text" id="searchWorkedInput" class="text-input flex-1" placeholder="Search worked plots" data-i18n-placeholder="searchWorkedPlots" />
-          <select id="workedAreaUnitSelect" class="select-input unit-mini-select"></select>
+        <!-- Tab 2: Area Report (Selected Plot) -->
+        <div class="result-tab-pane" id="tabPaneArea" hidden>
+          <div id="areaReportEmpty" class="empty-report-card">
+            <div class="calc-eyebrow">AREA REPORT</div>
+            <strong data-i18n="awaitingBoundary">Awaiting boundary</strong>
+            <p class="muted" style="font-size:12px;margin:4px 0 0;">Select a plot from Plots or trace one on the map to inspect conversions and formula steps.</p>
+          </div>
+          <div id="areaReportContent" hidden>
+            <div class="hero-area-card">
+              <div class="hero-area-eyebrow" data-i18n="calculatedArea">CALCULATED AREA</div>
+              <div class="hero-area-val" id="areaHeroVal">—</div>
+              <div class="hero-area-sub" id="areaHeroSub">—</div>
+            </div>
+            <div class="field-grid-2">
+              <div>
+                <label class="field-label" for="areaPlotNameInput" data-i18n="plotName">Plot name</label>
+                <input type="text" id="areaPlotNameInput" class="text-input" />
+              </div>
+              <div>
+                <label class="field-label" for="areaPlotLayerInput" data-i18n="layerLabel">Layer</label>
+                <input type="text" id="areaPlotLayerInput" class="text-input" list="plotLayerSuggestions" placeholder="Layer (khata, owner, job…)" data-i18n-placeholder="layerPlaceholder" />
+                <datalist id="plotLayerSuggestions"></datalist>
+              </div>
+            </div>
+            <table class="conv-table" id="areaReportConvTable"></table>
+            <div class="source-badge" id="areaSourceBadge">✓ Traced polygon</div>
+            <details class="accordion" id="howCalcAccordion">
+              <summary><span class="summary-title" data-i18n="howCalculated">How it was calculated</span></summary>
+              <div class="accordion-body" id="howCalcSteps"></div>
+            </details>
+            <div class="export-list">
+              <button type="button" class="btn-soft btn-full btn-xs" id="areaExpCardBtn" data-i18n="expAreaCard">⇩ Area card picture (PNG)</button>
+              <button type="button" class="btn-soft btn-full btn-xs" id="areaExpReportBtn" data-i18n="expCalcReport">🖨 Calculation report (print / PDF)</button>
+              <button type="button" class="btn-accent btn-full btn-xs" id="areaGoSurveyBtn">✂ Divide plot / survey tools</button>
+            </div>
+          </div>
         </div>
 
-        <div class="worked-plots-list" id="workedPlotsList">
-          <p class="empty-plots-hint" data-i18n="emptyPlotsHint">Draw a plot or use Auto-detect / Edit PDF to add plots.</p>
+        <!-- Tab 3: Survey (Batwara preview, corners & angles, geometry checks) -->
+        <div class="result-tab-pane" id="tabPaneSurvey" hidden>
+          <div id="surveyEmpty" class="empty-report-card">
+            <div class="calc-eyebrow">MEASURE · DIVIDE · CHECK</div>
+            <strong data-i18n="noPlotSelected">Select a plot first.</strong>
+          </div>
+          <div id="surveyContent" hidden>
+            <div class="survey-section">
+              <h3 class="survey-title" data-i18n="dividePlotTitle">Divide plot (batwara)</h3>
+              <div class="field-grid-2">
+                <div>
+                  <label class="field-label" for="surveyDivideMethod">Method</label>
+                  <select id="surveyDivideMethod" class="select-input">
+                    <option value="equal">Equal parts</option>
+                    <option value="ratio">By ratio (%)</option>
+                  </select>
+                </div>
+                <div id="surveyPartsWrap">
+                  <label class="field-label" for="surveyPartsInput">Parts</label>
+                  <input type="number" id="surveyPartsInput" class="text-input" min="2" max="8" value="2" />
+                </div>
+                <div id="surveyRatioWrap" hidden>
+                  <label class="field-label" for="surveyRatioInput">First piece %</label>
+                  <input type="number" id="surveyRatioInput" class="text-input" min="10" max="90" value="50" />
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-accent flex-1 btn-xs" id="previewDivisionBtn" data-i18n="previewDivision">Preview division</button>
+                <button type="button" class="btn-soft flex-1 btn-xs" id="clearPreviewBtn" hidden data-i18n="clearPreview">Clear preview</button>
+              </div>
+              <div id="divisionPreviewBox" hidden>
+                <table class="conv-table" id="divisionPiecesTable"></table>
+                <button type="button" class="btn-accent btn-full btn-xs" id="commitDivisionBtn" data-i18n="makePiecesPlots">Make pieces into plots</button>
+              </div>
+            </div>
+
+            <details class="accordion" open>
+              <summary>
+                <span class="summary-title" data-i18n="cornersAndSides">Corners &amp; sides</span>
+                <span class="summary-meta" id="cornersCountMeta">0</span>
+              </summary>
+              <div class="accordion-body">
+                <table class="conv-table" id="cornersSidesTable"></table>
+                <div class="muted" style="font-size:11.5px;" id="perimeterSummaryLine"></div>
+              </div>
+            </details>
+
+            <details class="accordion" open>
+              <summary><span class="summary-title" data-i18n="geometryChecks">Geometry checks</span></summary>
+              <div class="accordion-body" id="geometryChecksBody"></div>
+            </details>
+
+            <label class="field-label" for="plotNotesInput" data-i18n="plotNotes">Plot notes</label>
+            <textarea id="plotNotesInput" class="text-input notes-textarea" rows="2" placeholder="Plot owner, boundary markers, remarks…"></textarea>
+          </div>
         </div>
       </aside>
     </main>

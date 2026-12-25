@@ -193,3 +193,111 @@ export function feetPerPixelFromScale(scaleDenom) {
 export function feetPerCmFromScale(scaleDenom) {
   return Math.max(1, Number(scaleDenom) || 3960) / CM_PER_FT;
 }
+
+// Convert Devanagari numerals (०-९) to ASCII digits (0-9)
+export function normalizeDigits(str) {
+  const map = { '०': '0', '१': '1', '२': '2', '३': '3', '४': '4', '५': '5', '६': '6', '७': '7', '८': '8', '९': '9' };
+  return String(str || '').replace(/[०-९]/g, (ch) => map[ch] || ch);
+}
+
+// Signed polygon area (positive for CW in screen coords y-down)
+function signedArea(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    s += a.x * b.y - b.x * a.y;
+  }
+  return s / 2;
+}
+
+// Ensure clockwise orientation in screen coordinates (positive signed area)
+export function ensureCW(pts) {
+  if (!pts || pts.length < 3) return pts ? [...pts] : [];
+  return signedArea(pts) < 0 ? [...pts].reverse() : [...pts];
+}
+
+// Sutherland-Hodgman intersection of two convex polygons (falls back to grid area for concave)
+export function intersectPolygons(polyA, polyB) {
+  if (!polyA || polyA.length < 3 || !polyB || polyB.length < 3) return [];
+  let output = ensureCW(polyA);
+  const clip = ensureCW(polyB);
+
+  for (let i = 0; i < clip.length; i++) {
+    if (!output.length) break;
+    const a = clip[i];
+    const b = clip[(i + 1) % clip.length];
+    output = clipPolygonByLine(output, a, b, true);
+  }
+  return output.length >= 3 ? output : [];
+}
+
+// Convex hull (Monotonic Chain) used for merging selected plots into a single clean parcel
+export function mergePolygonsHull(polygons) {
+  const pts = polygons.flat().filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 3) return pts;
+  const sorted = [...pts].sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+// Interior angles (degrees) at each vertex of a polygon
+export function cornerAnglesDeg(pts) {
+  if (!pts || pts.length < 3) return [];
+  const n = pts.length;
+  return pts.map((curr, i) => {
+    const prev = pts[(i - 1 + n) % n];
+    const next = pts[(i + 1) % n];
+    const v1x = prev.x - curr.x, v1y = prev.y - curr.y;
+    const v2x = next.x - curr.x, v2y = next.y - curr.y;
+    const m1 = Math.hypot(v1x, v1y);
+    const m2 = Math.hypot(v2x, v2y);
+    if (m1 < 1e-6 || m2 < 1e-6) return 0;
+    const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
+    return (Math.acos(cos) * 180) / Math.PI;
+  });
+}
+
+// Fan triangulation area cross-check from vertex anchorIdx
+export function triangulationAreaPx(pts, anchorIdx = 0) {
+  if (!pts || pts.length < 3) return 0;
+  const o = pts[anchorIdx % pts.length];
+  let sum = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[(anchorIdx + i) % pts.length];
+    const b = pts[(anchorIdx + i + 1) % pts.length];
+    sum += (a.x - o.x) * (b.y - o.y) - (b.x - o.x) * (a.y - o.y);
+  }
+  return Math.abs(sum) / 2;
+}
+
+// Divide a polygon into N roughly equal-area pieces
+export function splitPolygonIntoN(pts, n = 2) {
+  const parts = Math.max(2, Math.min(8, Math.round(n)));
+  if (parts === 2) return splitPolygonByRatio(pts, 0.5) || [pts];
+  const result = [];
+  let rem = pts;
+  for (let i = 0; i < parts - 1; i++) {
+    const ratio = 1 / (parts - i);
+    const sp = splitPolygonByRatio(rem, ratio);
+    if (!sp) break;
+    result.push(sp[0]);
+    rem = sp[1];
+  }
+  if (rem && rem.length >= 3) result.push(rem);
+  return result;
+}
+

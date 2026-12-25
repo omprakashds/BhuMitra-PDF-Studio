@@ -32,6 +32,32 @@ export function saveRecentProject(project) {
   }
 }
 
+export function deleteRecentProject(id) {
+  try {
+    const list = loadRecentProjects().filter((p) => p.id !== id);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    return list;
+  } catch {
+    return loadRecentProjects();
+  }
+}
+
+export function estimateStorageLabel() {
+  try {
+    let bytes = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      const v = localStorage.getItem(k);
+      bytes += (k.length + (v ? v.length : 0)) * 2;
+    }
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  } catch {
+    return '0 KB';
+  }
+}
+
 export function clearAutosave() {
   try {
     localStorage.removeItem(AUTOSAVE_KEY);
@@ -46,6 +72,7 @@ export function serializeProject(state) {
     id: s.id,
     name: s.name,
     kind: s.kind,
+    metaNote: s.metaNote || '',
     width: s.width,
     height: s.height,
     offsetX: s.offsetX || 0,
@@ -68,8 +95,9 @@ export function serializeProject(state) {
   }));
 
   return {
-    version: 1,
+    version: 2,
     name: state.projectName || 'Untitled project',
+    projectNotes: state.projectNotes || '',
     lang: state.lang || 'en',
     scaleDenom: state.scaleDenom,
     scaleConfirmed: Boolean(state.scaleConfirmed),

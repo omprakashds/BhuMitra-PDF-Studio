@@ -15,6 +15,12 @@ import {
   findNearestVertex,
   feetPerPixelFromScale,
   feetPerCmFromScale,
+  normalizeDigits,
+  intersectPolygons,
+  mergePolygonsHull,
+  cornerAnglesDeg,
+  triangulationAreaPx,
+  splitPolygonIntoN,
 } from '../src/geometry.js';
 
 const square = [
@@ -97,4 +103,55 @@ test('scale conversions compute real feet accurately for 1:3960', () => {
   assert.ok(ftPerPx > 0);
   // 1 cm = 96 / 2.54 px
   assert.ok(Math.abs(ftPerPx * (96 / 2.54) - ftPerCm) < 1e-6);
+});
+
+test('normalizeDigits converts Devanagari digits to ASCII', () => {
+  assert.equal(normalizeDigits('१७४७, ९९४'), '1747, 994');
+  assert.equal(normalizeDigits('Plot 101'), 'Plot 101');
+});
+
+test('intersectPolygons computes exact overlap area for overlapping squares', () => {
+  const shifted = [
+    { x: 50, y: 50 },
+    { x: 150, y: 50 },
+    { x: 150, y: 150 },
+    { x: 50, y: 150 },
+  ];
+  const inter = intersectPolygons(square, shifted);
+  assert.ok(inter.length >= 4);
+  assert.ok(Math.abs(polygonAreaPx(inter) - 2500) < 2);
+
+  const disjoint = [
+    { x: 200, y: 200 },
+    { x: 250, y: 200 },
+    { x: 250, y: 250 },
+    { x: 200, y: 250 },
+  ];
+  assert.equal(intersectPolygons(square, disjoint).length, 0);
+});
+
+test('mergePolygonsHull wraps adjacent squares into one parcel', () => {
+  const rightSq = [
+    { x: 100, y: 0 },
+    { x: 200, y: 0 },
+    { x: 200, y: 100 },
+    { x: 100, y: 100 },
+  ];
+  const merged = mergePolygonsHull([square, rightSq]);
+  assert.ok(Math.abs(polygonAreaPx(merged) - 20000) < 1);
+});
+
+test('cornerAnglesDeg and triangulationAreaPx verify square geometry', () => {
+  const angles = cornerAnglesDeg(square);
+  assert.equal(angles.length, 4);
+  angles.forEach((a) => assert.ok(Math.abs(a - 90) < 1e-6));
+  assert.ok(Math.abs(triangulationAreaPx(square) - 10000) < 1e-6);
+});
+
+test('splitPolygonIntoN divides a square into 3 equal-area pieces', () => {
+  const parts = splitPolygonIntoN(square, 3);
+  assert.equal(parts.length, 3);
+  const total = parts.reduce((s, p) => s + polygonAreaPx(p), 0);
+  assert.ok(Math.abs(total - 10000) < 10);
+  parts.forEach((p) => assert.ok(Math.abs(polygonAreaPx(p) - 10000 / 3) < 200));
 });
