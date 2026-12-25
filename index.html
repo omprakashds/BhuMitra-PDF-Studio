@@ -847,7 +847,7 @@
                 </div>
                 <div id="surveyPartsWrap">
                   <label class="field-label" for="surveyPartsInput">Parts</label>
-                  <input type="number" id="surveyPartsInput" class="text-input" min="2" max="8" value="2" />
+                  <input type="number" id="surveyPartsInput" class="text-input" min="2" max="50" value="2" />
                 </div>
                 <div id="surveyRatioWrap" hidden>
                   <label class="field-label" for="surveyRatioInput">First piece %</label>
@@ -1155,43 +1155,118 @@
     <!-- 6. Plot Studio Dialog -->
     <dialog id="plotStudioDialog" class="bm-dialog bm-dialog-wide">
       <h2 class="dialog-title">Plot Studio</h2>
-      <p class="dialog-subtitle">Inspect, retain, or merge plots across RS and SS layers into Worked Plots.</p>
+      <p class="dialog-subtitle">Choose RS to copy its outline onto the Green working layer. Your original PDF stays unchanged.</p>
       <div class="field-grid-2" style="margin-bottom:8px;">
         <div><label class="field-label" for="psLayerSelect">Source layer</label><select id="psLayerSelect" class="select-input"></select></div>
         <div><label class="field-label" for="psPlotsInput">Plot numbers (comma separated)</label><input type="text" id="psPlotsInput" class="text-input" placeholder="e.g. 1, 2, 3" /></div>
       </div>
       <div class="btn-row" style="margin-bottom:10px;">
-        <button type="button" class="btn-soft btn-xs" id="psRetainBtn">Retain unchanged</button>
+        <button type="button" class="btn-accent btn-xs" id="psRetainBtn">Retain unchanged</button>
         <button type="button" class="btn-soft btn-xs" id="psMergeBtn">Merge RS → 1 SS</button>
       </div>
-      <div id="psPreviewBox" class="calc-result-box" hidden></div>
+      <div id="psPreviewBox" class="calc-result-box" hidden style="margin-bottom:8px;"></div>
+      <div class="micro-label" style="margin-bottom:4px;">Retained plots</div>
+      <div id="psRetainedWrap" class="chip-row" style="margin-bottom:8px;"></div>
       <div class="dialog-footer">
         <button type="button" class="btn-soft" data-close-dialog="plotStudioDialog">Cancel</button>
         <button type="button" class="btn-accent" id="psApplyBtn">Confirm and apply</button>
       </div>
     </dialog>
 
-    <!-- 7. Excel Mapping Dialog -->
+    <!-- 7. Excel Mapping Dialog (Rakba-driven geometry adjustment) -->
     <dialog id="excelMappingDialog" class="bm-dialog bm-dialog-wide">
       <div class="calc-eyebrow">EXCEL MAPPING</div>
       <h2 class="dialog-title">Adjust plot geometry</h2>
-      <p class="dialog-subtitle">Upload your plot list (first worksheet · up to 8 MB) and match columns against RS / SS vector layers.</p>
-      <div class="btn-row" style="margin-bottom:10px;">
+      <p class="dialog-subtitle">One row per SS plot. Areas in decimal. <strong>Leave SS Plot blank to match by Rakba within the RS.</strong> Enter IDs such as 001 as text. Formulas need to be pasted as values.</p>
+      <div class="btn-row" style="margin-bottom:8px;">
         <label class="btn-accent btn-xs" for="emFileInput" style="cursor:pointer;">Choose Excel or CSV</label>
         <input type="file" id="emFileInput" accept=".xlsx,.xls,.csv" hidden />
         <button type="button" class="btn-soft btn-xs" id="emTplXlsxBtn">↓ Excel template</button>
         <button type="button" class="btn-soft btn-xs" id="emTplCsvBtn">↓ CSV</button>
       </div>
+      <div class="studio-card" style="margin-bottom:8px;padding:7px 9px;">
+        <div class="micro-label" style="margin-bottom:3px;">Recommended Excel format</div>
+        <table class="conv-table" style="font-size:11.5px;">
+          <thead><tr><th>RS Plot</th><th>RS Rakba</th><th>SS Plot</th><th>SS Rakba</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>10</td><td>1</td><td>3</td></tr>
+            <tr><td>1</td><td>10</td><td></td><td>4</td></tr>
+            <tr><td>1</td><td>10</td><td>3</td><td>3</td></tr>
+          </tbody>
+        </table>
+      </div>
       <div class="field-grid-2" id="emColSelects" hidden style="margin-bottom:8px;">
-        <div><label class="field-label" for="emRsPlotCol">RS Plot</label><select id="emRsPlotCol" class="select-input"></select></div>
-        <div><label class="field-label" for="emRsRakbaCol">RS Rakba</label><select id="emRsRakbaCol" class="select-input"></select></div>
+        <div><label class="field-label" for="emRsLayerSelect">RS boundary layer</label><select id="emRsLayerSelect" class="select-input"></select></div>
+        <div><label class="field-label" for="emUnitSelect">Rakba unit</label><select id="emUnitSelect" class="select-input"></select></div>
+        <div><label class="field-label" for="emRsPlotCol">RS Plot / KID</label><select id="emRsPlotCol" class="select-input"></select></div>
+        <div><label class="field-label" for="emRsRakbaCol">RS Rakba / Area</label><select id="emRsRakbaCol" class="select-input"></select></div>
         <div><label class="field-label" for="emSsPlotCol">SS Plot</label><select id="emSsPlotCol" class="select-input"></select></div>
         <div><label class="field-label" for="emSsRakbaCol">SS Rakba</label><select id="emSsRakbaCol" class="select-input"></select></div>
+        <div><label class="field-label" for="emTolInput">Tolerance (decimal)</label><input type="number" step="0.01" min="0.01" id="emTolInput" class="text-input" value="0.99" /></div>
       </div>
+      <div id="emSummaryRow" class="chip-row" style="margin-bottom:8px;"></div>
       <div id="emTableWrap" class="edit-pdf-body"></div>
       <div class="dialog-footer">
         <button type="button" class="btn-soft" id="emRecalcBtn">Recalculate</button>
-        <button type="button" class="btn-accent" data-close-dialog="excelMappingDialog">Close</button>
+        <button type="button" class="btn-accent" id="emApplyAdjBtn" disabled>Apply adjustments</button>
+        <button type="button" class="btn-soft" data-close-dialog="excelMappingDialog">Close</button>
+      </div>
+    </dialog>
+
+    <!-- 7b. Match RS to SS Side-by-Side Preview Modal (matches screenshot) -->
+    <dialog id="matchRsSsDialog" class="bm-dialog bm-dialog-match">
+      <div class="match-header">
+        <h2 class="dialog-title" style="margin:0;">Match RS to SS</h2>
+        <div class="btn-row">
+          <button type="button" class="btn-soft btn-xs" id="mrsLangBtn">हिन्दी</button>
+          <button type="button" class="close-x-btn" data-close-dialog="matchRsSsDialog" aria-label="Close">×</button>
+        </div>
+      </div>
+      <p class="dialog-subtitle" style="margin-top:4px;">Red is the old RS map. Blue is the current SS map. Your original PDF stays unchanged.</p>
+      <div class="field-label" style="color:var(--ink);font-size:12.5px;margin-bottom:4px;">1 · Enter a red RS plot number</div>
+      <div class="input-row" style="margin-bottom:6px;">
+        <input type="text" id="mrsPlotInput" class="text-input flex-1" placeholder="Example: 1, 46, 52" />
+        <button type="button" class="btn-accent btn-sm" id="mrsFindBtn">Find plots</button>
+      </div>
+      <div class="match-links-row">
+        <button type="button" class="welcome-link" id="mrsTryMatchBtn">Try a matching plot</button>
+        <button type="button" class="welcome-link" id="mrsAdvancedBtn">Advanced · whole sheet</button>
+      </div>
+      <details class="match-layers-det">
+        <summary>Map layers</summary>
+        <div class="field-grid-2" style="margin-top:6px;">
+          <div><label class="field-label" for="mrsRsLayerSelect">RS: Red</label><select id="mrsRsLayerSelect" class="select-input"></select></div>
+          <div><label class="field-label" for="mrsSsLayerSelect">SS: Blue</label><select id="mrsSsLayerSelect" class="select-input"></select></div>
+        </div>
+      </details>
+      <div class="match-stepper">
+        <button type="button" class="tool-icon-btn" id="mrsPrevBtn">‹</button>
+        <select id="mrsMatchSelect" class="select-input flex-1"></select>
+        <button type="button" class="tool-icon-btn" id="mrsNextBtn">›</button>
+      </div>
+      <div class="match-title-line" id="mrsMatchTitle">2 · RS — → SS —</div>
+      <div class="match-preview-grid">
+        <div class="match-preview-card">
+          <div class="match-preview-label">Now · red and blue</div>
+          <div id="mrsNowSvgWrap" class="match-svg-box"></div>
+        </div>
+        <div class="match-preview-card draft">
+          <div class="match-preview-label">Your draft</div>
+          <div id="mrsDraftSvgWrap" class="match-svg-box"></div>
+        </div>
+      </div>
+      <div id="mrsNoticeBox" class="match-notice"></div>
+      <div class="match-decision-row">
+        <button type="button" class="btn-accent flex-1 btn-sm" id="mrsUseRedBtn">Use red boundary</button>
+        <button type="button" class="btn-soft flex-1 btn-sm" id="mrsKeepBlueBtn">Keep blue</button>
+      </div>
+      <button type="button" class="btn-soft btn-full btn-sm" id="mrsSkipBtn" style="margin-top:6px;">Skip</button>
+      <div class="match-footer">
+        <strong id="mrsFooterStats">3 · 0 changed · 0 blue</strong>
+        <div class="btn-row">
+          <button type="button" class="btn-soft btn-xs" id="mrsExcelBtn">Excel</button>
+          <button type="button" class="btn-accent btn-xs" id="mrsDownloadPdfBtn">Download PDF</button>
+        </div>
       </div>
     </dialog>
 

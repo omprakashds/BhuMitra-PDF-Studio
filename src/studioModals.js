@@ -21,6 +21,8 @@ import {
   transformPolygon,
   detectMaujaOutlines,
   checkBoundariesReport,
+  alignBlueToRedApprox,
+  planExcelRakbaAdjustments,
 } from './reconcile.js';
 import {
   parseSpreadsheetFile,
@@ -368,12 +370,129 @@ export function initStudioModals(ctx) {
     });
   }
 
+  // ---------- 4b. Match RS to SS Side-by-Side Preview Modal ----------
+  let mrsItems = [];
+  let mrsIdx = 0;
+  let mrsChangedCount = 0;
+  let mrsKeptBlueCount = 0;
+
+  function renderPolyPairSvg(rsPts, ssList) {
+    const all = rsPts.concat(ssList.flatMap((s) => s.pts || []));
+    if (!all.length) return '';
+    const minX = Math.min(...all.map((p) => p.x));
+    const maxX = Math.max(...all.map((p) => p.x));
+    const minY = Math.min(...all.map((p) => p.y));
+    const maxY = Math.max(...all.map((p) => p.y));
+    const bw = Math.max(10, maxX - minX);
+    const bh = Math.max(10, maxY - minY);
+    const pad = Math.max(bw, bh) * 0.14;
+    const sw = Math.max(bw, bh) * 0.014;
+    const vb = `${minX - pad} ${minY - pad} ${bw + pad * 2} ${bh + pad * 2}`;
+    const redStr = rsPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const blues = ssList
+      .map((s) => `<polygon points="${s.pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" fill="rgba(29,78,216,0.06)" stroke="#1d4ed8" stroke-width="${sw * 0.9}" />`)
+      .join('');
+    return `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg">${blues}<polygon points="${redStr}" fill="none" stroke="#dc2626" stroke-width="${sw * 1.35}" /></svg>`;
+  }
+
+  function renderMrsCurrent() {
+    const sel = $('mrsMatchSelect');
+    sel.innerHTML = '';
+    mrsItems.forEach((it, i) => sel.add(new Option(`${i + 1} / ${mrsItems.length} · RS ${it.rsName}`, String(i))));
+    if (!mrsItems.length) {
+      $('mrsMatchTitle').textContent = '2 · Enter a red RS plot number above';
+      $('mrsNowSvgWrap').innerHTML = '';
+      $('mrsDraftSvgWrap').innerHTML = '';
+      $('mrsNoticeBox').textContent = 'No matched RS plot selected yet.';
+      return;
+    }
+    mrsIdx = Math.max(0, Math.min(mrsItems.length - 1, mrsIdx));
+    sel.value = String(mrsIdx);
+    const it = mrsItems[mrsIdx];
+    $('mrsMatchTitle').textContent = `2 · RS ${it.rsName} → SS ${it.ssNames.join(', ') || 'none'}`;
+    const origSS = it.ssMatches || [];
+    const draftRes = alignBlueToRedApprox([{ pts: it.rsPts }], origSS, 36);
+    $('mrsNowSvgWrap').innerHTML = renderPolyPairSvg(it.rsPts, origSS);
+    $('mrsDraftSvgWrap').innerHTML = renderPolyPairSvg(it.rsPts, draftRes.plots);
+    $('mrsNoticeBox').textContent =
+      draftRes.snappedVertices > 0
+        ? `Ready: ${draftRes.snappedVertices}/${draftRes.totalVertices} blue corner(s) aligned to closest red RS boundary.`
+        : origSS.length
+          ? 'Automatic corner snap beyond tolerance. Try Align to red or Keep blue.'
+          : 'No overlapping SS outline found inside this RS plot.';
+    $('mrsFooterStats').textContent = `3 · ${mrsChangedCount} changed · ${mrsKeptBlueCount} blue`;
+  }
+
+  function runMrsLookup(queryText) {
+    const layers = getAllLayers();
+    const rsL = layers.find((l) => l.id === $('mrsRsLayerSelect').value) || layers[0];
+    const ssL = layers.find((l) => l.id === $('mrsSsLayerSelect').value) || layers[1];
+    if (!rsL || !ssL) { showToast('Load a multi-layer PDF first.'); return; }
+    const all = reconcileLayers(rsL.plots, ssL.plots, state.scaleDenom, state.units, 300);
+    lastReconcileItems = all;
+    const wanted = normalizeDigits(queryText || '').split(/[,\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+    mrsItems = wanted.length
+      ? all.filter((it) => wanted.includes(normalizeDigits(it.rsName).toLowerCase()))
+      : all.filter((it) => it.ssNames.length > 0);
+    mrsIdx = 0;
+    renderMrsCurrent();
+  }
+
   $('epbRsSsBtn').addEventListener('click', () => {
+    populateLayerSelect($('mrsRsLayerSelect'), 0);
+    populateLayerSelect($('mrsSsLayerSelect'), Math.min(1, getAllLayers().length - 1));
     populateLayerSelect($('rsLayerSelect'), 0);
     populateLayerSelect($('ssLayerSelect'), Math.min(1, getAllLayers().length - 1));
+    runMrsLookup('');
+    $('matchRsSsDialog').showModal();
+  });
+  $('mrsFindBtn').addEventListener('click', () => runMrsLookup($('mrsPlotInput').value));
+  $('mrsTryMatchBtn').addEventListener('click', () => { $('mrsPlotInput').value = ''; runMrsLookup(''); });
+  $('mrsAdvancedBtn').addEventListener('click', () => {
+    $('matchRsSsDialog').close();
     renderRsSsResults();
     $('rsSsDialog').showModal();
   });
+  $('mrsPrevBtn').addEventListener('click', () => { mrsIdx = Math.max(0, mrsIdx - 1); renderMrsCurrent(); });
+  $('mrsNextBtn').addEventListener('click', () => { mrsIdx = Math.min(mrsItems.length - 1, mrsIdx + 1); renderMrsCurrent(); });
+  $('mrsMatchSelect').addEventListener('change', (e) => { mrsIdx = Number(e.target.value) || 0; renderMrsCurrent(); });
+  $('mrsLangBtn').addEventListener('click', () => {
+    const next = state.lang === 'en' ? 'hi' : 'en';
+    document.querySelector(`[data-lang-btn="${next}"]`)?.click();
+    $('mrsLangBtn').textContent = next === 'en' ? 'हिन्दी' : 'English';
+  });
+  $('mrsUseRedBtn').addEventListener('click', () => {
+    const it = mrsItems[mrsIdx];
+    if (!it) return;
+    if (it.ssMatches?.length) {
+      // Developer Handover invariant: Red RS & Blue SS source layers are IMMUTABLE.
+      // Snapped results are added as linked Green working copies in Worked Plots.
+      const snapped = alignBlueToRedApprox([{ pts: it.rsPts }], it.ssMatches, 40);
+      snapped.plots.forEach((sp) => {
+        addPlot(sp.pts, `${sp.name} (Green)`, '#007a63', `RS ${it.rsName} → Green`);
+      });
+      it.decision = 'Use red boundary';
+      mrsChangedCount++;
+      drawCanvas();
+      persistProject();
+      showToast(`Created ${snapped.plots.length} linked Green copy(s) aligned to RS ${it.rsName} (source layers preserved).`);
+    }
+    if (mrsIdx < mrsItems.length - 1) mrsIdx++;
+    renderMrsCurrent();
+  });
+  $('mrsKeepBlueBtn').addEventListener('click', () => {
+    const it = mrsItems[mrsIdx];
+    if (it) { it.decision = 'Keep SS'; mrsKeptBlueCount++; }
+    if (mrsIdx < mrsItems.length - 1) mrsIdx++;
+    renderMrsCurrent();
+  });
+  $('mrsSkipBtn').addEventListener('click', () => {
+    if (mrsIdx < mrsItems.length - 1) mrsIdx++;
+    renderMrsCurrent();
+  });
+  $('mrsExcelBtn').addEventListener('click', () => exportReconciliationXlsx(lastReconcileItems));
+  $('mrsDownloadPdfBtn').addEventListener('click', () => exportVectorPdf(state, { content: 'all_plots' }));
+
   $('rsSsReviewBtn').addEventListener('click', () => {
     const layers = getAllLayers();
     const rsL = layers.find((l) => l.id === $('rsLayerSelect').value);
@@ -389,9 +508,40 @@ export function initStudioModals(ctx) {
   $('rsSsExportPdfBtn').addEventListener('click', () => exportVectorPdf(state, { content: 'all_plots' }));
 
   // ---------- 5. Plot Studio Modal ----------
+  function renderPsRetained() {
+    const wrap = $('psRetainedWrap');
+    wrap.innerHTML = '';
+    if (!state.plots.length) {
+      wrap.innerHTML = '<span class="muted" style="font-size:11.5px;">No retained plots yet.</span>';
+      return;
+    }
+    state.plots.forEach((p) => {
+      const viewBtn = document.createElement('button');
+      viewBtn.type = 'button';
+      viewBtn.className = 'btn-soft btn-xs';
+      viewBtn.textContent = `${p.name} · View`;
+      viewBtn.addEventListener('click', () => {
+        focusOnPolygon(p.pts);
+        $('plotStudioDialog').close();
+      });
+      const relBtn = document.createElement('button');
+      relBtn.type = 'button';
+      relBtn.className = 'btn-soft btn-xs';
+      relBtn.textContent = `Release ${p.name}`;
+      relBtn.addEventListener('click', () => {
+        pushUndo();
+        state.plots = state.plots.filter((x) => x.id !== p.id);
+        persistProject();
+        renderAll();
+        renderPsRetained();
+      });
+      wrap.append(viewBtn, relBtn);
+    });
+  }
   $('epbPlotStudioBtn').addEventListener('click', () => {
     populateLayerSelect($('psLayerSelect'), 0);
     $('psPreviewBox').hidden = true;
+    renderPsRetained();
     $('plotStudioDialog').showModal();
   });
   let psAction = 'retain';
@@ -411,17 +561,54 @@ export function initStudioModals(ctx) {
     $('plotStudioDialog').close();
   });
 
-  // ---------- 6. Excel Mapping Modal ----------
+  // ---------- 6. Excel Mapping Modal (Rakba-driven geometry adjustment) ----------
+  let lastEmActions = [];
   function renderEmTable() {
     const wrap = $('emTableWrap');
-    if (!emParsed) { wrap.innerHTML = '<p class="muted">Upload an Excel or CSV file to inspect mapped rows.</p>'; return; }
-    const rsC = $('emRsPlotCol').value, rsR = $('emRsRakbaCol').value, ssC = $('emSsPlotCol').value, ssR = $('emSsRakbaCol').value;
-    wrap.innerHTML = `<table class="conv-table"><thead><tr><th>RS Plot</th><th>RS Rakba</th><th>SS Plot</th><th>SS Rakba</th></tr></thead><tbody>${emParsed.rows
+    const sumRow = $('emSummaryRow');
+    if (!emParsed) {
+      sumRow.innerHTML = '';
+      wrap.innerHTML = '<p class="muted">Upload an Excel or CSV file to match map Rakba against recorded Excel Rakba.</p>';
+      $('emApplyAdjBtn').disabled = true;
+      return;
+    }
+    const rsL = getAllLayers().find((l) => l.id === $('emRsLayerSelect').value) || getAllLayers()[0];
+    const rsC = $('emRsPlotCol').value;
+    const rsR = $('emRsRakbaCol').value;
+    const unit = $('emUnitSelect').value || 'decimal';
+    const tol = parseFloat($('emTolInput').value) || 1.0;
+
+    if (rsL && rsC && rsR) {
+      lastEmActions = planExcelRakbaAdjustments(rsL.plots, emParsed.rows, rsC, rsR, unit, state.scaleDenom, state.units, tol);
+      const counts = {};
+      lastEmActions.forEach((a) => { counts[a.action] = (counts[a.action] || 0) + 1; });
+      sumRow.innerHTML = Object.entries(counts)
+        .map(([k, v]) => `<span class="cat-pill ${k === 'Matched' ? 'ok' : k === 'Create split plot' ? 'sub' : 'merge'}">${k}: ${v}</span>`)
+        .join('');
+      const actionable = lastEmActions.filter((a) => a.adjustedPts).length;
+      $('emApplyAdjBtn').disabled = actionable === 0;
+      if (lastEmActions.length) {
+        wrap.innerHTML = `<table class="conv-table"><thead><tr><th>RS</th><th>Map (dec)</th><th>Excel (dec)</th><th>Action</th></tr></thead><tbody>${lastEmActions
+          .slice(0, 50)
+          .map((a) => `<tr><td><strong>${escapeHtml(a.name)}</strong></td><td>${a.mapDec.toFixed(2)}</td><td>${a.excelDec.toFixed(2)}</td><td><span class="cat-pill ${a.action === 'Matched' ? 'ok' : a.action === 'Create split plot' ? 'sub' : 'merge'}">${a.action}</span><div class="muted" style="font-size:10.5px;">${escapeHtml(a.detail)}</div></td></tr>`)
+          .join('')}</tbody></table>`;
+        return;
+      }
+    }
+    sumRow.innerHTML = '';
+    $('emApplyAdjBtn').disabled = true;
+    wrap.innerHTML = `<table class="conv-table"><thead><tr><th>RS Plot</th><th>RS Rakba</th></tr></thead><tbody>${emParsed.rows
       .slice(0, 40)
-      .map((r) => `<tr><td>${escapeHtml(r[rsC] ?? '')}</td><td>${escapeHtml(r[rsR] ?? '')}</td><td>${escapeHtml(r[ssC] ?? '')}</td><td>${escapeHtml(r[ssR] ?? '')}</td></tr>`)
+      .map((r) => `<tr><td>${escapeHtml(r[rsC] ?? '')}</td><td>${escapeHtml(r[rsR] ?? '')}</td></tr>`)
       .join('')}</tbody></table>`;
   }
-  $('epbExcelMapBtn').addEventListener('click', () => { renderEmTable(); $('excelMappingDialog').showModal(); });
+  $('epbExcelMapBtn').addEventListener('click', () => {
+    populateLayerSelect($('emRsLayerSelect'), 0);
+    const us = $('emUnitSelect');
+    if (!us.options.length) AREA_UNITS.forEach((u) => us.add(new Option(u.label, u.id)));
+    renderEmTable();
+    $('excelMappingDialog').showModal();
+  });
   $('emTplXlsxBtn').addEventListener('click', () => downloadExcelTemplate('xlsx', 'mapping'));
   $('emTplCsvBtn').addEventListener('click', () => downloadExcelTemplate('csv', 'mapping'));
   $('emFileInput').addEventListener('change', async (e) => {
@@ -437,6 +624,7 @@ export function initStudioModals(ctx) {
       $('emRsRakbaCol').value = map.rsRakba;
       $('emSsPlotCol').value = map.ssPlot;
       $('emSsRakbaCol').value = map.ssRakba;
+      if (map.rsUnit) $('emUnitSelect').value = map.rsUnit;
       $('emColSelects').hidden = false;
       renderEmTable();
       showToast(`Loaded ${emParsed.rows.length} Excel rows.`);
@@ -446,6 +634,21 @@ export function initStudioModals(ctx) {
     e.target.value = '';
   });
   $('emRecalcBtn').addEventListener('click', renderEmTable);
+  $('emApplyAdjBtn').addEventListener('click', () => {
+    const toApply = lastEmActions.filter((a) => a.adjustedPts);
+    if (!toApply.length) return;
+    let added = 0;
+    toApply.slice(0, 20).forEach((a) => {
+      addPlot(a.adjustedPts, a.name, '#007a63', 'Excel Adjusted');
+      added++;
+      if (a.extraPts) {
+        addPlot(a.extraPts, a.neighbor ? `${a.name}→${a.neighbor}` : `${a.name}-Extra`, '#d95b37', 'Excel Split');
+        added++;
+      }
+    });
+    $('excelMappingDialog').close();
+    showToast(`Applied adjustments (${added} plots added to Worked Plots).`);
+  });
 
   // ---------- 7. Excel Scale Modal ----------
   function recalcExcelScale() {
@@ -695,27 +898,26 @@ export function initStudioModals(ctx) {
   $('lrWordBtn').addEventListener('click', () => exportWordReport(state, getReportOpts()));
   $('lrPrintBtn').addEventListener('click', () => openPrintableReport(state, $('lrOfficeInput').value || 'Land Measurement Report', getReportOpts()));
 
-  // ---------- 12. Align to red & Line tools in Edit PDF bar ----------
+  // ---------- 12. Align to red (closest blue line/corner -> red RS boundary) & Line tools ----------
   $('epbAlignToRedBtn').addEventListener('click', () => {
     const layers = getAllLayers();
     if (layers.length < 2) { showToast('Need at least 2 layers (RS & SS) to align.'); return; }
     const rs = layers.find((l) => /red|cs|rs/i.test(l.name)) || layers[0];
     const ss = layers.find((l) => l !== rs && (/blue|ss|ass/i.test(l.name) || l.plots?.length)) || layers[1];
     if (!rs?.plots?.length || !ss?.plots?.length) { showToast('Layers need polygons to align.'); return; }
-    const avgCenter = (plots) => {
-      let sx = 0, sy = 0, n = 0;
-      for (const p of plots) {
-        for (const pt of p.pts) { sx += pt.x; sy += pt.y; n++; }
-      }
-      return n ? { x: sx / n, y: sy / n } : { x: 0, y: 0 };
-    };
-    const cRS = avgCenter(rs.plots);
-    const cSS = avgCenter(ss.plots);
-    ss.offsetX = (ss.offsetX || 0) + (cRS.x - cSS.x);
-    ss.offsetY = (ss.offsetY || 0) + (cRS.y - cSS.y);
+    // Developer Handover invariant: keep Red RS & Blue SS source layers immutable.
+    // Snap blue working copies onto closest red RS boundaries and place in Green (Worked Plots).
+    const sheetW = state.sheets[0]?.width || 920;
+    const tolPx = Math.max(24, Math.min(48, sheetW * 0.032));
+    const res = alignBlueToRedApprox(rs.plots, ss.plots.slice(0, 50), tolPx);
+    if (res.snappedVertices > 0) {
+      res.plots.slice(0, 12).forEach((sp) => {
+        addPlot(sp.pts, `${sp.name} (Green)`, '#007a63', 'Aligned SS → Green');
+      });
+    }
     drawCanvas();
     persistProject();
-    showToast(`Aligned "${ss.name}" onto "${rs.name}".`);
+    showToast(`Snapped ${res.snappedVertices}/${res.totalVertices} corners to closest red lines (source layers untouched).`);
   });
 
   $('epbLineToolsSelect').addEventListener('change', (e) => {

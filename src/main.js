@@ -1533,6 +1533,8 @@ function renderPlotsList() {
 
   $('tabPlotsBadge').textContent = String(state.plots.length);
   $('plotsOnMapCount').textContent = String(state.plots.length);
+  const epbCnt = $('epbPlotsCountBtn');
+  if (epbCnt) epbCnt.textContent = `Plots (${state.plots.length})`;
   $('clearAllPlotsBtn').hidden = state.plots.length === 0;
   $('workedPlotsCountVal').textContent = String(state.plots.length);
   $('totalWorkedAreaVal').textContent =

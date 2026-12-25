@@ -7,13 +7,17 @@ import {
   transformPolygon,
   detectMaujaOutlines,
   checkBoundariesReport,
+  closestPointOnSegment,
+  alignBlueToRedApprox,
+  planExcelRakbaAdjustments,
 } from '../src/reconcile.js';
 import {
   autoMapColumns,
   detectAreaUnitFromHeader,
   estimateScaleFromExcel,
 } from '../src/excelUtils.js';
-import { polygonAreaPx, polygonCentroid } from '../src/geometry.js';
+import { polygonAreaPx, polygonCentroid, feetPerPixelFromScale } from '../src/geometry.js';
+import { sqFtToArea } from '../src/units.js';
 
 const cfg = {
   sqftPerKatha: 1901.25,
@@ -113,4 +117,37 @@ test('estimateScaleFromExcel matches plot IDs and computes median scale', () => 
   const res = estimateScaleFromExcel(rows, 'KID', 'Area_AC', 'acre', plots, cfg);
   assert.equal(res.samples.length, 2);
   assert.ok(res.medianDenom > 100);
+});
+
+test('closestPointOnSegment and alignBlueToRedApprox snap blue corners to closest red boundary', () => {
+  assert.deepEqual(closestPointOnSegment({ x: 50, y: 8 }, { x: 0, y: 0 }, { x: 100, y: 0 }), { x: 50, y: 0 });
+  const slightlyOffBlue = [{ name: '101', pts: [{ x: 6, y: 4 }, { x: 96, y: 3 }, { x: 95, y: 104 }, { x: 4, y: 97 }] }];
+  const res = alignBlueToRedApprox([{ name: '1', pts: rsSquare }], slightlyOffBlue, 20);
+  assert.equal(res.snappedVertices, 4);
+  assert.deepEqual(res.plots[0].pts, rsSquare);
+});
+
+test('planExcelRakbaAdjustments detects Matched, Adjust neighbor, and Create split plot (>1 decimal)', () => {
+  const ftPerPx = feetPerPixelFromScale(3960);
+  const sqDec = sqFtToArea(polygonAreaPx(rsSquare) * ftPerPx * ftPerPx, 'decimal', cfg);
+  const neighborSquare = [{ x: 100, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }, { x: 100, y: 100 }];
+
+  // Surplus plot adjacent to deficit neighbor -> Adjust neighbor
+  const actionsAdj = planExcelRakbaAdjustments(
+    [{ name: '1', pts: rsSquare }, { name: '2', pts: neighborSquare }],
+    [{ KID: '1', Area_AC: (sqDec - 10) / 100 }, { KID: '2', Area_AC: (sqDec + 10) / 100 }],
+    'KID', 'Area_AC', 'acre', 3960, cfg, 1.0,
+  );
+  assert.equal(actionsAdj[0].action, 'Adjust neighbor');
+  assert.equal(actionsAdj[0].neighbor, '2');
+  assert.ok(actionsAdj[0].adjustedPts && actionsAdj[0].extraPts);
+
+  // Surplus plot with no deficit neighbor -> Create split plot
+  const actionsSplit = planExcelRakbaAdjustments(
+    [{ name: '1', pts: rsSquare }],
+    [{ KID: '1', Area_AC: (sqDec - 15) / 100 }],
+    'KID', 'Area_AC', 'acre', 3960, cfg, 1.0,
+  );
+  assert.equal(actionsSplit[0].action, 'Create split plot');
+  assert.ok(actionsSplit[0].detail.includes('1-Extra'));
 });

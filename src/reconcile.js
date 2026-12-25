@@ -6,12 +6,19 @@ import {
   polygonCentroid,
   intersectPolygons,
   mergePolygonsHull,
+  splitPolygonByRatio,
   feetPerPixelFromScale,
+  dist,
 } from './geometry.js';
-import { sqFtToArea } from './units.js';
+import { sqFtToArea, areaToSqFt } from './units.js';
 
-function bboxesOverlap(a, b) {
-  return !(a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY);
+function bboxesOverlap(a, b, pad = 0) {
+  return !(
+    a.maxX + pad < b.minX ||
+    b.maxX + pad < a.minX ||
+    a.maxY + pad < b.minY ||
+    b.maxY + pad < a.minY
+  );
 }
 
 // Reconcile RS (red) layer polygons against SS (blue) layer polygons
@@ -55,6 +62,7 @@ export function reconcileLayers(rsPlots, ssPlots, scaleDenom, unitCfg, limit = 1
       id: `rec-${rs.name}-${items.length}`,
       rsName: rs.name,
       rsPts: rs.pts,
+      ssMatches: matches.map((m) => ({ name: m.name, pts: m.pts })),
       rsDec: sqFtToArea(rsSqFt, 'decimal', unitCfg),
       ssNames: matches.map((m) => m.name),
       ssDec: sqFtToArea(ssSqFt, 'decimal', unitCfg),
@@ -175,4 +183,206 @@ export function checkBoundariesReport(plots, maujaBoundary, scaleDenom) {
   const maujaSqFt = maujaBoundary ? polygonAreaPx(maujaBoundary) * ftPerPx * ftPerPx : null;
   const uncoveredSqFt = maujaSqFt != null ? Math.max(0, maujaSqFt - totalPlotsSqFt) : null;
   return { overlaps, totalPlotsSqFt, maujaSqFt, uncoveredSqFt };
+}
+
+// Closest point on segment AB to point P
+export function closestPointOnSegment(p, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-9) return { x: a.x, y: a.y };
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return { x: a.x + t * dx, y: a.y + t * dy };
+}
+
+// Proximity "Align to red" strategy: snap each blue SS vertex to the closest red RS vertex or edge
+// within maxDistPx so blue boundaries align closely onto red RS lines (prefers vertex snap when very close).
+export function alignBlueToRedApprox(rsPlots, ssPlots, maxDistPx = 28) {
+  const redVerts = [];
+  const redSegs = [];
+  for (const rp of rsPlots || []) {
+    const pts = rp.pts || [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      redVerts.push(a);
+      redSegs.push([a, b]);
+    }
+  }
+  if (!redVerts.length) return { plots: ssPlots || [], snappedVertices: 0, totalVertices: 0 };
+
+  let snappedVertices = 0;
+  let totalVertices = 0;
+
+  const aligned = (ssPlots || []).map((sp) => {
+    const newPts = (sp.pts || []).map((pt) => {
+      totalVertices++;
+      // 1. Check closest red corner first (within slightly tighter corner snap radius)
+      let best = null;
+      let bestD = maxDistPx * 1.15;
+      for (const rv of redVerts) {
+        const d = dist(pt, rv);
+        if (d < bestD) {
+          bestD = d;
+          best = rv;
+        }
+      }
+      // 2. Also check closest point on any red boundary segment
+      if (!best) {
+        bestD = maxDistPx;
+        for (const [a, b] of redSegs) {
+          const cp = closestPointOnSegment(pt, a, b);
+          const d = dist(pt, cp);
+          if (d < bestD) {
+            bestD = d;
+            best = cp;
+          }
+        }
+      }
+      if (best) {
+        snappedVertices++;
+        return { x: best.x, y: best.y };
+      }
+      return { x: pt.x, y: pt.y };
+    });
+    return { ...sp, pts: newPts, bbox: polygonBounds(newPts) };
+  });
+
+  return { plots: aligned, snappedVertices, totalVertices };
+}
+
+// Rakba-driven Excel Mapping geometry adjustment planner:
+// Matches each RS plot's map Rakba (decimal) to its Excel recorded Rakba.
+// - |mapDec - excelDec| <= toleranceDec (default 1.0 decimal): Matched
+// - mapDec - excelDec > toleranceDec: adjust into an adjacent deficit neighbor (mapDec < excelDec),
+//   or create a split-off parcel ("<plot>-Extra") for the excess area!
+// - mapDec - excelDec < -toleranceDec: flag Borrow / Merge with closest surplus neighbor.
+export function planExcelRakbaAdjustments(
+  rsPlots,
+  excelRows,
+  plotCol,
+  rakbaCol,
+  rakbaUnit,
+  scaleDenom,
+  unitCfg,
+  toleranceDec = 0.99,
+) {
+  const ftPerPx = feetPerPixelFromScale(scaleDenom);
+  const excelMap = new Map();
+  for (const r of excelRows || []) {
+    const key = String(r[plotCol] ?? '').trim().toLowerCase();
+    const val = parseFloat(String(r[rakbaCol] ?? '').replace(/[^0-9.]/g, ''));
+    if (key && val > 0) {
+      const sqft = areaToSqFt(val, rakbaUnit || 'decimal', unitCfg);
+      excelMap.set(key, sqFtToArea(sqft, 'decimal', unitCfg));
+    }
+  }
+
+  const matched = [];
+  for (const p of rsPlots || []) {
+    const key = String(p.name || '').trim().toLowerCase();
+    if (!excelMap.has(key)) continue;
+    const mapDec = sqFtToArea(polygonAreaPx(p.pts) * ftPerPx * ftPerPx, 'decimal', unitCfg);
+    const excelDec = excelMap.get(key);
+    const deltaDec = mapDec - excelDec;
+    const deltaPct = excelDec > 0 ? (deltaDec / excelDec) * 100 : 0;
+    matched.push({
+      plot: p,
+      name: p.name,
+      bbox: p.bbox || polygonBounds(p.pts),
+      mapDec,
+      excelDec,
+      deltaDec,
+      deltaPct,
+      exceedsGuardrail: Math.abs(deltaDec) > 0.99 || Math.abs(deltaPct) > 5,
+    });
+  }
+
+  const actions = [];
+  for (const item of matched) {
+    const d = item.deltaDec;
+    const pctStr = `${item.deltaPct >= 0 ? '+' : ''}${item.deltaPct.toFixed(1)}%`;
+    if (Math.abs(d) <= toleranceDec) {
+      actions.push({
+        name: item.name,
+        mapDec: item.mapDec,
+        excelDec: item.excelDec,
+        deltaDec: d,
+        deltaPct: item.deltaPct,
+        exceedsGuardrail: item.exceedsGuardrail,
+        action: 'Matched',
+        neighbor: '',
+        detail: `Within ±${toleranceDec} dec (${pctStr})`,
+        adjustedPts: null,
+        extraPts: null,
+      });
+      continue;
+    }
+
+    if (d > toleranceDec) {
+      // Find adjacent/closest neighbor whose map Rakba is LESS than Excel Rakba (deficit)
+      const deficitNeighbor = matched.find(
+        (n) =>
+          n.name !== item.name &&
+          n.deltaDec < -0.05 &&
+          bboxesOverlap(item.bbox, n.bbox, 16),
+      );
+      const keepRatio = Math.max(0.1, Math.min(0.95, item.excelDec / Math.max(0.01, item.mapDec)));
+      const parts = splitPolygonByRatio(item.plot.pts, keepRatio);
+      if (deficitNeighbor) {
+        const transfer = Math.min(d, -deficitNeighbor.deltaDec);
+        actions.push({
+          name: item.name,
+          mapDec: item.mapDec,
+          excelDec: item.excelDec,
+          deltaDec: d,
+          deltaPct: item.deltaPct,
+          exceedsGuardrail: item.exceedsGuardrail,
+          action: 'Adjust neighbor',
+          neighbor: deficitNeighbor.name,
+          detail: `Shift ${transfer.toFixed(2)} dec to RS ${deficitNeighbor.name} (${pctStr})`,
+          adjustedPts: parts ? parts[0] : item.plot.pts,
+          extraPts: parts ? parts[1] : null,
+        });
+      } else {
+        actions.push({
+          name: item.name,
+          mapDec: item.mapDec,
+          excelDec: item.excelDec,
+          deltaDec: d,
+          deltaPct: item.deltaPct,
+          exceedsGuardrail: item.exceedsGuardrail,
+          action: 'Create split plot',
+          neighbor: '',
+          detail: `Split off ${d.toFixed(2)} dec as ${item.name}-Extra (${pctStr})`,
+          adjustedPts: parts ? parts[0] : item.plot.pts,
+          extraPts: parts ? parts[1] : null,
+        });
+      }
+    } else {
+      const surplusNeighbor = matched.find(
+        (n) =>
+          n.name !== item.name &&
+          n.deltaDec > 0.05 &&
+          bboxesOverlap(item.bbox, n.bbox, 16),
+      );
+      actions.push({
+        name: item.name,
+        mapDec: item.mapDec,
+        excelDec: item.excelDec,
+        deltaDec: d,
+        deltaPct: item.deltaPct,
+        exceedsGuardrail: item.exceedsGuardrail,
+        action: surplusNeighbor ? 'Borrow / Merge' : 'Shortfall',
+        neighbor: surplusNeighbor ? surplusNeighbor.name : '',
+        detail: surplusNeighbor
+          ? `Deficit ${Math.abs(d).toFixed(2)} dec · borrow from RS ${surplusNeighbor.name} (${pctStr})`
+          : `Short by ${Math.abs(d).toFixed(2)} dec (no surplus neighbor, ${pctStr})`,
+        adjustedPts: null,
+        extraPts: null,
+      });
+    }
+  }
+
+  return actions;
 }

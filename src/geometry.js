@@ -284,9 +284,9 @@ export function triangulationAreaPx(pts, anchorIdx = 0) {
   return Math.abs(sum) / 2;
 }
 
-// Divide a polygon into N roughly equal-area pieces
+// Divide a polygon into N roughly equal-area pieces (up to 50 per Developer Handover)
 export function splitPolygonIntoN(pts, n = 2) {
-  const parts = Math.max(2, Math.min(8, Math.round(n)));
+  const parts = Math.max(2, Math.min(50, Math.round(n)));
   if (parts === 2) return splitPolygonByRatio(pts, 0.5) || [pts];
   const result = [];
   let rem = pts;
