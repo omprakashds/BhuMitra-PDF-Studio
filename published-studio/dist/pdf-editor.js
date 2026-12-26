@@ -972,7 +972,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     if(groups.has(previous))$('layer').value=previous;
 
    }
-   $('studio').textContent='Plot Studio'+(changes.land?.held.length?' · '+changes.land.held.length+' retained':'');
+   $('studio').textContent='Plot Studio';
    filter();busy=false;select(visible.find(o=>same(o,selection))||null);
    if(batchNotice){hint(batchNotice);batchNotice=''}
    if(aligning)waiting();
