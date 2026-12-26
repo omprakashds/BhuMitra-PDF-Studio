@@ -234,28 +234,91 @@ async function loadPdfAsSheet(file) {
       labelsByBaseName.get(gName).push(...list);
     }
 
-    // Match text labels inside each polygon using layer-scoped labels first, fallback to global labels
+    // Helper for polygon area & centroid (used for nested hit-testing and fast label drawing)
+    const polyMetrics = (pts) => {
+      let a2 = 0, cx = 0, cy = 0;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const cross = pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+        a2 += cross;
+        cx += (pts[j].x + pts[i].x) * cross;
+        cy += (pts[j].y + pts[i].y) * cross;
+      }
+      const area = Math.abs(a2) / 2;
+      if (Math.abs(a2) > 1e-6) {
+        return { area, cx: cx / (3 * a2), cy: cy / (3 * a2) };
+      }
+      const sx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+      const sy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+      return { area, cx: sx, cy: sy };
+    };
+
+    // Match text labels inside each polygon using 2-pass assignment:
+    // Pass 1: strict point-in-polygon preferring smallest enclosing polygon (unused labels first)
+    // Pass 2: nearest unused label within a tight tolerance for narrow sliver polygons
     for (const ld of layerData.values()) {
       if (ld.polys.length === 0) continue;
       const baseKey = ld.name.replace(/\s*-\s*Default$/i, '').trim().toLowerCase();
       const scopedLabels = labelsByBaseName.get(baseKey);
       const candidates = scopedLabels && scopedLabels.length ? scopedLabels : detectedLabels;
+      const usedLbl = new Set();
 
-      const plots = ld.polys.map((poly, idx) => {
-        let name = '';
-        for (const lbl of candidates) {
-          if (pointInPolyFast(lbl, poly.pts, poly.bbox)) {
-            name = lbl.label;
+      const enriched = ld.polys.map((poly, idx) => {
+        const m = polyMetrics(poly.pts);
+        return { idx, pts: poly.pts, bbox: poly.bbox, area: m.area, cx: m.cx, cy: m.cy, name: '' };
+      });
+
+      // Pass 1: strict interior match (smallest polygon claims the label first)
+      const orderByArea = [...enriched].sort((a, b) => a.area - b.area);
+      for (const ep of orderByArea) {
+        for (let li = 0; li < candidates.length; li++) {
+          if (usedLbl.has(li)) continue;
+          const lbl = candidates[li];
+          if (pointInPolyFast(lbl, ep.pts, ep.bbox)) {
+            ep.name = lbl.label;
+            usedLbl.add(li);
             break;
           }
         }
-        return {
-          name: name || `${ld.id}-${idx + 1}`,
-          pts: poly.pts,
-          bbox: poly.bbox,
-          unlabeled: !name,
-        };
-      });
+      }
+
+      // Pass 2: fallback nearest unused label for sliver/offset-baseline polygons
+      for (const ep of orderByArea) {
+        if (ep.name) continue;
+        const maxDist = Math.max(24, Math.hypot(ep.bbox.w, ep.bbox.h) * 0.85);
+        let bestLi = -1;
+        let bestD = maxDist;
+        for (let li = 0; li < candidates.length; li++) {
+          if (usedLbl.has(li)) continue;
+          const lbl = candidates[li];
+          if (
+            lbl.x < ep.bbox.minX - maxDist ||
+            lbl.x > ep.bbox.maxX + maxDist ||
+            lbl.y < ep.bbox.minY - maxDist ||
+            lbl.y > ep.bbox.maxY + maxDist
+          ) {
+            continue;
+          }
+          const d = Math.hypot(lbl.x - ep.cx, lbl.y - ep.cy);
+          if (d < bestD) {
+            bestD = d;
+            bestLi = li;
+          }
+        }
+        if (bestLi !== -1) {
+          ep.name = candidates[bestLi].label;
+          usedLbl.add(bestLi);
+        }
+      }
+
+      const plots = enriched.map((ep) => ({
+        name: ep.name || `${ld.id}-${ep.idx + 1}`,
+        pts: ep.pts,
+        bbox: ep.bbox,
+        areaPx: ep.area,
+        cx: ep.cx,
+        cy: ep.cy,
+        unlabeled: !ep.name,
+      }));
       extractedLayers.push({
         id: ld.id,
         name: ld.name,

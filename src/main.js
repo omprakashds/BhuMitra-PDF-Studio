@@ -232,11 +232,27 @@ function getCanvasSize() {
   return { w: Math.max(100, rect.width), h: Math.max(100, rect.height) };
 }
 
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 16;
+
+let rafDrawId = null;
+function requestRender() {
+  if (rafDrawId != null) return;
+  rafDrawId = requestAnimationFrame(() => {
+    rafDrawId = null;
+    drawCanvas();
+  });
+}
+
 function resizeCanvas() {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const { w, h } = getCanvasSize();
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
+  const pw = Math.round(w * dpr);
+  const ph = Math.round(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawCanvas();
 }
@@ -256,6 +272,44 @@ function screenToWorld(sx, sy) {
   };
 }
 
+function getViewportWorldBounds(padPx = 20) {
+  const { w, h } = getCanvasSize();
+  const corners = [
+    screenToWorld(-padPx, -padPx),
+    screenToWorld(w + padPx, -padPx),
+    screenToWorld(w + padPx, h + padPx),
+    screenToWorld(-padPx, h + padPx),
+  ];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const c of corners) {
+    if (c.x < minX) minX = c.x;
+    if (c.y < minY) minY = c.y;
+    if (c.x > maxX) maxX = c.x;
+    if (c.y > maxY) maxY = c.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function zoomAtScreenPoint(sx, sy, targetZoom, panDx = 0, panDy = 0) {
+  const nextZ = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom));
+  const { w, h } = getCanvasSize();
+  const b = getPrimaryBounds();
+  const worldPt = screenToWorld(sx, sy);
+
+  state.view.zoom = nextZ;
+  const rad = (state.view.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const rx = worldPt.x - (b.w / 2 + b.minX);
+  const ry = worldPt.y - (b.h / 2 + b.minY);
+  const screenOffX = (rx * cos - ry * sin) * nextZ;
+  const screenOffY = (rx * sin + ry * cos) * nextZ;
+
+  state.view.x = sx + panDx - w / 2 - screenOffX;
+  state.view.y = sy + panDy - h / 2 - screenOffY;
+  syncZoomControls();
+  requestRender();
+}
+
 function getPrimaryBounds() {
   if (!state.mapLoaded || !state.sheets.length) {
     return { minX: 0, minY: 0, w: 840, h: 580 };
@@ -271,9 +325,9 @@ function getPrimaryBounds() {
 function fitWholeMap() {
   const { w, h } = getCanvasSize();
   const b = getPrimaryBounds();
-  const pad = 48;
+  const pad = Math.min(48, Math.min(w, h) * 0.08);
   const z = Math.min((w - pad) / b.w, (h - pad) / b.h);
-  state.view.zoom = Math.max(0.25, Math.min(2.5, z));
+  state.view.zoom = Math.max(MIN_ZOOM, Math.min(2.5, z));
   state.view.x = 0;
   state.view.y = 0;
   state.view.rotation = 0;
@@ -286,7 +340,7 @@ function focusOnPolygon(pts) {
   const pb = polygonBounds(pts);
   const { w, h } = getCanvasSize();
   const b = getPrimaryBounds();
-  const targetZ = Math.min(3.5, Math.max(0.5, Math.min((w * 0.55) / Math.max(40, pb.w), (h * 0.55) / Math.max(40, pb.h))));
+  const targetZ = Math.min(12, Math.max(MIN_ZOOM, Math.min((w * 0.58) / Math.max(16, pb.w), (h * 0.58) / Math.max(16, pb.h))));
   state.view.zoom = targetZ;
   state.view.rotation = 0;
   const cx = pb.minX + pb.w / 2;
@@ -297,22 +351,29 @@ function focusOnPolygon(pts) {
   drawCanvas();
 }
 
-function getAllVectorPlots() {
+function getAllVectorPlots(ignoreFilter = false) {
   const out = [];
   for (const sheet of state.sheets) {
     if (!sheet.visible) continue;
     for (const layer of sheet.layers || []) {
-      if (!layer.visible) continue;
-      if (state.layerFilter !== 'all' && state.layerFilter !== layer.id) continue;
+      if (!ignoreFilter && !layer.visible) continue;
+      if (!ignoreFilter && state.layerFilter !== 'all' && state.layerFilter !== layer.id) continue;
       const ox = (sheet.offsetX || 0) + (layer.offsetX || 0);
       const oy = (sheet.offsetY || 0) + (layer.offsetY || 0);
       for (const lp of layer.plots || []) {
+        const pts = lp.pts.map((p) => ({ x: p.x + ox, y: p.y + oy }));
+        const areaPx = lp.areaPx != null ? lp.areaPx : polygonAreaPx(lp.pts);
         out.push({
           layerId: layer.id,
           layerName: layer.name,
           color: layer.color,
           name: lp.name,
-          pts: lp.pts.map((p) => ({ x: p.x + ox, y: p.y + oy })),
+          pts,
+          bbox: lp.bbox
+            ? { minX: lp.bbox.minX + ox, minY: lp.bbox.minY + oy, maxX: lp.bbox.maxX + ox, maxY: lp.bbox.maxY + oy, w: lp.bbox.w, h: lp.bbox.h }
+            : polygonBounds(pts),
+          areaPx,
+          unlabeled: Boolean(lp.unlabeled),
           ref: lp,
         });
       }
@@ -559,6 +620,16 @@ function drawLoadedSheets() {
       ctx.restore();
     }
 
+    const viewBounds = getViewportWorldBounds(24);
+    const matchedSet = state.highlightedPlotName
+      ? new Set(
+          state.highlightedPlotName
+            .split(',')
+            .map((s) => normalizeDigits(s).trim().toLowerCase())
+            .filter(Boolean),
+        )
+      : null;
+
     for (const layer of sheet.layers || []) {
       if (!layer.visible) continue;
       if (state.layerFilter !== 'all' && state.layerFilter !== layer.id) continue;
@@ -566,41 +637,58 @@ function drawLoadedSheets() {
       const oy = sy + (layer.offsetY || 0);
       const stroke = sheet.lineColor && sheet.lineColor !== '#000000' ? sheet.lineColor : layer.color;
       const dense = (layer.plots || []).length > 400;
-      const showLayerLabels =
-        !sheet.mapOnly && state.options.labels && (!dense || state.view.zoom >= 0.9);
-      const baseLw = layer.lineMm ? layer.lineMm * 3.7795 : (sheet.lineWidth || (dense ? 1.0 : 1.8));
+      const baseLw = layer.lineMm ? layer.lineMm * 3.7795 : (sheet.lineWidth || (dense ? 1.0 : 1.5));
+      const normalLw = Math.max(0.7, Math.min(3.2, baseLw)) / state.view.zoom;
+      const matchLw = 2.6 / state.view.zoom;
+      const textAlpha = (layer.opacity ?? 1) * (sheet.fadeText === 'all' ? 0.25 : sheet.fadeText === 'names' ? 0.5 : 1);
+      const allowLabels = !sheet.mapOnly && state.options.labels;
+      const labelFontPx = Math.max(9.5, Math.min(14, dense ? 10.5 : 13)) / state.view.zoom;
 
       ctx.save();
       ctx.globalAlpha = layer.opacity ?? 1;
       for (const lp of layer.plots || []) {
+        const b = lp.bbox;
+        if (
+          b &&
+          (b.maxX + ox < viewBounds.minX ||
+            b.minX + ox > viewBounds.maxX ||
+            b.maxY + oy < viewBounds.minY ||
+            b.minY + oy > viewBounds.maxY)
+        ) {
+          continue;
+        }
+        const plotKey = normalizeDigits(lp.name).trim().toLowerCase();
+        const plotKeyNoZero = plotKey.replace(/^0+(?=\d)/, '');
         const isMatched =
-          state.highlightedPlotName &&
-          state.highlightedPlotName.split(',').map((s) => s.trim().toLowerCase()).includes(String(lp.name).toLowerCase());
+          matchedSet && (matchedSet.has(plotKey) || matchedSet.has(plotKeyNoZero));
 
         ctx.beginPath();
         lp.pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x + ox, p.y + oy) : ctx.lineTo(p.x + ox, p.y + oy)));
         ctx.closePath();
         if (isMatched) {
-          ctx.fillStyle = 'rgba(217, 91, 55, 0.25)';
+          ctx.fillStyle = 'rgba(217, 91, 55, 0.28)';
           ctx.fill();
           ctx.strokeStyle = '#d95b37';
-          ctx.lineWidth = 2.8 / Math.max(0.5, state.view.zoom * 0.85);
+          ctx.lineWidth = matchLw;
         } else {
           ctx.strokeStyle = stroke;
-          ctx.lineWidth = baseLw / Math.max(0.5, state.view.zoom * 0.85);
+          ctx.lineWidth = normalLw;
         }
         ctx.stroke();
 
-        if (!lp.unlabeled && (isMatched || showLayerLabels)) {
-          const c = polygonCentroid(lp.pts);
-          const alpha = (layer.opacity ?? 1) * (sheet.fadeText === 'all' ? 0.25 : sheet.fadeText === 'names' ? 0.5 : 1);
+        const screenW = b ? b.w * state.view.zoom : 40;
+        const screenH = b ? b.h * state.view.zoom : 24;
+        const fitsLabel = !dense ? screenW >= 18 && screenH >= 10 : screenW >= 24 && screenH >= 14;
+        if (!lp.unlabeled && (isMatched || (allowLabels && fitsLabel))) {
+          const cx = lp.cx != null ? lp.cx : (lp._c || (lp._c = polygonCentroid(lp.pts))).x;
+          const cy = lp.cy != null ? lp.cy : (lp._c || (lp._c = polygonCentroid(lp.pts))).y;
           ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.font = `700 ${dense ? Math.max(6, 10 / Math.max(0.6, state.view.zoom * 0.8)) : Math.max(11, 15 / Math.max(0.7, state.view.zoom * 0.8))}px Inter, Arial, sans-serif`;
+          ctx.globalAlpha = isMatched ? 1 : textAlpha;
+          ctx.font = `700 ${isMatched ? Math.max(12 / state.view.zoom, labelFontPx * 1.15) : labelFontPx}px Inter, Arial, sans-serif`;
           ctx.fillStyle = isMatched ? '#b83f1d' : stroke;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(String(lp.name), c.x + ox, c.y + oy);
+          ctx.fillText(String(lp.name), cx + ox, cy + oy);
           ctx.restore();
         }
       }
@@ -1002,38 +1090,145 @@ function finishDraw() {
   drawCanvas();
 }
 
+function normalizePlotToken(v) {
+  return normalizeDigits(String(v ?? '')).trim().toLowerCase();
+}
+
+function tokenMatches(candidateRaw, targetRaw) {
+  const c = normalizePlotToken(candidateRaw);
+  const tkn = normalizePlotToken(targetRaw);
+  if (!c || !tkn) return false;
+  if (c === tkn) return true;
+  const cNoZ = c.replace(/^0+(?=\d)/, '');
+  const tNoZ = tkn.replace(/^0+(?=\d)/, '');
+  return cNoZ === tNoZ;
+}
+
 function findPlotByQuery(rawQuery) {
-  const q = normalizeDigits(rawQuery || '').trim().toLowerCase();
+  const q = normalizeDigits(rawQuery || '').trim();
   if (!q) return;
   const parts = q.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
-  const target = parts[0];
+  if (!parts.length) return;
 
-  const wp = state.plots.find((p) => normalizeDigits(p.name).toLowerCase() === target);
-  if (wp) {
-    state.selectedPlotId = wp.id;
-    state.highlightedPlotName = parts.join(',');
-    focusOnPolygon(wp.pts);
+  // 1) Worked plots match
+  const wpHits = state.plots.filter((p) => parts.some((tkn) => tokenMatches(p.name, tkn)));
+
+  // 2) Vector plots match (active filter first, then fallback across all sheets/layers)
+  const activeVec = getAllVectorPlots(false);
+  let vpHits = activeVec.filter((v) => !v.unlabeled && parts.some((tkn) => tokenMatches(v.name, tkn)));
+  let usedCrossLayer = false;
+
+  if (!vpHits.length && state.layerFilter !== 'all') {
+    const allVec = getAllVectorPlots(true);
+    const cross = allVec.filter((v) => !v.unlabeled && parts.some((tkn) => tokenMatches(v.name, tkn)));
+    if (cross.length) {
+      vpHits = cross;
+      usedCrossLayer = true;
+      state.layerFilter = 'all';
+      $('topLayerFilter').value = 'all';
+      $('searchLayerSelect').value = 'all';
+    }
+  }
+
+  // 3) Partial/substring fallback (e.g. searching "12" matches "12/1" or "12A")
+  if (!wpHits.length && !vpHits.length) {
+    const allVec = getAllVectorPlots(true);
+    const partial = allVec.filter((v) => {
+      const vn = normalizePlotToken(v.name);
+      return !v.unlabeled && parts.some((tkn) => vn.startsWith(normalizePlotToken(tkn)));
+    });
+    if (partial.length) {
+      vpHits = partial;
+      if (state.layerFilter !== 'all') {
+        state.layerFilter = 'all';
+        $('topLayerFilter').value = 'all';
+        $('searchLayerSelect').value = 'all';
+        usedCrossLayer = true;
+      }
+    }
+  }
+
+  if (wpHits.length || vpHits.length) {
+    const matchedNames = [
+      ...wpHits.map((p) => p.name),
+      ...vpHits.map((v) => v.name),
+    ];
+    state.highlightedPlotName = [...new Set(matchedNames)].join(',');
+    if (wpHits.length) state.selectedPlotId = wpHits[0].id;
+
+    const allPts = [
+      ...wpHits.flatMap((p) => p.pts),
+      ...vpHits.flatMap((v) => v.pts),
+    ];
+    if (isMobileLayout()) setMobileView('map');
+    requestAnimationFrame(() => focusOnPolygon(allPts));
     renderAll();
+
+    const layerNames = [...new Set(vpHits.map((v) => v.layerName))];
+    const total = wpHits.length + vpHits.length;
+    if (total === 1 && vpHits.length === 1) {
+      showToast(`Found plot ${vpHits[0].name} on ${vpHits[0].layerName}${usedCrossLayer ? ' (filter cleared)' : ''}.`);
+    } else if (total > 0) {
+      showToast(`Found ${total} match(es)${layerNames.length ? ` on ${layerNames.join(', ')}` : ''}.`);
+    }
     return;
   }
 
-  const vp = getAllVectorPlots().find((v) => normalizeDigits(v.name).toLowerCase() === target);
-  if (vp) {
-    state.highlightedPlotName = parts.join(',');
-    focusOnPolygon(vp.pts);
-    showToast(`Found plot ${vp.name} on ${vp.layerName}.`);
-    return;
-  }
-
+  // 4) Fallback raw detected text labels (e.g. raster/scanned PDF with OCR text layer)
   for (const s of state.sheets) {
-    const lbl = (s.detectedLabels || []).find((l) => normalizeDigits(l.label).toLowerCase() === target);
+    const lbl = (s.detectedLabels || []).find((l) => parts.some((tkn) => tokenMatches(l.label, tkn)));
     if (lbl) {
-      focusOnPolygon([{ x: lbl.x - 40, y: lbl.y - 40 }, { x: lbl.x + 40, y: lbl.y + 40 }]);
+      state.highlightedPlotName = parts.join(',');
+      if (isMobileLayout()) setMobileView('map');
+      requestAnimationFrame(() => focusOnPolygon([{ x: lbl.x - 40, y: lbl.y - 40 }, { x: lbl.x + 40, y: lbl.y + 40 }]));
       showToast(`Jumped to label ${lbl.label}.`);
       return;
     }
   }
-  showToast(t(state.lang, 'plotNotFound', { q: target }));
+  showToast(t(state.lang, 'plotNotFound', { q: parts.join(', ') }));
+}
+
+function pointToSegDist(pt, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-9) return Math.hypot(pt.x - a.x, pt.y - a.y);
+  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+  return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
+}
+
+function findBestAutoDetectPlot(rawW, isTouch = false) {
+  const candidates = getAllVectorPlots(false);
+  if (!candidates.length) return null;
+
+  // Pass 1: strict interior containment, preferring smallest polygon area
+  const inside = [];
+  for (const v of candidates) {
+    const b = v.bbox;
+    if (b && (rawW.x < b.minX || rawW.x > b.maxX || rawW.y < b.minY || rawW.y > b.maxY)) continue;
+    if (pointInPolygon(rawW, v.pts)) inside.push(v);
+  }
+  if (inside.length) {
+    inside.sort((a, b) => (a.areaPx || 0) - (b.areaPx || 0));
+    return inside[0];
+  }
+
+  // Pass 2: touch/sliver tolerance near boundary
+  const tol = (isTouch ? 14 : 8) / Math.max(MIN_ZOOM, state.view.zoom);
+  let best = null;
+  let bestD = tol;
+  for (const v of candidates) {
+    const b = v.bbox;
+    if (b && (rawW.x < b.minX - tol || rawW.x > b.maxX + tol || rawW.y < b.minY - tol || rawW.y > b.maxY + tol)) continue;
+    for (let i = 0; i < v.pts.length; i++) {
+      const d = pointToSegDist(rawW, v.pts[i], v.pts[(i + 1) % v.pts.length]);
+      if (d < bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+  }
+  return best;
 }
 
 function runBatwaraSplit(plot, splitParts) {
@@ -1059,11 +1254,25 @@ function runBatwaraSplit(plot, splitParts) {
   showToast(`Split into ${created.map((c) => c.name).join(', ')}.`);
 }
 
-// ---------- Canvas Pointer Events ----------
+// ---------- Canvas Pointer & Multi-Touch Pinch-Zoom Events ----------
 let dragMode = null;
 let dragStart = { x: 0, y: 0 };
 let viewStart = { x: 0, y: 0 };
 let sheetStart = { x: 0, y: 0 };
+const activePointers = new Map(); // pointerId -> { sx, sy, cx, cy }
+let pinchState = null; // { startDist, startZoom, midSx, midSy }
+let lastTapInfo = { time: 0, x: 0, y: 0 };
+
+function getTwoPointerMetrics() {
+  const arr = [...activePointers.values()];
+  if (arr.length < 2) return null;
+  const [a, b] = arr;
+  return {
+    dist: Math.max(10, Math.hypot(b.sx - a.sx, b.sy - a.sy)),
+    midSx: (a.sx + b.sx) / 2,
+    midSy: (a.sy + b.sy) / 2,
+  };
+}
 
 canvas.addEventListener('pointerdown', (e) => {
   state.lastActionAt = Date.now();
@@ -1072,12 +1281,39 @@ canvas.addEventListener('pointerdown', (e) => {
   const sy = e.clientY - rect.top;
   const rawW = screenToWorld(sx, sy);
   const wp = maybeSnap(rawW);
+  const isTouch = e.pointerType === 'touch';
+
+  activePointers.set(e.pointerId, { sx, sy, cx: e.clientX, cy: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+
+  // Seamless 2-finger pinch-to-zoom + pan in any mode
+  if (activePointers.size === 2 && state.mapLoaded) {
+    const m = getTwoPointerMetrics();
+    pinchState = {
+      lastDist: m.dist,
+      lastMidSx: m.midSx,
+      lastMidSy: m.midSy,
+    };
+    dragMode = 'pinch';
+    return;
+  }
 
   if (e.button === 2) {
     if (state.tool === 'draw' && state.drawPts.length) { state.drawPts.pop(); drawCanvas(); }
     else if (state.tool === 'measure' && state.measurePts.length) { state.measurePts.pop(); drawCanvas(); }
     else if (state.tool === 'batwara' && state.batwaraPts.length) { state.batwaraPts.pop(); drawCanvas(); }
     return;
+  }
+
+  // Touch double-tap to zoom in smoothly at tapped point (pan mode only)
+  if (isTouch && state.tool === 'pan' && state.mapLoaded && activePointers.size === 1) {
+    const now = Date.now();
+    if (now - lastTapInfo.time < 300 && Math.hypot(sx - lastTapInfo.x, sy - lastTapInfo.y) < 28) {
+      lastTapInfo = { time: 0, x: 0, y: 0 };
+      zoomAtScreenPoint(sx, sy, state.view.zoom * 1.9);
+      return;
+    }
+    lastTapInfo = { time: now, x: sx, y: sy };
   }
 
   if (state.tool === 'markGps') {
@@ -1097,26 +1333,26 @@ canvas.addEventListener('pointerdown', (e) => {
     dragMode = 'pan';
     dragStart = { x: e.clientX, y: e.clientY };
     viewStart = { x: state.view.x, y: state.view.y };
-    canvas.setPointerCapture(e.pointerId);
     return;
   }
 
   if (state.tool === 'pan') {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
     if (sel && !sel.locked && !state.options.lockCorners) {
-      const thresh = 10 / state.view.zoom;
+      const thresh = (isTouch ? 18 : 10) / state.view.zoom;
       const vIdx = sel.pts.findIndex((pt) => dist(pt, rawW) <= thresh);
       if (vIdx !== -1) {
         pushUndo();
         state.selectedVertexIdx = vIdx;
         dragMode = 'vertex';
-        canvas.setPointerCapture(e.pointerId);
         drawCanvas();
         return;
       }
     }
 
-    const hitPlot = [...state.plots].reverse().find((p) => pointInPolygon(rawW, p.pts));
+    const hitPlot = [...state.plots]
+      .filter((p) => pointInPolygon(rawW, p.pts))
+      .sort((a, b) => polygonAreaPx(a.pts) - polygonAreaPx(b.pts))[0];
     if (hitPlot) {
       state.selectedPlotId = hitPlot.id;
       state.selectedVertexIdx = null;
@@ -1127,7 +1363,6 @@ canvas.addEventListener('pointerdown', (e) => {
     dragMode = 'pan';
     dragStart = { x: e.clientX, y: e.clientY };
     viewStart = { x: state.view.x, y: state.view.y };
-    canvas.setPointerCapture(e.pointerId);
     canvas.style.cursor = 'grabbing';
     return;
   }
@@ -1137,12 +1372,12 @@ canvas.addEventListener('pointerdown', (e) => {
     dragStart = { x: e.clientX, y: e.clientY };
     const topSheet = state.sheets[state.sheets.length - 1];
     sheetStart = { x: topSheet.offsetX || 0, y: topSheet.offsetY || 0 };
-    canvas.setPointerCapture(e.pointerId);
     return;
   }
 
   if (state.tool === 'draw' || state.maujaBoundaryMode) {
-    if (state.drawPts.length >= 3 && dist(wp, state.drawPts[0]) < 14 / state.view.zoom) {
+    const closeThresh = (isTouch ? 22 : 14) / state.view.zoom;
+    if (state.drawPts.length >= 3 && dist(wp, state.drawPts[0]) < closeThresh) {
       finishDraw();
       return;
     }
@@ -1152,9 +1387,26 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (state.tool === 'autodetect') {
-    const hit = [...getAllVectorPlots()].reverse().find((v) => pointInPolygon(rawW, v.pts));
-    if (hit) addPlot(hit.pts, hit.name, hit.color);
-    else showToast('Click inside a vector plot boundary to auto-detect it.');
+    const hit = findBestAutoDetectPlot(rawW, isTouch);
+    if (hit) {
+      const hc = polygonCentroid(hit.pts);
+      const ha = hit.areaPx || polygonAreaPx(hit.pts);
+      const existing = state.plots.find((p) => {
+        const pc = polygonCentroid(p.pts);
+        return Math.hypot(pc.x - hc.x, pc.y - hc.y) < 2 && Math.abs(polygonAreaPx(p.pts) - ha) < Math.max(4, ha * 0.02);
+      });
+      if (existing) {
+        state.selectedPlotId = existing.id;
+        renderAll();
+        showToast(`Plot ${existing.name} is already in Worked Plots.`);
+      } else {
+        addPlot(hit.pts, hit.name, hit.color, hit.layerName);
+      }
+    } else if (!getAllVectorPlots(true).length) {
+      showToast('No vector plot boundaries on this sheet — use Draw to trace corners.');
+    } else {
+      showToast('Tap inside a vector plot boundary to auto-detect it.');
+    }
     return;
   }
 
@@ -1191,10 +1443,26 @@ canvas.addEventListener('pointermove', (e) => {
   state.pointerScreen = { x: sx, y: sy };
   state.pointerWorld = maybeSnap(screenToWorld(sx, sy));
 
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { sx, sy, cx: e.clientX, cy: e.clientY });
+  }
+
+  if (dragMode === 'pinch' && activePointers.size >= 2 && pinchState) {
+    const m = getTwoPointerMetrics();
+    const scaleRatio = m.dist / pinchState.lastDist;
+    const panDx = m.midSx - pinchState.lastMidSx;
+    const panDy = m.midSy - pinchState.lastMidSy;
+    zoomAtScreenPoint(pinchState.lastMidSx, pinchState.lastMidSy, state.view.zoom * scaleRatio, panDx, panDy);
+    pinchState.lastDist = m.dist;
+    pinchState.lastMidSx = m.midSx;
+    pinchState.lastMidSy = m.midSy;
+    return;
+  }
+
   if (dragMode === 'pan') {
     state.view.x = viewStart.x + (e.clientX - dragStart.x);
     state.view.y = viewStart.y + (e.clientY - dragStart.y);
-    drawCanvas();
+    requestRender();
   } else if (dragMode === 'vertex') {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
     if (sel && state.selectedVertexIdx != null) {
@@ -1202,33 +1470,52 @@ canvas.addEventListener('pointermove', (e) => {
       renderPlotsList();
       if (state.resultTab === 'area') renderAreaReportTab();
       if (state.resultTab === 'survey') renderSurveyTab();
-      drawCanvas();
+      requestRender();
     }
   } else if (dragMode === 'sheet' && state.sheets.length) {
     const topSheet = state.sheets[state.sheets.length - 1];
     topSheet.offsetX = sheetStart.x + (e.clientX - dragStart.x) / state.view.zoom;
     topSheet.offsetY = sheetStart.y + (e.clientY - dragStart.y) / state.view.zoom;
-    drawCanvas();
+    requestRender();
   } else if (state.drawPts.length || state.measurePts.length || state.batwaraPts.length) {
-    drawCanvas();
+    requestRender();
   }
   updateLoupe(sx, sy);
 });
 
-canvas.addEventListener('pointerup', () => {
+function handlePointerEnd(e) {
+  activePointers.delete(e.pointerId);
+  if (dragMode === 'pinch') {
+    if (activePointers.size === 1) {
+      // Smooth handoff back to 1-finger pan without jumping
+      const [rem] = activePointers.values();
+      dragMode = 'pan';
+      dragStart = { x: rem.cx, y: rem.cy };
+      viewStart = { x: state.view.x, y: state.view.y };
+      pinchState = null;
+      return;
+    }
+    pinchState = null;
+  }
   if (dragMode === 'vertex' || dragMode === 'sheet') persistProject();
   dragMode = null;
   if (state.tool === 'pan') canvas.style.cursor = 'grab';
-});
+}
+
+canvas.addEventListener('pointerup', handlePointerEnd);
+canvas.addEventListener('pointercancel', handlePointerEnd);
 
 canvas.addEventListener('pointerleave', () => {
   loupeCanvas.hidden = true;
 });
 
-canvas.addEventListener('dblclick', () => {
+canvas.addEventListener('dblclick', (e) => {
   if (state.tool === 'draw' || state.maujaBoundaryMode) finishDraw();
   else if (state.tool === 'measure') { state.measurePts = []; drawCanvas(); }
-  else if (state.tool === 'pan' && state.mapLoaded) setZoom(state.view.zoom * 1.25);
+  else if (state.tool === 'pan' && state.mapLoaded) {
+    const rect = canvas.getBoundingClientRect();
+    zoomAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top, state.view.zoom * 1.6);
+  }
 });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1238,14 +1525,15 @@ canvas.addEventListener(
   (e) => {
     if (!state.mapLoaded) return;
     e.preventDefault();
-    const factor = (e.deltaY < 0 ? 1.12 : 1 / 1.12) ** state.options.zoomSpeed;
-    setZoom(state.view.zoom * factor);
+    const rect = canvas.getBoundingClientRect();
+    const factor = (e.deltaY < 0 ? 1.15 : 1 / 1.15) ** state.options.zoomSpeed;
+    zoomAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top, state.view.zoom * factor);
   },
   { passive: false },
 );
 
 function setZoom(z) {
-  state.view.zoom = Math.max(0.25, Math.min(4, z));
+  state.view.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
   syncZoomControls();
   drawCanvas();
 }
@@ -2044,6 +2332,10 @@ function openEditPdfDialog() {
 // ---------- Wire Events ----------
 function bindEvents() {
   window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => requestAnimationFrame(resizeCanvas)).observe(mapStage);
+  }
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
     btn.addEventListener('click', () => $(btn.dataset.closeDialog).close());
   });
