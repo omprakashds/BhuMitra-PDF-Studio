@@ -56,15 +56,15 @@ export function rowsToRecords(rows){
 }
 export function ledgerUI(I,L){
  const h=L.jsx;
- return function Ledger({plots,backup,restore,download,exportPlots,focus,walk,keyId}){
+ return function Ledger({plots,backup,restore,download,exportPlots,focus,keyId}){
   const [list,set]=I.useState([]),[q,search]=I.useState(""),[status,say]=I.useState("");
   const key="naapi:records:"+keyId;
   I.useEffect(()=>{try{set(JSON.parse(localStorage.getItem(key)||"[]"))}catch{set([])}search("");say("")},[key]);
   const filtered=list.filter(r=>r.join(" ").includes(q));
   return h("details",{className:"field-tools",children:[
-   h("summary",{children:"Records · GPS · Backup"}),
+   h("summary",{children:"Records · Backup"}),
    h("div",{children:[
-    h("div",{className:"pair",children:[h("button",{onClick:walk,children:"GPS walk"}),h("button",{onClick:backup,children:"Back up project"}),h("button",{onClick:exportPlots,disabled:!plots.length,children:"Plots → Excel"})]}),
+    h("div",{className:"pair",children:[h("button",{onClick:backup,children:"Back up project"}),h("button",{onClick:exportPlots,disabled:!plots.length,children:"Plots → Excel"})]}),
     h("label",{children:["Restore project",h("input",{type:"file",accept:".json",onChange:e=>{const f=e.target.files[0];e.target.value="";if(f)restore(f)}})]}),
     h("small",{children:"First Excel sheet · Khesra, Khata, Rakba (decimal). Stored separately on this device. Export records separately for backup."}),
     h("input",{type:"file",accept:".xlsx","aria-label":"Import Excel records",disabled:!keyId,onChange:async e=>{

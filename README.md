@@ -4,7 +4,7 @@
 
 BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-GitHub Pages runs the **v63 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+GitHub Pages runs the **v64 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
 ## Start with a map
 
@@ -26,6 +26,8 @@ Vector artwork stays sharp when enlarged. Scanned pages retain their source reso
 | Retain or merge plots | In **Plot Studio**, review the selected outlines and proposed numbering before confirming. |
 | Divide a plot | Select a plot and open **Batwara** from the map tools. Review the proposed pieces before applying. |
 | Undo or redo | The top controls follow the active mode. **Map** affects plot edits, **PDF** affects layer edits and **Line** affects points in the current drawing. |
+
+**Align to red** suggests matching red edges only while the tool is open. Ordinary PDF drags remain free unless you deliberately enable a CAD constraint. Worked Plots shows 50 rows per page. Search and totals still use the full register.
 
 ## Excel scale and Excel Mapping
 
@@ -57,9 +59,9 @@ Open [localhost:8080](http://localhost:8080/). The command serves the bundled ed
 
 - Edit the current app in [published-studio/dist](published-studio/dist/). The top-level `dist/` is generated and gets replaced on each production build.
 - Run `npm run build` to prepare GitHub Pages. [build-pages.mjs](build-pages.mjs) rewrites asset, worker and offline paths for `/BhuMitra-PDF-Studio/`. Update the base path if you rename the repository.
-- Pushes to `main` trigger the [Pages workflow](.github/workflows/deploy.yml). It installs dependencies, runs the root tests, builds the site and deploys the generated files.
+- Pushes to `main` trigger the [Pages workflow](.github/workflows/deploy.yml). It installs dependencies, runs both the original tests and Studio tests, builds the site and deploys the generated files.
 
-Run these **v63 checks** separately from the repository root.
+Run `npm run test:studio` for the Studio suite or choose individual checks from the repository root.
 
 ```sh
 cd published-studio
@@ -73,4 +75,4 @@ node tests/layers.mjs
 
 ### Earlier Vite app
 
-The root `index.html`, `src/` and `tests/` belong to the earlier implementation. After `npm ci`, use `npm run dev` to run it, `npm test` for its tests and `npm run build:vite` for its build. Both builds write to the same top-level `dist/` directory. Run `npm run build` last to restore the Pages output.
+The root `index.html`, `src/` and `tests/` belong to the earlier implementation. After `npm ci`, use `npm run dev` to run it, `npm test` for both test suites and `npm run build:vite` for its build. Both builds write to the same top-level `dist/` directory. Run `npm run build` last to restore the Pages output.

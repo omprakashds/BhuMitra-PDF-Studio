@@ -1,3 +1,4 @@
+import {loadEdits} from './edit-recovery.js';
 import {pdfWidth} from './line-style.js';
 import {applyPaint} from './layers.js';
 import {overlay} from './map-labels.js';
@@ -240,8 +241,7 @@ export function updateLabels(labels,objects){
 export async function attachEdits(doc,page,scale){
  if(page.bm)return;
  const key='bhumitra:pdf:1:'+(/^[a-f0-9-]{36}$/.test(doc.recoveryId)?'copy-'+doc.recoveryId:doc.fingerprints[0])+':'+page.pageNumber;
- let changes={};
- try{changes=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+ const changes=await loadEdits(key);
  const bm=page.bm={key,changes,applied:[],scale,doc,userUnit:page.userUnit||1};
  try{bm.styles=JSON.parse(localStorage.getItem(key+':styles')||'{}')}catch{}
  bm.styles??={};bm.pens={};

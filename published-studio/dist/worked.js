@@ -56,6 +56,10 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
  const values=progress(total,worked),over=values?.remaining<0;
  const metric=(k,v)=>h('div',{className:'wp-line'},h('span',null,k),h('strong',null,v));
  const visible=rows.filter(r=>matches(r.plot,filter));
+ const [offset,setOffset]=R.useState(0);
+ const size=50,start=Math.min(offset,Math.max(0,Math.floor((visible.length-1)/size)*size));
+ R.useEffect(()=>{setOffset(0)},[filter]);
+ R.useEffect(()=>{const index=visible.findIndex(r=>r.plot.id===active);if(index>=0)setOffset(Math.floor(index/size)*size)},[active]);
  const chosen=visible.filter(r=>checked.includes(r.plot.id));
  const submit=e=>{
   e.preventDefault();const data=new FormData(e.currentTarget);
@@ -82,7 +86,8 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
     h('select',{value:unit,onChange:e=>setUnit(e.target.value),title:'Map label unit','aria-label':'Map label unit'},...Object.keys(units).map(k=>h('option',{key:k,value:k},units[k].en)))),
    chosen.length>1&&btn('Merge selected ('+chosen.length+')',()=>{if(confirm('Merge the selected plots into one boundary?'))merge()},chosen.length!==checked.length||chosen.some(r=>r.plot.locked)),
    !visible.length&&h('p',null,rows.length?'No matching plots.':'Draw a plot or use Add to Plots in Edit PDF.'),
-   ...visible.map(({plot:p,status,sqm,perimeter})=>h('article',{key:p.id,className:p.id===active?'wp-current':''},
+   visible.length>size&&h('div',{className:'wp-line'},btn('Previous',()=>setOffset(start-size),!start),h('span',null,(start+1)+'–'+Math.min(start+size,visible.length)+' / '+visible.length),btn('Next',()=>setOffset(start+size),start+size>=visible.length)),
+   ...visible.slice(start,start+size).map(({plot:p,status,sqm,perimeter})=>h('article',{key:p.id,className:p.id===active?'wp-current':''},
     h('div',{className:'wp-line'},h('input',{type:'checkbox',checked:checked.includes(p.id),disabled:(p.locked&&!checked.includes(p.id))||p.id===open,onChange:()=>toggle(p.id),'aria-label':'Select '+p.name}),
      btn(p.name,()=>focus(p),false,{className:'wp-name',title:'Open on map'}),h('b',null,dec(sqm))),
     h('div',{className:'wp-line'},h('small',null,source(p)),h('small',null,(perimeter===null?'—':fmt(perimeter,2)+' m')+' · '+p.points.length+' corners')),

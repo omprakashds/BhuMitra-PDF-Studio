@@ -4,11 +4,13 @@ import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
 const chunks='_next/static/chunks';
-const versioned='_next/static/studio-v63';
+const versioned='_next/static/studio-v64';
 const names=fs.readdirSync(source).map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
 const asset=new RegExp("([\\x22'\x60(])/(?=(?:"+names.join('|')+")(?:/|[\\x22'\x60?#)]))","g");
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(source,out,{recursive:true});
+// Only local PDF and image workflows ship to Pages.
+for(const file of ["geojson-map.js", "satellite-picker.js", "google-satellite.js", "sheet-catalog.js", "sheet-coordinates.js", "embedded-map-library.js", "bihar-sheet.js", "atlas.js", "vendor/proj4.js", "vendor/proj4-license.txt", "map-sheets"])fs.rmSync(path.join(out,file),{recursive:true,force:true});
 for(const file of fs.readdirSync(out,{recursive:true})){
  const target=path.join(out,file);
  if(!fs.statSync(target).isFile())continue;

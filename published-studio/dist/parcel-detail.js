@@ -2,7 +2,7 @@ import {sheetTraces,traceLabels} from "./sheet-traces.js";
 import {centrePaths,strokeNetwork} from "./line-display.js";
 import {separateTouchingDigits,displayDigits,fixedDigits,numberIndex} from "./fixed-digits.js";
 import {outlines,paint} from "./ink-contours.js";
-import {detailCrop} from "./bihar-sheet.js";
+const detailCrop=async()=>null;
 
 // Bihar WMS draws fixed-size lettering and one-pixel strokes even on small
 // geographic extents. Keep the original samples for the detector, separate
