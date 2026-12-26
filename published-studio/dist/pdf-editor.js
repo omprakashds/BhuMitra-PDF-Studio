@@ -1,0 +1,1270 @@
+import {touchesHeld,restore as restoreLand} from './plot-studio.js';
+import {applySide} from './shared-side.js';
+import {layerKey} from './parcel-align.js';
+import {reviewPlots} from './parcel-review.js';
+import {layerPen} from './line-style.js';
+import {motion,splitMotion} from "./point-motion.js";
+import {segments,nearby,redPoint,viableMatches,nearestLine,candidates,aligned} from './align.js';
+import {newStroke} from './drawn-line.js';
+import {checkPath,sharedRemoval,grips,gripAt,splitAt,bendGroup,bend,span,connected,offsetPath,nearestSide,deletion} from './path-edit.js';
+import * as gis from "./gis.js";
+import {manageLayers,lockedChange} from './layers.js';
+import {makeLabels,labelBar} from './label-tools.js';
+import {labelObject} from './map-labels.js';
+import {plan,replacePaths} from './linework.js';
+import {modify} from './modify.js';
+import {magnifier,drawPin,navigation} from './precision.js';
+import {constrain,targets,setCad} from './cad.js';
+import {sheetDistance,closestEdge,sideOf,inside,createOffset} from './pdf-offset.js';
+import {validLoop,renderer,commitText,commitVertex,length,area,nodeId,ringFor,pick,projectPoint,edges} from './pdf-objects.js';
+import {showPrint} from './studio.js';
+export async function editPdf({page,layers,live,startOffset=false,startExcelScale=false,startLayers=false}){
+ const prior=document.querySelector('.pdf-dock');
+ if(prior){if(startExcelScale)prior.openExcelScale?.();else if(startLayers)prior.manageLayers?.();else prior.resume(startOffset);return}
+ const stage=document.querySelector('.map-stage'),body=stage?.closest('.map-body');
+ if(!page?.bm||!body)return;
+ const dialog=document.createElement('div');
+ dialog.className='pdf-dock';
+ dialog.setAttribute('role','region');dialog.setAttribute('aria-label','Edit PDF layer');
+ dialog.innerHTML=`
+ <section><button data-id="select">PDF select</button><button data-id="drawLine" aria-pressed="false">Draw line</button><button data-id="newLabel" aria-pressed="false">+ Text</button><label>Layer <select data-id="layer"></select></label>
+ <select data-id="workTool" aria-label="Line tools"><option value="">Line tools</option><option>Trim</option><option>Extend</option><option>Break</option><option>Join</option><option>Repair gaps</option><option>Explode</option><option>Window</option><option>Delete</option></select><button data-id="offset" aria-pressed="false">Offset</button><button data-id="reset">Reset object</button><button data-id="download" title="Export selected layers or the full page">Vector PDF</button></section>
+ <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><button data-id="cad">Modify</button><button data-id="more" aria-expanded="false" aria-controls="pdf-more" title="Pick filter, plots and CAD settings">More ▾</button><button data-id="save">Close editor</button><strong data-id="area">Reading PDF…</strong></section>
+ <section data-id="drawBar" hidden><b data-id="lineLayer"></b><button class="apply" data-id="finishLine">Finish line</button><button class="apply" data-id="closeLine">Close boundary</button><button data-id="cancelLine">Cancel</button></section>
+ <section data-id="penBar" hidden><b data-id="penTool">Draw</b><select data-id="penMode" aria-label="Line style"><option value="match">Match layer</option><option value="own">Independent</option></select><label>Ink <input type="color" data-id="lineInk"></label><label>Width <input type="number" min="0.01" max="10" step="any" data-id="lineWidth"> mm</label><small data-id="fallback" hidden>Default width · no stroke sampled</small></section>
+ <section data-id="alignBar" hidden><label class="auto-red" title="Drag blue corners or sides onto red boundaries. Hold Alt to move freely."><input data-id="autoRed" type="checkbox" checked> Auto-align</label><b data-id="alignStep" aria-live="polite"></b><button data-id="applyRed" class="apply" title="Apply and pick the next blue line (Enter)">Apply &amp; next</button><button data-id="nextRed" title="Preview the next nearby red line">Next match</button><button data-id="pickBlue">Change blue</button><button data-id="cancelRed">Done</button></section>
+ <section data-id="work" hidden>
+ <label data-id="manual"><input type="checkbox" data-id="guide"> Pick cutting boundary</label>
+ <span data-id="batch" hidden><label>East <input data-id="dx" type="number" step="any" value="0"></label><label>North <input data-id="dy" type="number" step="any" value="0"></label><small data-id="shiftUnit">ft</small><button>Move</button><button>Copy</button><button>Delete</button></span><button data-id="again">Reselect</button>
+ <button data-id="apply" class="apply">Apply</button><button data-id="exit">Done</button>
+ </section>
+ <section data-id="offsetBar" hidden>
+ <select data-id="kind" aria-label="Offset object"><option value="full">Connected path</option><option value="line">One edge</option><option value="ring">Closed plot</option></select>
+ <label>Distance <input data-id="distance" inputmode="decimal" value="10" size="6"></label>
+ <select data-id="unit" aria-label="Distance unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
+ <button data-id="flip">Flip side</button><button data-id="repick">Reselect</button>
+ <label><input type="checkbox" data-id="repeat">Repeat</label><button class="apply" data-id="copy">Create copy</button><button data-id="done">Done</button></section>
+ ${labelBar}
+ <section data-id="entry" hidden><label>Text <input maxlength="300" data-id="text"></label><button class="apply" data-id="replace">Update text</button></section>
+ <section class="cad-tools" id="pdf-more" data-id="extras" hidden><label>Pick <select data-id="mode"><option value="any">Lines & text</option><option value="line">Lines</option><option value="text">Text</option><option value="pan">Pan</option></select></label><button data-id="plots">Plots</button><b>CAD</b><button data-id="ortho" aria-pressed="false" title="Horizontal or vertical on the sheet">Ortho</button><label>CAD snap <select data-id="snap"><option>Off</option><option>Endpoint</option><option>Midpoint</option><option value="Both">End + mid</option><option>Intersection</option><option>Nearest</option><option>Perpendicular</option><option>Extension</option><option>Polar 15°</option><option>Polar 30°</option><option>Polar 45°</option><option>Polar 60°</option></select></label>
+ <label>Length <input data-id="length" aria-label="Exact length" placeholder="Free" inputmode="decimal" size="6"></label>
+ <select data-id="units" aria-label="Exact length unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
+ <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></section>
+ <span data-id="hint" role="status"></span>`;
+ const view=document.createElement('canvas');view.className='studio-selection';
+ const bar=document.querySelector('.map-toolbar .pdf-history');
+ bar.innerHTML='<strong>PDF</strong><button type="button" disabled data-id="undo">↶</button><button type="button" disabled data-id="redo">↷</button>';
+ const ctx=view.getContext('2d'),$=id=>(id==='undo'||id==='redo'?bar:dialog).querySelector('[data-id="'+id+'"]');
+ let closed=false,scale=live().scale,raf=0,last='',native=live().mode==='pan'&&!live().batwara,ortho=false;
+ let sketch=null,pdfTargets=[],plotTargets=[],priorPlots=null,marker=null,renderedConfig=live().config;
+ const cadModes=['draw','cut','piece','measure'];
+ function updateMode(){
+  bar.parentElement.classList.toggle('pdf-active',native);
+  dialog.classList.toggle('survey-active',!native);
+  body.classList.toggle('pdf-picking',native);
+  $('select').setAttribute('aria-pressed',String(native));
+  if(!native){
+   $('area').textContent='Survey tools active';
+   hint('Use the map tools. Choose PDF select to edit the source layer again.')
+  }
+ }
+ function survey(){
+  stopLine();
+  stopAlign();
+
+  labels.stop();
+  if(!native)return;
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text)updateText();
+  clearWork(true);native=false;drag=marker=null;
+  if(offset)toggleOffset(false);
+  select(null);updateMode()
+ }
+ function resume(off=false){
+  stopLine();
+  stopAlign();
+  labels.stop();
+  clearWork(true);live().pan();native=true;marker=null;updateMode();
+  if(off&&locked()){hint('Unlock this layer to offset.');return}
+  if(off!==offset)toggleOffset(off);else select(null);
+ }
+ function showExtras(open){
+  $('extras').hidden=!open;
+  $('more').setAttribute('aria-expanded',String(open));
+  $('more').textContent=open?'More ▴':'More ▾'
+ }
+ $('more').onclick=()=>showExtras($('extras').hidden);
+ dialog.resume=resume;
+ $('select').onclick=()=>resume();
+ $('ortho').onclick=()=>{ortho=!ortho;$('ortho').setAttribute('aria-pressed',String(ortho));hint(ortho?'Ortho on · Draw along the horizontal or vertical sheet axis.':'Ortho off')};
+ $('free').onclick=()=>{$('length').value='';marker=null;draw();hint('Free length')};
+ $('length').oninput=()=>{hint('Draw or measure from a first point, then click in the required direction. Clear restores free length.')};
+ $('snap').onchange=()=>{marker=null;draw();hint('Snap uses the chosen PDF layer and visible plots.')};
+ function target(raw,base,mode,touch,previewOnly=false){
+  const a=live();
+  if(!cadModes.includes(mode)||(!ortho&&!$('length').value.trim()&&$('snap').value==='Off'))return base;
+  if(priorPlots!==a.visible){
+   priorPlots=a.visible;plotTargets=targets(a.visible.map(p=>({...p,type:'line',closed:p.id!==a.open})))
+  }
+  try{
+   const {x,y,kind}=constrain(raw,base,{anchor:a.anchor,ortho,value:$('length').value,unit:+$('units').value,scale:a.scale,snap:$('snap').value,lists:[pdfTargets,plotTargets],radius:(touch?16:10)/a.viewport().scale});
+   if((mode==='draw'||mode==='piece')&&(x<0||y<0||x>vp.width||y>vp.height))throw Error('Target is outside the PDF. Change direction or length.');
+   marker=previewOnly?{x,y,kind,anchor:a.anchor}:null;
+   if(!previewOnly){
+    hint((kind?kind+' · ':'')+(a.anchor&&a.scale?(length(a.anchor,{x,y})*a.scale/+$('units').value).toFixed(4)+' '+$('units').selectedOptions[0].text:'Point placed'));
+    draw()
+   }
+   return {x,y}
+  }catch(err){marker=null;hint(err.message);return null}
+ }
+ setCad(target);updateMode();
+
+ const format=a=>live().format(a);
+ body.before(dialog);stage.append(view);body.classList.add('editing-pdf');
+ dialog.finish=()=>close();
+ const events=new AbortController();
+ const watch=(node,event,fn)=>node.addEventListener(event,fn,{capture:true,signal:events.signal});
+ const bm=page.bm,vp=page.getViewport({scale:bm.scale}),base=document.createElement('canvas');
+ base.width=Math.round(vp.width);base.height=Math.round(vp.height);
+ const names=new Map();
+ for(const layer of layers)for(const id of layer.ids)names.set(id,layer.name);
+ try{
+  for(const [id,item] of await bm.doc.getOptionalContentConfig())if(item.name)names.set(id,item.name)
+ }catch{}
+ let refs={red:[],blue:[],types:new Map()},aligning=false,blueEdge=null,choice=null;
+ let guardObjects=[],objects=[],visible=[],selection=null,ring=null,drag=null,zoom=1,history=bm.undo??=[],redo=bm.redo??=[],changes=bm.changes,busy=true;
+ const project=()=>{const v=live().viewport();return new DOMMatrix().translate(v.tx,v.ty).rotate(v.rotation*180/Math.PI).scale(v.scale)};
+ const world=p=>project().inverse().transformPoint(p);
+ function tick(){
+  if(closed)return;
+  const a=live(),v=a.viewport();
+  if(a.page!==page||!v||!stage.isConnected){close();return}
+  if(a.mode!=='pan'||a.batwara)survey();
+  if(!busy&&a.config!==renderedConfig){stopLine();labels.stop();selection=ring=null;render()}
+  syncPen(a);
+  if(!cadModes.includes(a.mode)&&marker){marker=null;draw()}
+  const token=[v.tx,v.ty,v.scale,v.rotation,stage.clientWidth,stage.clientHeight,a.scale,a.plots.length].join('/');
+  scale=a.scale;
+  if(token!==last){last=token;draw();$('plots').textContent='Plots ('+a.plots.length+')'}
+  raf=requestAnimationFrame(tick)
+ }
+
+ let vertex=-1,pin=null,panCandidate=null;
+ const lens=magnifier(stage,page,vp,base,()=>({v:live().viewport(),config:live().config,changes}));
+ let guide=null,proposal=null,box=null,batch=[];
+ $('units').onchange=()=>{$('shiftUnit').textContent=$('units').selectedOptions[0].text};
+ const tool=()=>$('workTool').value;
+ const info=()=>{
+  const t=tool();
+  if(t==='Window')return batch.length?batch.length+' lines selected. Drag a new window or choose an action.':'Drag a box around the lines to select. Only fully enclosed paths are included.';
+  if(t==='Join')return guide?'Pick the other open line to join.':'Pick the first open line.';
+  if(['Trim','Extend'].includes(t)&&$('guide').checked&&!guide)return 'Pick the cutting boundary first.';
+  return {Trim:'Click the portion to remove between crossings.',Extend:'Click near the endpoint to extend.',Break:'Click where the open line should split.',Explode:'Pick a path to separate into individual edges.',Delete:'Pick the line or boundary to delete.'}[t]
+ };
+ function clearWork(exit=false){
+  guide=proposal=box=null;batch=[];
+  if(exit)$('workTool').value='';
+  $('work').hidden=!tool();
+  $('manual').hidden=!['Trim','Extend'].includes(tool());
+  $('batch').hidden=tool()!=='Window';
+  $('apply').hidden=tool()==='Window';
+  $('apply').disabled=true
+ }
+ function startWork(){
+  stopAlign();
+
+  labels.stop();
+  if(offset)toggleOffset(false);
+  clearWork();$('mode').value=tool()?'line':'any';filter();select(null)
+ }
+ let repairDraft;
+ $('workTool').onchange=async()=>{
+  if(tool()!=='Repair gaps')return startWork();
+  $('workTool').value='';
+  if(busy||closed||drag||sketch||labels.active()||!native){clearWork(true);hint('Finish the active tool and choose PDF select first.');return}
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Apply the pending text edit first.');return}
+  startWork();
+  try{
+   const {repairDialog}=await import('./repair-gaps.js');
+   if(closed||busy)return;
+   const saved=changes;
+   const draft=repairDraft?.objects===objects?repairDraft:null;
+   repairDraft=null;
+   repairDialog({group:draft?.group||$('layer').value,objects,refs,bm,page,vp,scale,names,changes,draft,
+    focus:(points,state)=>{
+     repairDraft={objects,...state};
+     live().focusObject(points);
+     hint('Open Line tools → Repair gaps to resume your selection. Editing the sheet starts a fresh scan.')
+    },
+    apply:(next,count,group)=>{
+     if(closed||busy||bm.changes!==saved||live().page!==page)throw Error('The PDF changed. Reopen Repair gaps.');
+     if(!commit(next,true))throw Error('Could not save repairs. Check layer locks and device storage.');
+     $('layer').value=group;
+     pendingRender.then(()=>{if(!closed&&!busy){filter();select(null);hint('Added '+count+' blue connections. PDF Undo reverses this batch.')}});
+     return true
+    }})
+  }catch(e){hint(e.message)}
+ };
+ $('guide').onchange=$('again').onclick=startWork;
+ $('exit').onclick=()=>{clearWork(true);$('mode').value='any';filter();select(null)};
+ function workPick(e,p,r){
+  proposal=null;
+  if(tool()==='Window'){batch=[];box={p,q:p,id:e.pointerId};stage.setPointerCapture(e.pointerId);draw();return}
+  const o=pick(visible,p,r);
+  if(!o){draw();hint('Pick a visible stroke on the active layer.');return}
+  if((tool()==='Join'||(['Trim','Extend'].includes(tool())&&$('guide').checked))&&!guide){
+   guide=o;draw();return
+  }
+  try{
+   const removed=tool()==='Join'?[guide,o]:[o];
+   if(removed.some(x=>x.filled))throw Error('This path also contains a fill. Choose a stroke-only boundary.');
+   if(guide===o)throw Error('Choose a different target line.');
+   const paths=plan(tool(),o,p,visible,guide,Math.min(r,0.5));
+   if(paths.some(path=>path.points.some(q=>q.x<0||q.y<0||q.x>vp.width||q.y>vp.height)))throw Error('Edited line would leave the page.');
+   proposal={removed,paths};draw()
+  }catch(err){draw();hint(err.message)}
+ }
+ function renderWork(){
+  const stroke=(o,color,width)=>{
+   ctx.beginPath();o.points.forEach(({x,y},i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+   if(o.closed)ctx.closePath();ctx.strokeStyle=color;ctx.lineWidth=width/zoom;ctx.stroke()
+  };
+  ctx.save();if(guide)stroke(guide,'#5342cb',4);
+  if(box){ctx.fillStyle='#5445bf22';ctx.strokeStyle='#5342cb';ctx.lineWidth=1.5/zoom;const {p,q}=box;ctx.fillRect(p.x,p.y,q.x-p.x,q.y-p.y);ctx.strokeRect(p.x,p.y,q.x-p.x,q.y-p.y)}
+  for(const o of batch)stroke(o,'#5342cb',3);
+  if(proposal){
+   for(const o of proposal.removed)stroke(o,'#e24932',4);
+   for(const o of proposal.paths){
+    stroke(o,'#00866a',4);
+    if(!o.closed)for(const p of [o.points[0],o.points.at(-1)]){ctx.beginPath();ctx.arc(p.x,p.y,4/zoom,0,Math.PI*2);ctx.fillStyle='#00866a';ctx.fill()}
+   }
+  }
+  ctx.restore();
+  $('area').textContent=tool()+(proposal?' · Preview':'');
+  $('apply').disabled=busy||!proposal;
+  for(const b of $('batch').querySelectorAll('button'))b.disabled=busy||!batch.length;
+  hint(proposal?'Red will be removed. Green will remain. Apply to confirm or pick again.':info())
+ }
+ $('apply').onclick=()=>{
+  if(!proposal||busy)return;
+  try{const next=replacePaths(changes,proposal.removed,proposal.paths);
+   clearWork();commit(next)
+  }catch(err){hint(err.message)}
+ };
+ function windowMove(e,finish){
+  if(!box||e.pointerId!==box.id)return false;
+  e.stopImmediatePropagation();box.q=world(coords(e));
+  if(finish){
+   const {p,q}=box;
+   batch=visible.filter(o=>!o.filled&&o.points.every(v=>(v.x-p.x)*(v.x-q.x)<=0&&(v.y-p.y)*(v.y-q.y)<=0));
+   box=null
+  }
+  draw();return true
+ }
+ for(const b of $('batch').querySelectorAll('button'))b.onclick=()=>{
+  if(!batch.length||busy)return;
+  const op=b.textContent;
+  try{
+   let next=changes;
+   if(op==='Delete'){
+    if(!window.confirm('Delete '+batch.length+' selected paths?'))return;
+    next=replacePaths(changes,batch,[])
+   }else{
+    const dx=Number($('dx').value)*+$('units').value/live().scale,dy=-Number($('dy').value)*+$('units').value/live().scale;
+    if(!Number.isFinite(dx+dy)||(!dx&&!dy))throw Error('Enter a shift in the selected length unit.');
+    for(const o of batch){
+     const pts=o.points.map(p=>({x:p.x+dx,y:p.y+dy}));
+     if(pts.some(p=>p.x<0||p.x>vp.width||p.y<0||p.y>vp.height))throw Error('The selection would leave the page.');
+     if(op==='Move'){next={...next};pts.forEach((p,i)=>commitVertex(next,o,i,p))}
+     else {next=createOffset(next,o,pts,o.closed,'copy/'+crypto.randomUUID());next.copies.at(-1).inherit=true}
+    }
+   }
+   clearWork();commit(next)
+  }catch(err){hint(err.message)}
+ };
+ const labelScale=bm.scale*(page.userUnit||1);
+ const labels=makeLabels({$,vp,scale:labelScale,hint:t=>hint(t),draw,
+  add(l,repeat){
+   if(busy)return false;
+   const list=changes.labels||[],saved=list.some(x=>x.key===l.key);
+   const next={...changes,labels:saved?list.map(x=>x.key===l.key?l:x):[...list,l]};
+   selection=null;
+   return commit(next)
+  },
+  remove(key){selection=null;commit({...changes,labels:changes.labels.filter(x=>x.key!==key)})}
+ });
+ $('newLabel').onclick=()=>{
+  const boundary=ring;
+  if(!native)resume();
+  if(offset)toggleOffset(false);
+  clearWork(true);$('mode').value='any';filter();select(null);
+  labels.start(null,boundary);draw();$('caption').focus();$('caption').select()
+ };
+ $('stopLabel').onclick=()=>{labels.stop();select(null)};
+ const beginPan=navigation(stage,live,()=>native,()=>{box=drag=panCandidate=null;draw()},watch);
+ $('focus').onclick=()=>selection&&live().focusObject(selection.points);
+ $('fit').onclick=()=>live().focusObject();
+ dialog.gis=()=>({lines:busy?null:objects.filter(o=>o.type==='line'),group:$('layer').value,ring:native&&ring&&validLoop(ring)?ring:null,polys:objects.filter(o=>o.group===$('layer').value&&o.type==='line'&&o.closed).map(o=>o.points)});
+ dialog.reference=()=>native&&ring&&validLoop(ring)?{pixels:area(ring),plotName:'PDF · '+$('layer').selectedOptions[0]?.textContent+' · selected boundary'}:null;
+ $('cad').onclick=()=>{
+  if(!selection||selection.type!=='line'||busy)return;
+  const source=selection;
+  modify(source,objects,edgeIndex,vertex,live().scale,$('units'),vp,format,({paths,copies})=>{
+   let next={...changes};
+   if(copies){
+    for(const path of paths){
+     const key='copy/'+crypto.randomUUID();
+     next=createOffset(next,source,path,source.closed,key);selection={key,index:0}
+    }
+   }else paths[0].forEach((p,i)=>commitVertex(next,source,i,p));
+   vertex=-1;commit(next)
+  })
+ };
+ function linkedLines(o){
+  return visible.filter(q=>q===o||((!q.source||q.linked)&&(!o.source||o.linked)&&
+   !(refs.types.get(o)==='blue'&&refs.types.get(q)==='red')))
+ }
+ function reshape(removed,path,index=0,shared=false,split=null){
+  if(locked()||busy)return;
+  if(removed.some(o=>o.filled))throw Error('Choose a stroke-only line to preserve the PDF fill.');
+  if(path.points.some(p=>p.x<0||p.y<0||p.x>vp.width||p.y>vp.height))throw Error('Keep the line inside the PDF page.');
+  const group=Array.isArray(shared)?shared:shared?bendGroup(removed[0],index,path,linkedLines(removed[0])):[[removed[0],path]];
+  let next=split?applySide(changes,split.others,split.moves):changes,copy;
+  for(const [line,shape] of group){
+   if(line.filled)throw Error('This edge also belongs to a filled object.');
+   next=replacePaths(next,shared?[line]:removed,[shape]);
+   const item=next.copies.at(-1);item.bends=shape.bends||[];item.linked=!line.source||!!line.linked;copy??=item
+  }
+  selection={key:copy.key,index:0};vertex=-1;pin=null;
+  edgeIndex=Math.min(index,path.points.length-(path.closed?1:2));
+  commit(next)
+ }
+ $('straight').onclick=()=>{
+  try{
+   const {start,end}=span(selection,edgeIndex);
+   if(end>start+1)reshape([selection],bend(selection,edgeIndex,null),start,true)
+  }catch(err){hint(err.message)}
+ };
+ $('drop').onclick=()=>{
+  try{
+   const lines=linkedLines(selection),group=sharedRemoval(selection,vertex,lines);
+   if(group){reshape([selection],group[0][1],Math.max(0,vertex-1),group);return}
+   const {removed,path}=deletion(selection,vertex,visible);
+   reshape(removed,path,Math.max(0,vertex-1))
+  }catch(err){hint(err.message)}
+ };
+ let offset=false,edgeIndex=0,sign=1,preview=null;
+ const currentEdge=()=>[selection.points[edgeIndex],selection.points[(edgeIndex+1)%selection.points.length]];
+ function toggleOffset(active){
+  stopAlign();
+  labels.stop();
+  if(active){clearWork(true)}offset=active;preview=null;sign=1;
+  $('offsetBar').hidden=!offset;$('offset').setAttribute('aria-pressed',String(offset));
+  $('mode').value=offset?'line':'any';
+  filter();select(selection?.type==='line'?selection:null)
+ }
+ function offsetSource(){
+  const kind=$('kind').value;
+  if(kind==='full')return connected(selection,visible);
+  if(kind==='ring')return {points:ring,closed:true,bends:selection.closed?selection.bends:undefined};
+  return {points:currentEdge(),closed:false}
+ }
+ function drawOffset(path){
+  preview=null;$('copy').disabled=true;
+  const source=selection&&offsetSource(),closed=source?.closed;
+  $('flip').textContent=closed?(sign===1?'Switch to outward':'Switch to inward'):'Flip side';
+  if(!selection){
+   hint(visible.length?'Select a source edge on this layer.':'Choose a layer with straight vector lines.');
+   return
+  }
+  if(closed&&!source.points){hint('No closed plot at this edge. Select another edge or use One edge.');return}
+  ctx.save();path(source.points,closed);ctx.strokeStyle='#4e32d2';ctx.lineWidth=4/zoom;ctx.stroke();ctx.restore();
+  try{
+   const d=sheetDistance($('distance').value,Number($('unit').value),scale);
+   const bends=[],pts=offsetPath(source,d,sign,bends);
+   if(pts.some(p=>p.x<0||p.y<0||p.x>vp.width||p.y>vp.height))throw Error('Copy extends past the PDF page. Flip side or reduce distance.');
+   ctx.save();path(pts,closed);ctx.setLineDash([7/zoom,4/zoom]);ctx.lineWidth=3/zoom;ctx.strokeStyle='#008465';ctx.stroke();
+   if(closed){ctx.fillStyle='rgba(0,155,122,.12)';ctx.fill()}
+   else for(const p of [pts[0],pts.at(-1)]){ctx.beginPath();ctx.arc(p.x,p.y,4/zoom,0,2*Math.PI);ctx.fillStyle='#007962';ctx.fill()}
+   ctx.restore();
+   const label=$('distance').value+' '+$('unit').selectedOptions[0].textContent;
+   $('area').textContent=closed?((sign===1?'Inward':'Outward')+' '+label+' · '+format(area(pts)*scale*scale)):
+    'Offset '+label+' · Length '+(pts.slice(1).reduce((sum,p,i)=>sum+length(pts[i],p),0)*scale).toFixed(3)+' m';
+   hint('Tap the desired side or flip the preview. Create copy keeps the original.');
+   preview={pts,closed,bends};$('copy').disabled=busy
+  }catch(err){hint(err.message)}
+ }
+ $('offset').onclick=()=>toggleOffset(!offset);
+ $('done').onclick=()=>toggleOffset(false);
+ $('repick').onclick=()=>select(null);
+ $('kind').onchange=()=>{sign=1;draw()};
+ $('distance').oninput=$('unit').onchange=()=>draw();
+ $('flip').onclick=()=>{sign=-sign;draw()};
+ $('copy').onclick=()=>{
+  if(!preview||busy)return;
+  const key='copy/'+crypto.randomUUID();
+  const next=createOffset(changes,selection,preview.pts,preview.closed,key);
+  next.copies.at(-1).bends=preview.bends;
+  selection={key,index:0};edgeIndex=0;vertex=-1;preview=null;
+  if($('repeat').checked){commit(next);return}
+  offset=false;
+  $('offsetBar').hidden=true;$('offset').setAttribute('aria-pressed','false');
+  commit(next)
+ };
+ const same=(a,b)=>a&&b&&a.key===b.key&&a.index===b.index;
+ const hint=t=>$('hint').textContent=t;
+ const locked=()=>!!bm.styles?.[$('layer').value]?.lock;
+ dialog.manageLayers=()=>{
+  const rows=new Map(names);
+  if(objects.some(o=>o.group==='base')||!rows.size)rows.set('base','Page content');
+  for(const o of objects)if(!rows.has(o.group))rows.set(o.group,o.group);
+  manageLayers({bm,names:rows,layers,hidden:live().hidden||[],active:$('layer').value,apply:keys=>{
+   labels.stop();clearWork(true);if(offset)toggleOffset(false);select(null);live().showLayers(keys);live().refreshPens();
+   render()
+  }})
+ };
+ const autoKey='bhumitra:align-red:auto';
+ try{$('autoRed').checked=localStorage.getItem(autoKey)!=='off'}catch{}
+ let suggestions=[],which=0,hoverEdge=null,previousMode='any';
+ function clearMatch(){
+  suggestions=[];which=0;blueEdge=choice=hoverEdge=null
+ }
+ function stopAlign(){
+  if(aligning){$('mode').value=previousMode;filter()}
+  aligning=false;clearMatch();
+  $('alignBar').hidden=true;$('align').setAttribute('aria-pressed','false')
+ }
+ function waiting(message=''){
+  clearMatch();
+  hint(!refs.blue.length||!refs.red.length?'Show both layers in Layers. Check the red and blue stroke colours.':
+   message+'Tap a blue edge. Drag anywhere to pan.');
+  draw()
+ }
+ function setBlue(edge){
+  if(!edge){hint('Tap a blue edge. Zoom in to separate close lines.');return}
+  if(bm.styles?.[edge.o.group]?.lock){hint('Unlock the blue source layer in Layers. Red can stay locked.');return}
+  clearMatch();blueEdge=edge;
+  if($('layer').value!==edge.o.group){$('layer').value=edge.o.group;filter()}
+  edgeIndex=edge.i;vertex=-1;
+  if($('autoRed').checked){
+   const radius=Math.max(72/zoom,Math.min(length(edge.a,edge.b)*.25,240/zoom));
+   const hits=candidates([edge.a,edge.b],refs.red,radius);
+   if(hits[0]?.max<1e-6){hint('Already aligned. Tap a different red edge or choose another blue line.');draw();return}
+   if(hits.length){showMatches(hits);return}
+   hint('No nearby match. Tap a parallel red edge to preview it.')
+  }else hint('Tap the red edge to use as your reference.');
+  draw()
+ }
+ function alignment(edge,hit){
+  const out=aligned(changes,objects,refs.types,edge,hit.points,vp,refs.adjacent);
+  if(!gis.permitPdf(bm,changes,out.next,guardObjects))throw Error('Move blocked by a locked boundary. Try another red edge.');
+  return {...hit,...out}
+ }
+ function showMatches(hits){
+  const {options,reason}=viableMatches(hits,h=>alignment(blueEdge,h));
+  suggestions=options;which=0;choice=null;
+  if(options.length)previewRed(options[0]);
+  else{hint(reason||'Choose another red edge.');draw()}
+ }
+ function previewRed(hit){
+  choice=null;hoverEdge=null;
+  try{
+   choice=hit.preview||alignment(blueEdge,hit);
+   const delta=choice.shapes.filter(s=>s.closed).map(s=>(s.delta>=0?'+':'')+(s.delta*scale*scale).toFixed(2)).slice(0,3);
+   hint('Green preview · '+choice.shapes.length+' blue path'+(choice.shapes.length===1?'':'s')+'.'+(delta.length&&scale>0?' Area change '+delta.join(', ')+' m².':'')+' Apply & next to save, or tap another red edge.')
+  }catch(err){hint(err.message)}
+  draw()
+ }
+ function chooseAlign(p,r){
+  const blue=nearestLine(refs.blue,p,r,$('layer').value);
+  if(!blueEdge){setBlue(blue);return}
+  const options=candidates([blueEdge.a,blueEdge.b],refs.red,48/zoom,{p,r});
+  if(options.length){
+   showMatches(options);return
+  }
+  if(blue&&blue!==blueEdge){setBlue(blue);return}
+  hint('Choose a red edge in the same direction, or select another blue edge.')
+ }
+ function paintAlign(){
+  const source=aligning?blueEdge:drag?.snap?.source;
+  const hit=aligning?choice:drag?.snap;
+  if(aligning){
+   $('applyRed').disabled=!choice||busy;
+   $('pickBlue').disabled=!source||busy;
+   $('nextRed').hidden=suggestions.length<2;
+   $('alignStep').textContent=!source?'1  Pick blue':suggestions.length?'Match '+(which+1)+' of '+suggestions.length:'2  Pick red';
+   $('alignStep').style.color=source?'#aa313e':'#2344ae';
+   $('area').textContent=hit?'Max move · '+(scale>0?(hit.max*scale).toFixed(3)+' m':hit.max.toFixed(2)+' px'):source?'Select red reference':'Select blue edge'
+  }
+  if(!source&&!hoverEdge)return;
+  ctx.save();ctx.lineCap='round';
+  const stroke=(ps,color,w,dash=[])=>{
+   ctx.beginPath();ps.forEach(({x,y},i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+   ctx.setLineDash(dash.map(n=>n/zoom));ctx.lineWidth=w/zoom;ctx.strokeStyle=color;ctx.stroke()
+  };
+  if(aligning&&hoverEdge)stroke([hoverEdge.a,hoverEdge.b],source?'#f2394888':'#205cf4aa',7);
+  if(!source){ctx.restore();return}
+  stroke([source.a,source.b],'#2255ec',4);
+  if(!hit&&aligning&&suggestions[which]){
+   const t=suggestions[which].target;
+   stroke([t.a,t.b],'#e33c42',4,[6,4])
+  }
+  if(hit){
+   stroke([hit.target.a,hit.target.b],'#e33c42',6);
+   for(const item of hit.shapes)stroke(item.closed?[...item.points,item.points[0]]:item.points,'#00805faa',2,[5,4]);
+   for(const [i,v] of [source.a,source.b].entries())stroke([v,hit.points[i]],'#343270',1.6,[4,3]);
+   stroke(hit.points,'#008464',3);
+   for(const p of hit.points){
+    ctx.beginPath();ctx.arc(p.x,p.y,5/zoom,0,Math.PI*2);ctx.fillStyle='white';ctx.fill();ctx.stroke()
+   }
+  }
+  ctx.restore()
+ }
+ let mapping;
+ dialog.openExcelScale=async()=>{
+  if(busy||closed||drag||sketch||tool()||offset||aligning||labels.active()){hint('Finish the active tool before estimating scale.');return}
+  try{
+   const {excelScale}=await import('./excel-scale.js');
+   const indexed=objects;
+   if(!busy&&!closed)excelScale({objects,refs,names,bm,vp,page,live,fresh:()=>!closed&&!busy&&indexed===objects&&changes===bm.changes})
+  }catch(e){hint(e.message)}
+ };
+ async function openStudio(extra={}){
+  if(closed||busy||sketch||drag){hint('Finish drawing first.');return}
+  const saved=changes;
+  try{
+   const {studio}=await import('./plot-studio-ui.js');
+   if(closed||busy||saved!==changes)return;
+   await studio({objects,refs,names,bm,page,vp,changes,scale:live().scale,blueGroup:$('layer').value,redGroup:$('layer').value,...extra,
+    draw:group=>{$('layer').value=group;filter();$('drawLine').click();if(sketch){sketch.studio=true;hint('Trace the boundary and close it to preview trimming and numbers.')}} ,
+    apply:async next=>{
+     if(saved!==changes||busy||closed||bm.changes!==changes)throw Error('Map changed. Reopen Plot Studio.');
+     if(!commit(next,true,true))throw Error('Check layer locks, Mauja boundary and available storage.');
+     await pendingRender;
+     select(null);hint('Plot Studio saved. Use PDF Undo to restore the previous working map.');
+     await extra.refresh?.()
+    }
+   })
+  }catch(e){hint(e.message)}
+ }
+ $('studio').onclick=()=>{
+  if(!refs.red.some(e=>e.o.group===$('layer').value))return openStudio();
+  const labels=ring?objects.filter(o=>o.type==='text'&&o.group===$('layer').value&&/^[०-९0-9]+(?:[/.][०-९0-9]+)?$/.test(o.text.trim())&&inside(ring,{x:(o.points[0].x+o.points[2].x)/2,y:(o.points[0].y+o.points[2].y)/2})):[];
+  openStudio({ids:selection?.type==='text'?selection.text:labels.length===1?labels[0].text:''})
+ };
+ $('xlsMap').onclick=async()=>{
+  if(busy||closed||drag||sketch||tool()||offset||aligning||labels.active()){hint('Finish the active tool first.');return}
+  if(selection?.type==='text'&&!selection.added&&$('text').value.trim()!==selection.text){hint('Apply or cancel the text change first.');return}
+  try{
+   if(mapping?.resume())return;
+   mapping?.dispose();
+   const {excelMapping}=await import('./rakba-ui.js');
+   if(!busy&&!closed)mapping=excelMapping({openStudio,page,bm,vp,names,scale,live,button:$('xlsMap'),get objects(){return objects},get refs(){return refs},get changes(){return changes},
+    applyBlue:async(next,group)=>{
+     if(busy||closed||changes!==bm.changes)throw Error('Wait for the PDF editor to finish updating.');
+     if(!commit(next,true))throw Error('Blue edit could not be saved. Check locks and device storage.');
+     await pendingRender;
+     if(!closed&&!busy){$('layer').value=group;filter();select(null);hint('Blue boundaries updated. PDF Undo reverses this edit.')}
+    },
+    showMap:points=>{live().focusObject(points)}
+   })
+  }catch(e){hint(e.message)}
+ };
+ $('rsSS').onclick=async()=>{
+  if(busy||closed||!native||sketch||drag||tool()||offset||aligning||labels.active()){hint('Finish the active tool and choose PDF select first.');return}
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Apply or cancel the text change first.');return}
+  try{
+   const {reconcileUI}=await import('./reconcile-ui.js');
+   if(closed||busy)return;
+   const {guidedReview}=await import('./guide.js');
+   guidedReview({objects,refs,names,bm,vp,scale,changes,page,
+    allowed:next=>!touchesHeld(changes,next,objects)&&!lockedChange(changes,next,bm.styles||{})&&gis.permitPdf(bm,changes,next,guardObjects),
+    focus:r=>live().focusObject(r.red||[r.label])
+   },reconcileUI)
+  }catch(err){hint(err.message)}
+ };
+ dialog.reviewRed=(query,source,normalSearch)=>{
+  if(!query.trim()||busy||closed||!native||sketch||drag||tool()||offset||aligning||labels.active())return false;
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text)return false;
+  const ids=source?.ids||[$('layer').value];
+  const keys=new Set(ids.map(id=>layerKey(names.get(id))).filter(Boolean));
+  const candidates=[...new Set(refs.red.filter(e=>ids.includes(e.o.group)||keys.has(layerKey(names.get(e.o.group)))).map(e=>e.o.group))];
+  if(!candidates.length)return false;
+  const group=candidates.includes($('layer').value)?$('layer').value:candidates[0];
+  const before=changes,baseObjects=objects;
+  reviewPlots({query,objects,refs,names,bm,vp,group,scale,changes,search:normalSearch,
+   allowed:next=>!touchesHeld(changes,next,objects)&&!lockedChange(changes,next,bm.styles)&&gis.permitPdf(bm,changes,next,guardObjects),
+   focus(row){
+    const p=row.label,ps=row.red||[{x:p.x-30,y:p.y-30},{x:p.x+30,y:p.y+30}];
+    live().focusObject(ps);hint('Red plot '+row.id+' · '+row.status)
+   },
+   apply(next,rows){
+    if(closed||busy||changes!==before||objects!==baseObjects)throw Error('The map changed. Run the search again.');
+    if(lockedChange(changes,next,bm.styles))throw Error('Unlock the blue layer first.');
+    if(!gis.permitPdf(bm,changes,next,guardObjects))throw Error('A locked boundary blocks this batch. Review fewer plots.');
+    if(!commit(next,true))throw Error('Could not save the changes. Check device storage.');
+    live().focusObject(rows.flatMap(r=>r.red));
+    batchNotice='Aligned '+rows.length+' plot(s) to red. PDF Undo reverses this batch.'
+   }
+  });
+  return true
+ };
+ $('align').onclick=()=>{
+  if(aligning){stopAlign();select(null);return}
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Update the text before aligning lines.');return}
+  const current=selection&&refs.blue.find(l=>l.o===selection&&l.i===edgeIndex);
+  labels.stop();clearWork(true);if(offset)toggleOffset(false);
+  previousMode=$('mode').value;$('mode').value='line';filter();select(null);
+  showExtras(false);aligning=true;$('alignBar').hidden=false;$('align').setAttribute('aria-pressed','true');
+  if(current&&!bm.styles?.[current.o.group]?.lock){setBlue(current);return}
+  waiting()
+ };
+ $('autoRed').onchange=()=>{
+  try{localStorage.setItem(autoKey,$('autoRed').checked?'on':'off')}catch{}
+  if(aligning&&blueEdge)setBlue(blueEdge);
+  else if(aligning)waiting();
+  else hint($('autoRed').checked?'Auto-align on. Drag a blue corner or side near red. Hold Alt to move freely.':'Auto-align off. Choose Align to red and pick both lines manually.')
+ };
+ $('nextRed').onclick=()=>{
+  if(!suggestions.length)return;
+  which=(which+1)%suggestions.length;previewRed(suggestions[which]);$('nextRed').blur()
+ };
+ $('pickBlue').onclick=()=>waiting();
+ $('cancelRed').onclick=()=>{stopAlign();select(null)};
+ $('applyRed').onclick=()=>{
+  if(!choice||!blueEdge||busy)return;
+  const {next}=choice;
+  if(commit(next))clearMatch()
+ };
+ const controls=()=>{
+  for(const b of dialog.querySelectorAll('button,select,input'))b.disabled=busy;
+  syncHistory();
+  $('reset').textContent=selection?.draw?'Delete line':selection?.source?'Remove copy':'Reset object';
+  $('reset').disabled=busy||!selection||(!selection.source&&!changes[selection.key]);
+  $('mode').disabled=busy||offset||!!tool();
+  $('offset').disabled=busy||!objects.some(o=>o.type==='line');
+  $('repick').disabled=busy||!selection;
+  $('flip').disabled=busy||!selection;
+  $('save').disabled=false;$('plots').disabled=false;
+  $('focus').disabled=busy||!selection;
+  $('cad').disabled=busy||selection?.type!=='line'||offset;
+  $('layer').classList.toggle('protected',locked());
+  if(locked()){
+   for(const id of ['drawLine','offset','cad','reset','workTool','newLabel','replace','text','submitLabel','removeLabel'])$(id).disabled=true;
+   hint('Layer locked. Open Layers and clear Lock to edit. You can still select, measure or copy a boundary to Plots.')
+  }
+  $('add').disabled=busy||!ring||!validLoop(ring)||offset;
+  live().setPdfBoundary(native&&!$('add').disabled);
+ };
+ function filter(){
+  pdfTargets=targets(objects.filter(o=>o.group===$('layer').value));
+  visible=objects.filter(o=>o.group===$('layer').value&&($('mode').value==='any'||$('mode').value===o.type))
+ }
+ function select(o){
+  if(o?.type==='line'&&edgeIndex>=o.points.length-(o.closed?0:1))edgeIndex=0;
+  if(!same(selection,o)||!o){edgeIndex=0;vertex=-1;pin=null}
+  if(o?.type==='line'&&!o.draw)reference=o;
+  selection=o;ring=o?.type==='line'?ringFor(o,visible):null;
+  if(labels.editing()&&!o?.added)labels.stop();
+  $('entry').hidden=o?.type!=='text'||!!o.added;
+  if(o?.type==='text')$('text').value=o.text;
+  hint(!objects.length?'No editable strokes or text on this page. For a scan, trace a plot with Draw.':!o?
+   (visible.length?'Select a boundary or text. PDF edits save on this device. Use Pan to adjust plot corners.':$('mode').value==='pan'?'Drag to pan. Choose Lines or Text to edit.':'No matching objects on this layer.'):
+   o.type==='text'?'Drag the label or type a replacement. Edited text uses a substitute font.':
+   'Drag a green diamond to add a corner. Drag a white point to move it.');
+  if(o?.added&&!locked())labels.start(o,null);
+  else if(labels.active())hint('Tap the next label position. Choose Place to save.');
+  controls();draw()
+ }
+ let batchNotice='',penKey='',penBase=null,reference=null;
+ function penValue(){
+  return $('penMode').value==='match'?penBase:{group:penBase.group,independent:true,ink:$('lineInk').value,width:+$('lineWidth').value}
+ }
+ function setPenControls(p){
+  $('penMode').value=p.independent?'own':'match';
+  $('lineInk').value=p.ink;$('lineWidth').value=+p.width.toFixed(4);
+  $('lineInk').disabled=$('lineWidth').disabled=!p.independent;
+  $('fallback').hidden=!p.fallback;
+ }
+ function storePen(){
+  if(!penKey||!penBase)return;
+  const p=penValue();
+  if(p.independent&&!(p.width>=.01&&p.width<=10)){hint('Enter a width between 0.01 and 10 mm.');return}
+  if(sketch){draw();return}
+  bm.pens[penKey]=p;
+  try{localStorage.setItem(bm.key+':pens',JSON.stringify(bm.pens))}catch{hint('Line settings could not be saved on this device.')}
+  live().refreshPens()
+ }
+ function openPen(key,sample,reset=false){
+  const group=$('layer').value,name=names.get(group)||'Page content';
+  penBase=layerPen(bm,group,name,objects,sample);
+  const prior=bm.pens[key];
+  penKey=key;$('penBar').hidden=false;
+  $('penTool').textContent=key.startsWith('cut/')?'Batwara':'Draw';
+  const saved=!reset&&prior&&prior.group===group?prior:null;
+  if(saved&&!saved.independent)penBase={...saved,ink:bm.styles[group]?.ink||saved.ink,width:bm.styles[group]?.width||saved.width};
+  setPenControls(saved?.independent?saved:penBase);
+  if(!saved)storePen()
+ }
+ function syncPen(a){
+  if(sketch||busy)return;
+  const key=!native&&a.open&&a.mode==='draw'?'draw/'+a.open:
+   !native&&a.activePlot&&(a.batwara||a.mode==='piece'||a.mode==='cut')?'cut/'+a.activePlot.id:'';
+  if(key===penKey)return;
+  if(!key){penKey='';$('penBar').hidden=true;return}
+  const old=bm.pens[key]||bm.pens['draw/'+a.activePlot?.id];
+  if(old&&[...$('layer').options].some(o=>o.value===old.group)){$('layer').value=old.group;filter()}
+  openPen(key,reference)
+ }
+ $('penMode').onchange=()=>{
+  if($('penMode').value==='match')setPenControls(penBase);
+  else setPenControls({...penBase,independent:true,fallback:false,width:Math.min(10,Math.max(.01,penBase.width))});
+  storePen()
+ };
+ $('lineInk').oninput=storePen;
+ $('lineWidth').oninput=storePen;
+ function stopLine(){
+  if(!sketch)return;
+  penKey='';$('penBar').hidden=true;sketch=null;syncHistory();dialog.classList.remove('drawing-line');$('drawBar').hidden=true;
+  $('drawLine').setAttribute('aria-pressed','false')
+ }
+ $('cancelLine').onclick=()=>{stopLine();select(null)};
+ $('drawLine').onclick=()=>{
+  if(sketch)return
+  if(busy||locked()){hint('Unlock the layer before drawing.');return}
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Update text before drawing.');return}
+  if(!native)resume();
+  labels.stop();stopAlign();clearWork(true);if(offset)toggleOffset(false);
+  $('mode').value='line';filter();select(null);
+  const group=$('layer').value,name=names.get(group)||'Page content';
+  const a=live();
+  priorPlots=a.visible;plotTargets=targets(a.visible.map(p=>({...p,type:'line',closed:p.id!==a.open})));
+  sketch={points:[],future:[],group};$('lineLayer').textContent=name;
+  openPen('line',reference);
+  $('drawBar').hidden=false;$('drawLine').setAttribute('aria-pressed','true');dialog.classList.add('drawing-line');
+  hint('Tap to place points. Drag to pan. Tap the first point to close a boundary.');draw()
+ };
+ function aim(raw,touch){
+  const ps=sketch.points,radius=(touch?16:10)/zoom;
+  if(ps.length>=3&&length(raw,ps[0])<=radius)return {...ps[0],close:true};
+  return constrain(raw,raw,{anchor:ps.at(-1),ortho,value:$('length').value,unit:+$('units').value,scale:live().scale,snap:$('snap').value,lists:[pdfTargets,plotTargets],radius})
+ }
+ function placeLine(raw,touch){
+  try{
+   const ps=sketch.points,q=aim(raw,touch);
+   if(q.close)return finishLine(true);
+   if(q.x<0||q.y<0||q.x>vp.width||q.y>vp.height)throw Error('Place the point inside the page.');
+   const next=[...ps,{x:q.x,y:q.y}];
+   if(ps.length)checkPath(next,false);
+   if(!gis.allow(bm,next))return;
+   sketch.future.length=0;sketch.points=next;sketch.hover=null;draw();
+   hint(next.length===1?'Tap the next point to draw a straight segment.':'Finish line to save, or tap the first point to close. Undo removes the last point.')
+  }catch(err){hint(err.message)}
+ }
+ function finishLine(close){
+  if(!sketch||busy)return;
+  try{
+   const {points,group}=sketch;
+   checkPath(points,close);
+   if(!gis.allow(bm,points,close))return;
+   if(sketch.studio&&!close)throw Error('Close the outline to review the plot.');
+   if(sketch.studio||close&&refs.blue.some(e=>e.o.group===group)&&objects.some(o=>o.type==='text'&&o.group===group&&/[0-9०-९]/.test(o.text)&&inside(points,{x:(o.points[0].x+o.points[2].x)/2,y:(o.points[0].y+o.points[2].y)/2}))){
+    stopLine();select(null);openStudio({ring:points,blueGroup:group});return
+   }
+   const pen=penValue();
+   if(pen.independent&&pen.width<.01)throw Error('Enter a width between 0.01 and 10 mm.');
+   const next=newStroke(changes,points,close,group,pen.ink,pen.width,undefined,!!pen.independent);
+   if(commit(next)){stopLine();selection={key:next.copies.at(-1).key,index:0};edgeIndex=0;vertex=-1;pin=null}
+  }catch(err){hint(err.message)}
+ }
+ $('finishLine').onclick=()=>finishLine(false);
+ $('closeLine').onclick=()=>finishLine(true);
+ function syncHistory(){
+  const mode=sketch?'Line':'PDF';
+  if(bar.firstChild.textContent!==mode)bar.firstChild.textContent=mode;
+  $('undo').disabled=busy||!(sketch?sketch.points:history).length;
+  $('redo').disabled=busy||!(sketch?sketch.future:redo).length;
+  for(const action of ['undo','redo']){
+   const button=$(action),title=(action==='undo'?'Undo':'Redo')+(sketch?' line point':' PDF edit');
+   if(button.title!==title){button.title=title;button.setAttribute('aria-label',title)}
+  }
+ }
+ function moveHistory(forward){
+  if(busy||drag)return;
+  if(!sketch)return forward?step(redo,history):step(history,redo);
+  const {points,future}=sketch,from=forward?future:points;
+  if(!from.length)return;
+  (forward?points:future).push(from.pop());
+  sketch.hover=null;draw();hint('Tap to place the next point.')
+ }
+
+ function paintLine(){
+  const {points:ps,hover:q}=sketch,n=ps.length;
+  syncHistory();$('finishLine').disabled=n<2;$('closeLine').disabled=n<3;
+  ctx.save();ctx.lineWidth=Math.max(1/zoom,penValue().width*72/25.4*bm.scale);ctx.strokeStyle=$('lineInk').value;
+  ctx.beginPath();let sum=0;
+  ps.forEach((p,i)=>{if(i){ctx.lineTo(p.x,p.y);sum+=length(ps[i-1],p)}else ctx.moveTo(p.x,p.y)});
+  ctx.stroke();
+  if(q&&n){
+   ctx.beginPath();ctx.moveTo(ps.at(-1).x,ps.at(-1).y);ctx.lineTo(q.x,q.y);
+   ctx.setLineDash([6/zoom,4/zoom]);ctx.stroke();ctx.setLineDash([]);sum+=length(ps.at(-1),q)
+  }
+  ctx.lineWidth=2/zoom;
+  const pts=q&&!q.close?[...ps,q]:ps;
+  pts.forEach((p,i)=>{
+   ctx.fillStyle=!i?'#008363':p===q&&q.kind?'#523ab9':'white';ctx.beginPath();ctx.arc(p.x,p.y,(i?4:6)/zoom,0,2*Math.PI);ctx.fill();ctx.stroke()
+  });
+  ctx.restore();
+  const unit=$('units'),a=area(pts);
+  $('area').textContent=n+' points · '+(scale>0?(sum*scale/+unit.value).toFixed(2)+' '+unit.selectedOptions[0].text:sum.toFixed(1)+' px')+
+   (pts.length>=3&&a?' · If closed · '+(scale>0?format(a*scale*scale):a.toFixed(1)+' px²'):'')
+ }
+ const point=p=>drag?.moves?.get(nodeId(p))||p;
+
+ function draw(){
+  const w=view.clientWidth,h=view.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+  if(!w||!h||selection&&!selection.points)return;
+  if(view.width!==Math.round(w*dpr)||view.height!==Math.round(h*dpr)){view.width=Math.round(w*dpr);view.height=Math.round(h*dpr)}
+  const m=project();zoom=live().viewport().scale;
+  const focus=native&&!offset&&vertex>=0&&selection?.points[vertex]?point(selection.points[vertex]):null;
+  pin=null;lens.show(focus,focus&&m.transformPoint(focus));
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);ctx.transform(m.a,m.b,m.c,m.d,m.e,m.f);
+  if(!native){
+   if(marker){
+    ctx.save();ctx.strokeStyle='#6841c5';ctx.lineWidth=2/zoom;
+    if(marker.anchor){ctx.beginPath();ctx.moveTo(marker.anchor.x,marker.anchor.y);ctx.lineTo(marker.x,marker.y);ctx.setLineDash([6/zoom,3/zoom]);ctx.stroke();ctx.setLineDash([])}
+    const r=6/zoom;ctx.beginPath();
+    if(marker.kind==='Midpoint'){ctx.moveTo(marker.x,marker.y-r);ctx.lineTo(marker.x+r,marker.y+r);ctx.lineTo(marker.x-r,marker.y+r);ctx.closePath()}
+    else if(marker.kind)ctx.rect(marker.x-r,marker.y-r,2*r,2*r);
+    else ctx.arc(marker.x,marker.y,r,0,Math.PI*2);
+    ctx.fillStyle='#ffffffc0';ctx.fill();ctx.stroke();ctx.restore()
+   }
+   return
+  }
+  if(sketch){paintLine();return}
+  if(labels.active()&&!drag){labels.preview(ctx,zoom);return}
+  if(aligning){paintAlign();return}
+  if(tool()){renderWork();return}
+  const o=selection;
+  const usable=o?.type==='line'&&!busy&&!offset&&!locked();
+  $('drop').disabled=!usable||vertex<0;
+  $('straight').hidden=!usable||!o.bends?.some(([a,b])=>a<=edgeIndex&&edgeIndex<b);
+  if(!o){if(offset)drawOffset();$('area').textContent=objects.length?'':'No vector objects';return}
+  const points=drag?.shape?.points||o.points.map(point);
+  function path(pts,closed){
+   ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(closed)ctx.closePath();
+  }
+  if((drag?.moves||drag?.junction)&&o.type==='line'){
+   const nearby=drag.junction?.preview.map(([,shape])=>shape)||drag.snap?.shapes||drag.motion?.lines.filter(l=>l!==o).map(l=>({closed:l.closed,points:l.points.map(point)}))||[];
+   ctx.save();ctx.strokeStyle='#008469';ctx.lineWidth=1.8/zoom;ctx.setLineDash([5/zoom,3/zoom]);
+   for(const l of nearby){path(l.points,l.closed);ctx.stroke()}
+   ctx.restore()
+  }
+  if(offset){$('area').textContent='Offset preview';drawOffset(path);return}
+  if(ring){
+   const pts=drag?.shape?(o.closed?points:ringFor({...o,points},visible.map(x=>x===o?{...o,points}:x))||ring):ring.map(point),a=area(pts),valid=validLoop(pts);
+   path(pts,true);ctx.fillStyle=valid?'rgba(0,165,134,.16)':'rgba(221,54,36,.2)';ctx.fill();ctx.strokeStyle='#078b79';ctx.lineWidth=1.6/zoom;ctx.stroke();
+   $('area').textContent=!valid?'Area unavailable · check the outline for duplicate points or crossings':(o.closed?'Area':'Adjacent area')+' · '+(scale>0?format(a*scale*scale):a.toFixed(1)+' px² · Set map scale for land units')
+  }else if(o.type==='line'){
+   const n=edges(o,points).reduce((v,[a,b])=>v+length(a,b),0);
+   $('area').textContent='Open line · '+(scale>0?(n*scale).toFixed(3)+' m':n.toFixed(1)+' px')+' · No closed area'
+  }else $('area').textContent='Text · '+o.text;
+  path(points,o.closed||o.type==='text');ctx.strokeStyle='#5045c5';ctx.lineWidth=2.5/zoom;ctx.stroke();
+  if(o.type==='line'&&drag?.shape){
+   const mid=drag.shape.corner||span(drag.shape,drag.start).mid;
+   ctx.fillStyle='#008469';ctx.beginPath();ctx.arc(mid.x,mid.y,7/zoom,0,Math.PI*2);ctx.fill();return
+  }
+  if(usable&&!drag?.moves){
+   for(const {mid} of grips(o,zoom)){
+    ctx.save();ctx.translate(mid.x,mid.y);ctx.rotate(Math.PI/4);ctx.fillStyle='#008469';ctx.strokeStyle='white';ctx.lineWidth=1.5/zoom;
+    ctx.fillRect(-5/zoom,-5/zoom,10/zoom,10/zoom);ctx.strokeRect(-5/zoom,-5/zoom,10/zoom,10/zoom);ctx.restore()
+   }
+  }
+  if(o.type==='line')for(const [i,p] of points.entries()){
+   if(o.bends?.some(([a,b])=>a<i&&i<b))continue;
+   ctx.beginPath();ctx.arc(p.x,p.y,5/zoom,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.stroke()
+  }
+  if(drag?.snap)paintAlign();
+  if(drag?.redPoint){
+   const {point:p,target:t,corner}=drag.redPoint;
+   ctx.save();ctx.beginPath();ctx.moveTo(t.a.x,t.a.y);ctx.lineTo(t.b.x,t.b.y);
+   ctx.lineWidth=3/zoom;ctx.strokeStyle='#cb263acc';ctx.stroke();
+   ctx.beginPath();ctx.arc(p.x,p.y,(corner?9:7)/zoom,0,Math.PI*2);ctx.strokeStyle='#00785c';ctx.stroke();ctx.restore()
+  }
+  if(focus)pin=drawPin(ctx,m.transformPoint(focus),dpr,stage);
+ }
+ async function render(){
+  if(closed)return;
+  repairDraft=null;clearMatch();busy=true;controls();const list=[],g=base.getContext('2d'),config=live().config;
+  renderedConfig=config;g.bmEdits=renderer(changes,list);
+  try{
+   await page.render({canvas:base,canvasContext:g,viewport:vp,intent:'print',bmEditor:true,...config?{optionalContentConfigPromise:Promise.resolve(config)}:{}}).promise;
+   if(closed)return;
+   const added=(changes.labels||[]).filter(l=>l.group==='base'||config?.getGroup?.(l.group)?.visible!==false).map(l=>labelObject(l,labelScale));
+   guardObjects=list;objects=[...added.reverse(),...list.filter(o=>!o.removed)];refs=segments(objects,names,bm.styles||{});clearWork();
+   {
+    const previous=$('layer').value;
+    $('layer').replaceChildren();
+    const groups=new Map();
+    for(const o of objects)groups.set(o.group,(groups.get(o.group)||0)+1);
+    for(const id of names.keys())if(!groups.has(id)&&config?.getGroup?.(id)?.visible!==false)groups.set(id,0);
+    if(!groups.size)groups.set('base',0);
+    for(const [id,count] of groups)$('layer').add(new Option((bm.styles?.[id]?.lock?'🔒 ':'')+(names.get(id)||(id==='base'?'Page content':id))+' · '+count,id));
+
+    if(groups.has(previous))$('layer').value=previous;
+
+   }
+   $('studio').textContent='Plot Studio'+(changes.land?.held.length?' · '+changes.land.held.length+' retained':'');
+   filter();busy=false;select(visible.find(o=>same(o,selection))||null);
+   if(batchNotice){hint(batchNotice);batchNotice=''}
+   if(aligning)waiting();
+   if(penKey){setPenControls(penValue())}
+   if(startOffset){startOffset=false;resume(true)}else if(!native)updateMode()
+  }catch(err){$('area').textContent='Could not draw this PDF';hint(err.message);$('save').disabled=false}
+ }
+ function commit(next,checkAffected=false,studio=false){
+  if(!studio&&touchesHeld(changes,next,objects)){hint('Retained plot. Use Plot Studio to overlay it or release it for editing.');return false}
+  if(busy)return;
+  if(checkAffected?lockedChange(changes,next,bm.styles):locked()){hint('Unlock this layer first.');return false}
+  const prev=changes;
+  if(!persist(next))return false;
+  history.push(prev);if(history.length>50)history.shift();redo.length=0;return true
+ }
+ function updateText(){
+  if(selection?.type!=='text'||$('text').value===selection.text)return;
+  if(!$('text').value.trim()){hint('Enter a label first.');return}
+  const next={...changes};commitText(next,selection,selection.points[0],$('text').value);commit(next)
+ }
+ $('replace').onclick=updateText;
+ $('text').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();updateText()}};
+ function step(from,to){
+  const next=from.at(-1);if(!next||busy)return;
+  if(lockedChange(changes,next,bm.styles||{})){hint('This change affects a locked layer. Unlock it first.');return}
+  const prev=changes;
+  if(persist(restoreLand(prev,next))){to.push(prev);from.pop()}
+ }
+ $('undo').onclick=()=>moveHistory(false);
+ $('redo').onclick=()=>moveHistory(true);
+ $('reset').onclick=()=>{
+  const next={...changes},o=selection;
+  if(o.source){
+   delete next[o.key];next.copies=next.copies.filter(c=>c.key!==o.key);
+   if(!next.copies.length)delete next.copies
+  }else if(o.type==='text')delete next[o.key];
+  else{
+   const restore=new Map(o.points.map((p,i)=>[nodeId(p),o.original[i]]));
+   for(const item of visible)if(item.type==='line'&&next[item.key]){
+    const patch={...next[item.key]};
+    item.points.forEach((p,i)=>{
+     const to=restore.get(nodeId(p));
+     if(to&&length(to,item.original[i])<.001)delete patch[p.at]
+    });
+    if(Object.keys(patch).length)next[item.key]=patch;else delete next[item.key]
+   }
+  }
+  commit(next)
+ };
+ $('layer').onchange=$('mode').onchange=()=>{stopAlign();labels.stop();clearWork(true);if(offset)toggleOffset(false);filter();select(null);reference=null;if(penKey&&!sketch)openPen(penKey,null,true)};
+ function coords(e){const box=view.getBoundingClientRect();return{x:e.clientX-box.left,y:e.clientY-box.top}}
+ const down=e=>{
+  if(!native||live().mode!=='pan'||busy||drag||e.button!==0||$('mode').value==='pan')return;
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Update text before moving or selecting another object.');return}
+  const at=coords(e),p=world(at),radius=(e.pointerType==='touch'?17:9)/zoom;
+  if(e.target.closest('button,input,select,a'))return;
+  if(aligning||sketch){
+   e.preventDefault();e.stopImmediatePropagation();dialog.querySelector(':focus')?.blur();stage.setPointerCapture(e.pointerId);
+   drag={id:e.pointerId,alignTap:true,lineTap:!!sketch,at,p,r:e.pointerType==='touch'?22/zoom:13/zoom,viewport:live().viewport()};
+   return
+  }
+  if(labels.active()&&!labels.editing()){e.preventDefault();e.stopImmediatePropagation();labels.position(p);return}
+  if(locked()){
+   e.preventDefault();e.stopImmediatePropagation();
+   const hit=pick(visible,p,radius)||visible.find(o=>o.closed&&inside(o.points,p));
+   select(hit||null);stage.setPointerCapture(e.pointerId);beginPan(e,at);return
+  }
+  if(tool()){e.preventDefault();e.stopImmediatePropagation();workPick(e,p,radius);return}
+  const byPin=pin&&length(pin,at)<19;
+  if(!offset&&!byPin){
+   const grip=selection?.type==='line'&&gripAt(selection,p,radius,zoom);
+   const obj=grip?selection:null;
+   if(obj?.type==='line'){
+    e.stopImmediatePropagation();e.preventDefault();
+    if(obj.filled){hint('Select an unfilled boundary line.');return}
+    if(!same(selection,obj))select(obj);
+    edgeIndex=grip?grip.start:closestEdge(obj,p);
+    const part=span(obj,edgeIndex);vertex=-1;pin=null;
+    stage.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,at,p,bending:true,split:true,start:part.start,mid:part.mid};
+    draw();hint('Drag to place a new corner. Release to split the edge.');return
+   }
+  }
+  const held=byPin?selection.points[vertex]:selection?.type==='line'&&selection.points.find((v,i)=>!selection.bends?.some(([a,b])=>a<i&&i<b)&&length(p,v)<=radius);
+  let obj=held?selection:pick(visible,p,radius);
+  if(!obj&&!offset){
+   let smallest=Infinity;
+   for(const o of visible)if(o.closed&&o.type==='line'&&inside(o.points,p)){
+    const n=area(o.points);if(n<smallest&&n<vp.width*vp.height*.96){obj=o;smallest=n}
+   }
+  }
+  if(!obj&&!(offset&&selection)){select(null);e.stopImmediatePropagation();stage.setPointerCapture(e.pointerId);beginPan(e,at);return}
+  e.stopImmediatePropagation();e.preventDefault();
+  stage.setPointerCapture(e.pointerId);
+  const start={id:e.pointerId,at,p};
+  if(offset){
+   if(!selection){
+    if(!obj)return
+    select(obj);edgeIndex=closestEdge(obj,p);draw();return
+   }
+   drag={...start,side:true};return
+  }
+  if(!obj)return
+  const changed=!same(selection,obj);
+  if(changed)select(obj);
+  if(obj.type==='line'){
+   edgeIndex=closestEdge(obj,p);
+   const index=byPin?vertex:obj.points.findIndex((v,i)=>!obj.bends?.some(([a,b])=>a<i&&i<b)&&length(v,p)<=radius);
+   vertex=index;if(index>=0)edgeIndex=Math.min(index,obj.points.length-(obj.closed?1:2));draw();
+   if(index>=0){
+    if(obj.bends?.some(([a,b])=>a===index||b%obj.points.length===index)){
+     hint('Curve endpoint selected. Delete point joins its neighbours. Straighten before moving the endpoint.');return
+    }
+    drag={...start,pts:[obj.points[index]]};return
+   }
+  }
+  if(changed){beginPan(e,at);return}
+  if(obj.type==='text'){drag={...start,pts:obj.points};return}
+  const edge=edges(obj).sort(([a,b],[c,d])=>length(p,projectPoint(p,a,b))-length(p,projectPoint(p,c,d)))[0];
+  if(!held&&obj.bends?.some(([a,b])=>a<=edgeIndex+1&&edgeIndex<=b||b===obj.points.length&&edgeIndex===0)){beginPan(e,at);return}
+  if(!held&&length(p,projectPoint(p,...edge))>radius){beginPan(e,at);return}
+  edgeIndex=closestEdge(obj,p);drag={...start,pts:held?[held]:edge}
+ };
+ const move=e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  const here=coords(e);let q=world(here);
+  if(drag.alignTap){
+   if(length(here,drag.at)>5||drag.panned){
+    drag.panned=true;hoverEdge=null;
+    const v=drag.viewport;
+    live().setView({...v,tx:v.tx+here.x-drag.at.x,ty:v.ty+here.y-drag.at.y})
+   }
+   return
+  }
+  if(drag.bending){
+   drag.shape=drag.junction=null;
+   if(length(here,drag.at)<2){draw();return}
+   try{
+    const shape=(drag.split?splitAt:bend)(selection,drag.start,{x:drag.mid.x+q.x-drag.p.x,y:drag.mid.y+q.y-drag.p.y});
+    if(gis.allow(bm,shape.points,shape.closed)){
+     if(drag.split&&!selection.bends?.length){
+      drag.plan??=splitMotion(selection,splitAt(selection,drag.start,drag.mid),visible,refs.types,bm,vp);
+      drag.junction=drag.plan(shape)
+     }
+     const group=drag.junction?[[selection,shape],...drag.junction.preview]:bendGroup(selection,drag.start,shape,linkedLines(selection));
+     drag.shape=shape;
+     gis.areas(group.filter(([o])=>o.closed).map(([o,s])=>[o.points,s.points]),scale)
+    }
+   }catch(err){hint(err.message)}
+   draw();return
+  }
+  if(drag.pts?.length===1&&selection.type==='line'){
+   q={x:drag.pts[0].x+q.x-drag.p.x,y:drag.pts[0].y+q.y-drag.p.y};
+  }
+  if(drag.pts?.length===1&&selection.type==='line'&&(ortho||$('length').value.trim()||$('snap').value!=='Off')){
+   const i=selection.points.indexOf(drag.pts[0]),anchor=selection.points[i?i-1:1];
+   try{
+    const next=constrain(q,q,{anchor,ortho,value:$('length').value,unit:+$('units').value,scale:live().scale,snap:$('snap').value,lists:[pdfTargets,plotTargets],radius:(e.pointerType==='touch'?16:10)/zoom});
+    q=next;hint((next.kind?next.kind+' · ':'')+'Edge '+(length(anchor,q)*live().scale/+$('units').value).toFixed(4)+' '+$('units').selectedOptions[0].text)
+   }catch(error){drag.moves=null;hint(error.message);draw();return}
+  }
+  if(drag.pts&&(length(here,drag.at)>2||drag.moves))drag.moves=new Map(drag.pts.map(p=>[nodeId(p),drag.pts.length===1&&selection.type==='line'?q:{x:p.x+q.x-drag.p.x,y:p.y+q.y-drag.p.y}]));
+  const lastSnap=drag.snap,previous=drag.redPoint;
+  drag.snap=drag.redPoint=null;
+  if(drag.moves&&drag.pts?.length===2&&selection.type==='line'&&refs.types.get(selection)==='blue'&&$('autoRed').checked&&!e.altKey){
+   const hit=nearby(drag.pts.map(point),refs.red,(e.pointerType==='touch'?18:12)/zoom,lastSnap);
+   if(hit&&!hit.ambiguous){
+    const [a,b]=drag.pts,source={o:selection,a,b};
+    try{
+     drag.snap={...alignment(source,hit),source};
+     drag.moves=drag.snap.moves;
+     hint('Snapped to red. Release to apply or hold Alt to bypass.')
+    }catch(err){hint('Snap unavailable. Moving freely within the boundary.')}
+   }else hint(hit?'Multiple red edges. Use Align to red to choose.':'Drag closer to a red line to snap.')
+  }
+  if(drag.moves&&selection.type==='line'&&!drag.snap){
+   drag.motion??=motion({selection,visible,types:refs.types,pts:drag.pts,ring,bm,vp});
+   const exact=drag.pts.length===1&&!!$('length').value.trim();
+   let step;
+   if(drag.pts.length===1&&!exact&&!ortho&&$('snap').value==='Off'&&refs.types.get(selection)==='blue'&&$('autoRed').checked&&!e.altKey){
+    const hit=redPoint(q,refs.red,(e.pointerType==='touch'?16:10)/zoom,previous);
+    if(hit&&!hit.ambiguous){
+     const trial=drag.motion.fit(new Map([[nodeId(drag.pts[0]),hit.point]]),true);
+     if(!trial.limited){
+      step=trial;drag.redPoint=hit;
+      hint('Snapped to red '+(hit.corner?'corner':'line')+'. Release to apply or hold Alt to bypass.')
+     }else hint('Snap blocked by the boundary. Drag to a different point.')
+    }else if(hit)hint('Two red targets nearby. Drag closer to one.')
+    else if(previous)hint('Free movement. Drag near a red line to snap.')
+   }else if(previous||lastSnap)hint('Moving freely.');
+   step??=drag.motion.fit(drag.moves,exact);
+   drag.moves=step.moves;
+   if(step.limited)hint(exact?'Exact length is outside the available space. Shorten it or clear Length.':
+    step.moves?'At the boundary limit. Release here or drag back.':'This edge is fixed. Drag back inside the plot.');
+   else if(drag.limited)hint('Drag to adjust. Release to save.');
+   drag.limited=step.limited;
+   if(step.moves)gis.areas(drag.motion.lines.filter(o=>o.closed).map(o=>[o.points,o.points.map(point)]),live().scale)
+  }else if(drag.moves&&selection.type==='text'&&!gis.allow(bm,selection.points.map(point),true)){
+   drag.moves=null;hint('Stay inside the locked boundary.')
+  }
+  draw()
+ };
+ const up=e=>{
+  if(drag?.id!==e.pointerId)return;
+  if(drag.alignTap){
+   const tap=drag;drag=null;
+   if(!tap.panned&&!busy){
+    if(tap.lineTap&&sketch)placeLine(tap.p,e.pointerType==='touch');
+    else if(aligning)chooseAlign(tap.p,tap.r)
+   }
+   return
+  }
+  if(drag.bending){
+   const {shape,start,junction}=drag;drag=null;
+   if(!shape){draw();return}
+   try{reshape([selection],shape,start,junction?[[selection,shape]]:true,junction)}catch(err){draw();hint(err.message)}
+   return
+  }
+  if(drag.side&&length(coords(e),drag.at)<4){
+   const source=offsetSource();sign=source.closed?(source.points&&inside(source.points,drag.p)?1:-1):(sideOf(nearestSide(source,drag.p),drag.p)||sign);
+   drag=null;draw();return
+  }
+  if(!drag.moves){const limited=drag.limited;drag=null;draw();if(limited&&!$('length').value.trim())hint('No movement available here. Check the locked outline or adjacent edges.');return}
+  if(e.altKey&&(drag.snap||drag.redPoint))move(e);
+  if(!drag.moves){drag=null;draw();return}
+  if(drag.snap){const next=drag.snap.next;drag=null;commit(next);return}
+  if([...drag.moves.values()].some(p=>p.x<0||p.x>vp.width||p.y<0||p.y>vp.height)){
+   drag=null;draw();hint('Keep points on the PDF page.');return
+  }
+  const next={...changes};
+  if(selection.added){
+   const a=selection.points[0],b=point(a);
+   next.labels=changes.labels.map(l=>l.key===selection.key?{...l,x:l.x+b.x-a.x,y:l.y+b.y-a.y}:l)
+  }else if(selection.type==='text')commitText(next,selection,point(selection.points[0]),selection.text);
+  else{
+   try{const out=applySide(changes,drag.motion.lines,drag.moves);drag=null;commit(out)}
+   catch(err){drag=null;draw();hint(err.message)}
+   return
+  }
+  drag=null;commit(next)
+ };
+ $('download').onclick=()=>{
+  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text)updateText();
+  showPrint(page,changes,$('layer').value,live,ring)
+ };
+ let pendingRender;
+ function persist(next){
+  if(!gis.permitPdf(bm,changes,next,guardObjects)){
+   select(null);hint('Boundary locked. Keep changes inside the outline and leave its edges in place.');gis.allow(bm,null);return false
+  }
+  bm.review=null;bm.revision=(bm.revision||0)+1;
+  try{localStorage.setItem(bm.key,JSON.stringify(next))}catch{hint('Device storage full. Edit could not be saved.');return}
+  changes=bm.changes=next;live().save();pendingRender=render();return true
+ }
+ function close(){
+  if(closed)return;
+  if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
+  closed=true;live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
+  bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
+  mapping?.dispose();body.classList.remove('editing-pdf');view.remove();dialog.remove()
+ }
+ $('save').onclick=close;
+ $('plots').onclick=()=>{survey();live().panel()};
+ // The original Batwara tool can start from a PDF ring or a survey plot.
+ dialog.prepareBatwara=()=>{
+  if(!native)return null;
+  if(busy){hint('Wait for the PDF to finish loading.');return false}
+  if(!ring){
+   if(selection?.type==='line'||sketch){hint('Choose a closed boundary before dividing.');return false}
+   survey();return null
+  }
+  if($('add').disabled){hint('Finish editing and select a closed boundary.');return false}
+  if(live().open){hint('Finish the current plot before dividing another.');return false}
+  const original=selection?.draw?.independent?null:selection;
+  if(!useBoundary(true))return false;
+  reference=original;
+  survey();return true
+ };
+ $('add').onclick=()=>useBoundary(false);
+ function useBoundary(divide){
+  if(!ring||!validLoop(ring)||busy)return false;
+  const points=ring.map(({x,y})=>({x,y}));
+  const signature=pts=>pts.map(nodeId).sort().join('|');
+  const sig=signature(points);
+  const existing=live().plots.find(p=>p.points.length===points.length&&signature(p.points)===sig);
+  if(existing){
+   if(!divide){hint('Already added. Choose it in Plots.');return false}
+   if(existing.locked){hint('Unlock this plot before dividing it.');return false}
+   live().choose(existing.id);return true
+  }
+  const numbers=objects.filter(o=>o.group===$('layer').value&&o.type==='text'&&/^[०-९0-9]+(?:[/.-][०-९0-9]+)?$/.test(o.text.trim())&&inside(points,{x:(o.points[0].x+o.points[2].x)/2,y:(o.points[0].y+o.points[2].y)/2}));
+  if(live().add(points,numbers.length===1?numbers[0].text.trim():'',layerPen(bm,$('layer').value,names.get($('layer').value)||'',objects,selection),$('layer').value)){
+   select(null);hint('Added an editable copy. Select another boundary or open Plots to edit and merge.');return true
+  }
+  hint('Finish the open plot or check the selected outline.');return false
+ }
+ watch(stage,'pointerdown',down);
+ watch(stage,'pointermove',e=>{if(windowMove(e,false))return;if(drag?.id===e.pointerId){e.stopImmediatePropagation();move(e)}});
+ watch(stage,'pointerup',e=>{if(windowMove(e,true))return;if(drag?.id===e.pointerId){e.stopImmediatePropagation();up(e)}});
+ watch(stage,'pointercancel',()=>{box=drag=null;draw()});
+ watch(stage,'pointermove',e=>{
+  if(sketch&&!busy&&!drag&&e.pointerType!=='touch'){
+   try{sketch.hover=aim(world(coords(e)),false)}catch{sketch.hover=null}
+   draw();return
+  }
+  if(aligning&&!busy&&!drag&&e.pointerType!=='touch'){
+   const edge=nearestLine(blueEdge?refs.red:refs.blue,world(coords(e)),13/zoom,blueEdge?null:$('layer').value);
+   if(hoverEdge!==edge){hoverEdge=edge;draw()}
+   return
+  }
+  if(native&&labels.active()&&!busy&&e.pointerType!=='touch')labels.hover(world(coords(e)));
+  if(native||!cadModes.includes(live().mode))return;
+  const p=world(coords(e));target(p,p,live().mode,e.pointerType==='touch',true);draw()
+ });
+ watch(stage,'pointerleave',()=>{if(sketch){sketch.hover=null;draw()}if(marker||hoverEdge){marker=hoverEdge=null;draw()}});
+ watch(document,'click',e=>{
+  if(dialog.contains(e.target)||e.target.closest('.studio-dialog,.bm-edit-pdf'))return;
+  // Keep the selection until the main toolbar has consumed it.
+  if(e.target.closest('.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
+  if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
+ });
+ watch(window,'keydown',e=>{
+  if(sketch&&!busy&&!e.target.closest('.studio-dialog')&&!e.target.matches('input,textarea,select')){
+   const action=e.key==='Escape'?'cancelLine':e.key==='Enter'&&!e.target.matches('button')?'finishLine':
+    ['Backspace','Delete'].includes(e.key)?'undo':(e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())?(e.shiftKey||e.key.toLowerCase()==='y'?'redo':'undo'):e.key==='F8'?'ortho':null;
+   if(action){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)$(action).click()}
+   else if(!dialog.contains(e.target))e.stopImmediatePropagation();
+   return
+  }
+  if(aligning&&!busy&&!e.target.closest('.studio-dialog')&&!e.target.matches('textarea,select,input:not([type=checkbox])')){
+   const action=e.key==='Escape'?(blueEdge?'pickBlue':'cancelRed'):e.key==='Enter'&&choice?'applyRed':e.key==='ArrowRight'&&suggestions.length>1?'nextRed':null;
+   if(action&&!(e.key==='Enter'&&e.target.matches('button')&&e.target.matches('[data-id=cancelRed],[data-id=pickBlue],[data-id=nextRed]'))){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)$(action).click();return}
+   if(e.key.toLowerCase()==='t')return
+  }
+  if(e.target.closest('.studio-dialog')||dialog.contains(e.target)||e.target.matches('input,textarea,select'))return;
+  if(!native)return;
+  if(e.key.toLowerCase()==='t'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();$('newLabel').click();return}
+  if(e.key==='Escape'&&aligning){e.stopImmediatePropagation();$('cancelRed').click();return}
+  if(e.key==='Delete'&&!$('drop').disabled&&selection?.type==='line'&&vertex>=0){
+   e.preventDefault();e.stopImmediatePropagation();$('drop').click();return
+  }
+  if(e.key==='Escape'&&drag?.bending){e.stopImmediatePropagation();drag=null;draw();return}
+  if(e.key==='F8'){e.preventDefault();e.stopImmediatePropagation();$('ortho').click();return}
+  if(e.key==='Escape'){e.stopImmediatePropagation();if(labels.active())$('stopLabel').click();else if(tool())$('exit').click();else if(offset)toggleOffset(false);else survey();return}
+  if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){
+   e.preventDefault();e.stopImmediatePropagation();$(e.shiftKey||e.key.toLowerCase()==='y'?'redo':'undo').click()
+  }
+ });
+ dialog.onkeydown=e=>{if(e.key==='Escape'&&tool())$('exit').click();e.stopPropagation()};
+ $('text').oninput=()=>{$('add').disabled=true};
+ dialog.querySelectorAll('button').forEach(b=>b.type='button');
+ requestAnimationFrame(tick);await render();
+ if(!closed){if(startExcelScale)dialog.openExcelScale();else if(startLayers)dialog.manageLayers()}
+}

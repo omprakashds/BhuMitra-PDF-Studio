@@ -3,3 +3,6 @@ dist/
 .DS_Store
 *.log
 .env*
+
+# Keep the published static application alongside the Vite source.
+!published-studio/dist/

@@ -1,0 +1,65 @@
+{
+  "id": "/",
+  "name": "BhuMitra PDF Studio",
+  "short_name": "BhuMitra PDF",
+  "description": "Edit layered survey PDFs, match RS and SS plots with Excel, measure Rakba and divide land with Batwara. Export selected layers as vector PDFs for A0 printing.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f3f5fa",
+  "theme_color": "#27265c",
+  "lang": "en",
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open recent project",
+      "short_name": "Recent",
+      "description": "Reopen the last saved project.",
+      "url": "/?recent=1",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Photograph a map",
+      "short_name": "Camera",
+      "description": "Open the camera to photograph a map sheet.",
+      "url": "/?camera=1",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

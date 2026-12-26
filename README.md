@@ -4,6 +4,14 @@ Bilingual (**English / हिन्दी**) cadastral survey map editor for vie
 
 **Live site:** https://bhumitra-pdf-studio.cladbarracuda32.chatgpt.site/
 
+## Published Studio v63
+
+The [published website snapshot](published-studio/) contains the static app, PDF editor modules, assets and tests from version 63. GitHub Pages serves this version. The earlier Vite app remains available with `npm run dev` and `npm run build:vite`.
+
+Run `npm run studio` with Python 3 installed, then open http://localhost:8080/. Serve this snapshot at the origin root because its asset URLs use absolute paths. Use `npm run build` to create the production Pages site in `dist/`.
+
+This public edition omits cadastral images, matching traces, the sheet directory and tests requiring these records. Open your own PDF or use the synthetic A0 example.
+
 ## Features
 
 - **Survey Map & Layer Editor**

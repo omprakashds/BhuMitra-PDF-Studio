@@ -1,0 +1,152 @@
+import {balance} from './rakba-balance.js';
+import {plotId} from './plot-id.js';
+import {infer} from './rakba-match.js';
+import {overlaps} from './rakba-geometry.js';
+import {workbook} from './ledger.js';
+import {inside} from './pdf-offset.js';
+import {area} from './pdf-objects.js';
+export const headings=['RS Plot','RS Rakba','SS Plot','SS Rakba'];
+export const example=[headings,['1',10,'1',3],['1',10,'',4],['1',10,'3',3],['2',15,'4',5],['2',15,'5',5],['2',15,'6',5]];
+export const canonical=s=>String(s??'').trim().toLowerCase().replace(/[०-९]/g,d=>String(d.charCodeAt(0)-2406)).replace(/[⁄∕]/g,'/').replace(/\s+/g,'');
+export const factor=scale=>scale>0?scale*scale/40.468564224:0;
+export function csv(text){
+ text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+ const delim=[',',';','\t'].sort((a,b)=>text.split('\n',1)[0].split(b).length-text.split('\n',1)[0].split(a).length)[0];
+ const rows=[];let field='',row=[],quote=false,line=1;
+ row.number=line;
+ for(let i=0;i<=text.length;i++){
+  const c=text[i]??'\n';
+  if(c==='"'){
+   if(quote&&text[i+1]==='"'){field+='"';i++}else quote=!quote
+  }else if(!quote&&(c===delim||c==='\n')){
+   row.push(field.trim());field='';
+   if(c==='\n'){rows.push(row);row=[];row.number=line+1}
+  }else field+=c;
+  if(c==='\n')line++
+ }
+ if(quote)throw Error('Unclosed quotation mark in CSV.');
+ return rows
+}
+export async function loadTable(file){
+ if(!file||file.size>8e6)throw Error('Choose a CSV or XLSX under 8 MB.');
+ const rows=/\.csv$/i.test(file.name)?csv(await file.text()):await workbook(file,true);
+ const table=rows.filter(r=>r.some(s=>String(s).trim()));
+ if(table.length<2)throw Error('Use a header row followed by the plot records on the first worksheet.');
+ return table
+}
+export function autoMap(header){
+ const keys=Array.from(header,s=>canonical(s).replace(/[^a-z]/g,''));
+ return ['rs','rs','ss','ss'].map((k,i)=>keys.findIndex(s=>s.startsWith(k)&&(i%2?/(area|rakba|rakwa|rakaba|rakva|decimal)/.test(s):!/(area|rakba|rakwa|rakaba|rakva|decimal)/.test(s))))
+}
+const amount=v=>/^(?:\d+\.?\d*|\.\d+)$/.test(v)&&isFinite(+v)&&+v>0?+v:null;
+export function records(table,map){
+ if(new Set(map).size!==4||map.some((n,i)=>n<0&&i!==2))throw Error('Select RS Plot, RS Rakba and SS Rakba. SS Plot is optional.');
+ let prior='',rakba='';
+ const out=[],seen=new Map(),groups=new Map();
+ for(const [i,row] of table.slice(1).entries()){
+  if(!row.some(v=>String(v).trim()))continue;
+  const raw=map.map(n=>String(row[n]??'').trim());
+  const [rs,a,ss,t]=raw.map((v,k)=>k%2?canonical(v):plotId(v));
+  if(rs&&rs!==prior)rakba='';
+  if(rs)prior=rs;
+  if(a)rakba=a;
+  const r={rs:prior,ss,parent:amount(rakba),target:amount(t),raw,row:row.number||i+2,errors:[]};
+  if(!prior||prior==='#check')r.errors.push('Missing RS number');
+  if(ss==='#check')r.errors.push('Missing SS number');
+  if(!r.parent||!r.target)r.errors.push('Enter positive Rakba');
+  if(ss&&seen.has(ss)){
+   const first=seen.get(ss),reason=first.rs===prior?'Duplicate RS–SS pair':'SS under multiple parents';
+   if(!first.errors.includes(reason))first.errors.push(reason);
+   r.errors.push(reason)
+  }else if(ss)seen.set(ss,r);
+  if(!groups.has(prior))groups.set(prior,[]);
+  groups.get(prior).push(r);out.push(r)
+ }
+ for(const list of groups.values())if(new Set(list.map(r=>r.parent).filter(Boolean)).size>1)for(const r of list)r.errors.push('Inconsistent RS Rakba');
+ return out
+}
+function contains(c,p){
+ const b=c.box;
+ return p.x>=b.x&&p.y>=b.y&&p.x<=b.x+b.width&&p.y<=b.y+b.height&&inside(c.points,p)
+}
+export function match(records,red,blue,scale,choices={},prior=new Map()){
+ const groups=new Map(),f=factor(scale),reserved=new Set(records.map(r=>r.ss).filter(Boolean));
+ for(const r of records){
+  if(!groups.has(r.rs))groups.set(r.rs,{id:r.rs,rows:[],errors:[],warnings:[]});
+  groups.get(r.rs).rows.push({...r,errors:[...r.errors]})
+ }
+ for(const g of groups.values()){
+  const labels=red.labels.filter(l=>l.value===g.id);
+  g.options=red.cells.filter(c=>labels.some(l=>contains(c,l)));
+  const cell=g.options.length===1&&labels.length===1?g.options[0]:g.options[choices['rs:'+g.id]];
+  if(!cell){
+   g.missing=g.options.length?'Choose outline':labels.length?'No closed outline':'Label missing';
+   g.errors.push(g.options.length?'Choose RS outline':labels.length?'RS label found, but no closed red boundary surrounds it. Check the boundary layer.':'No matching RS outline · check RS number and red layer')
+  }
+
+  if(!f)g.errors.push('Verify map scale');
+  if(cell){
+   g.ring=cell.points;g.box=cell.box;
+   if(red.labels.some(p=>p.value!==g.id&&contains(cell,p)))g.errors.push('Multiple RS labels inside boundary');
+   const insideBlue=blue.labels.filter(p=>contains(cell,p));
+   // A repeated number can represent a second share of a single blue parcel.
+   // Keep the first occurrence and resolve just the extra row before validation.
+   const repeated=g.rows.filter(r=>r.errors.includes('Duplicate RS–SS pair'));
+   if(repeated.length===2&&repeated[0].ss===repeated[1].ss&&
+      g.rows.every(r=>r.errors.every(msg=>msg==='Duplicate RS–SS pair'))&&
+      insideBlue.filter(l=>l.value===repeated[0].ss).length===1&&
+      blue.labels.filter(l=>l.value===repeated[0].ss).length===1){
+    for(const r of repeated)r.errors=[];
+    repeated[1].duplicateOf=repeated[1].ss;repeated[1].ss=''
+   }
+   infer(g,insideBlue,blue,f,reserved,contains);
+   const extra=insideBlue.filter(l=>!g.rows.some(r=>r.ss===l.value));
+   if(extra.length)g.errors.push('Unlisted SS inside parent · '+extra.map(l=>l.value).join(', '));
+   g.total=g.rows.reduce((n,r)=>n+(r.target||0),0);
+   g.available=f?area(g.ring)*f:null;
+   g.delta=g.available-g.total;
+   g.partial=g.rows.some(r=>r.neighbor);
+   if(!g.partial&&f&&Math.abs(g.delta)>.005)g.warnings.push('Measured RS minus SS targets '+g.delta.toFixed(3)+' decimal');
+   if(!g.partial&&Math.abs(g.total-g.rows[0].parent)>.005)g.warnings.push('Excel parent and child totals differ');
+
+  }
+  if(g.rows.some(r=>r.errors.length))g.errors.push('Correct the Excel rows for this RS');
+  for(const r of g.rows){
+   if(r.unlabelled){r.options=[];continue}
+   const hits=blue.labels.filter(p=>p.value===r.ss),local=hits.filter(p=>cell&&contains(cell,p));
+   r.options=local.flatMap(l=>blue.cells.filter(c=>contains(c,l)).map(c=>({l,c})));
+   const pick=r.options.length===1?r.options[0]:r.options[choices['ss:'+r.row]];
+   r.label=pick?.l||(local.length===1?local[0]:null);r.old=pick?.c.points;
+   if(hits.length&&!local.length&&cell)g.errors.push('SS '+r.ss+' is outside this RS');
+   if((r.options.length>1||local.length>1)&&!pick)g.errors.push('Choose SS '+r.ss+' outline');
+   if(!r.old)g.warnings.push('SS '+r.ss+' needs a proposed boundary');
+
+   if(r.old&&blue.labels.some(l=>l!==r.label&&contains(pick.c,l)))g.warnings.push('Check shared blue outline');
+  }
+  g.errors=[...new Set(g.errors)];g.warnings=[...new Set(g.warnings)]
+ }
+ const owners=new Map();
+ for(const g of groups.values())for(const r of g.rows)if(r.ss){
+  const owner=owners.get(r.ss);
+  if(owner&&owner!==g){
+   const msg='SS '+r.ss+' occurs in two RS outlines';
+   g.errors.push(msg);owner.errors.push(msg)
+  }
+  owners.set(r.ss,g)
+ }
+ const ordered=[...groups.values()].filter(g=>g.ring).sort((a,b)=>a.box.x-b.box.x);
+ for(const [i,g] of ordered.entries()){
+  const a=g.box;
+  for(let j=i+1;j<ordered.length;j++){
+   const h=ordered[j],b=h.box;
+   if(b.x>=a.x+a.width)break;
+   if(a.y>=b.y+b.height||b.y>=a.y+a.height)continue;
+   if(overlaps(g.ring,h.ring)){
+    g.errors.push('Overlaps RS '+h.id);
+    h.errors.push('Overlaps RS '+g.id)
+   }
+  }
+ }
+ balance([...groups.values()],blue,choices,prior);
+ return [...groups.values()]
+}
