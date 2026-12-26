@@ -57,6 +57,9 @@
             <button type="button" class="popover-item" id="menuStartFreshBtn" data-i18n="menuStartFresh">Start fresh</button>
             <hr class="popover-sep" />
             <button type="button" class="popover-item" id="menuHelpBtn" data-i18n="menuHelp">Help</button>
+            <button type="button" class="popover-item" id="menuManualBtn" data-i18n="menuManual">Manual</button>
+            <button type="button" class="popover-item" id="menuPrivacyBtn">Privacy (Local-only)</button>
+            <button type="button" class="popover-item" id="menuDisclaimerBtn">Disclaimer</button>
           </div>
         </div>
 
@@ -924,8 +927,38 @@
           <tr><td><kbd>+ / -</kbd></td><td>Zoom in / out</td></tr>
         </tbody>
       </table>
-      <div class="dialog-footer">
+      <div class="dialog-footer" style="justify-content:space-between;flex-wrap:wrap;">
+        <div class="btn-row">
+          <button type="button" class="btn-soft btn-xs" id="helpOpenManualBtn">Manual</button>
+          <button type="button" class="btn-soft btn-xs" id="helpOpenPrivacyBtn">Privacy</button>
+          <button type="button" class="btn-soft btn-xs" id="helpOpenDisclaimerBtn">Disclaimer</button>
+        </div>
         <button type="button" class="btn-accent" data-close-dialog="helpDialog" data-i18n="close">Close</button>
+      </div>
+    </dialog>
+
+    <!-- Manual, Privacy & Disclaimer Dialog -->
+    <dialog id="infoLegalDialog" class="bm-dialog">
+      <h2 class="dialog-title" id="infoLegalTitle">Manual · Privacy · Disclaimer</h2>
+      <div id="infoLegalBody" style="font-size:13px;line-height:1.55;color:var(--ink);display:flex;flex-direction:column;gap:10px;">
+        <div class="studio-card">
+          <strong>Quick Manual</strong>
+          <div>1. Open a PDF/image (or try <em>A0 example</em>). Your PDF stays saved automatically in this browser across reloads and new tabs.</div>
+          <div>2. Confirm or calibrate map scale (<code>1:3960</code> default is flagged until verified or calibrated via known distance / Excel).</div>
+          <div>3. Red RS and Blue SS source layers are immutable. Use <strong>Plot Studio</strong> (<em>Blue → Green</em> / <em>Red → Green</em>), <strong>Align Blue to Red</strong> (endpoint-pair preview), <strong>RS → SS</strong>, or <strong>Excel Mapping</strong> to build editable plots on the <strong>Green working layer</strong>.</div>
+          <div>4. Use <strong>Survey → Divide (Batwara)</strong> for equal parts (up to 50), ratio, or shareholder weights with road-frontage cut direction, then export Vector PDF, Excel, Word, or PNG reports.</div>
+        </div>
+        <div class="studio-card">
+          <strong>Privacy (100% Client-Side)</strong>
+          <div>All PDF files, Excel workbooks, plots, notes, and backups are processed and stored locally inside your browser (IndexedDB and localStorage). Nothing is uploaded to any external server.</div>
+        </div>
+        <div class="studio-card">
+          <strong>Government Independence Disclaimer</strong>
+          <div>BhuMitra PDF Studio is an independent survey drafting and measurement aid and is <strong>not</strong> affiliated with, operated by, or endorsed by any government land-records department. Always verify areas, parcel numbers, and boundaries against official revenue/survey records.</div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-accent" data-close-dialog="infoLegalDialog" data-i18n="close">Close</button>
       </div>
     </dialog>
 

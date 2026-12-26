@@ -1863,6 +1863,21 @@ function buildPlotCardEl(p, ftPerPx) {
       showToast(t(state.lang, 'plotDeleted'));
     }),
   );
+  const statusSel = document.createElement('select');
+  statusSel.className = 'select-xs';
+  statusSel.title = 'Plot status';
+  statusSel.style.marginLeft = 'auto';
+  statusSel.style.fontSize = '10.5px';
+  ['unreviewed', 'unchanged', 'modified', 'new', 'split', 'merged', 'needs verification', 'completed'].forEach((st) => {
+    statusSel.add(new Option(st, st));
+  });
+  statusSel.value = p.status || 'unreviewed';
+  statusSel.addEventListener('click', (ev) => ev.stopPropagation());
+  statusSel.addEventListener('change', () => {
+    p.status = statusSel.value;
+    persistProject();
+  });
+  actions.append(statusSel);
 
   card.append(top, meta, actions);
   return card;
@@ -2536,6 +2551,15 @@ function bindEvents() {
   $('menuStartFreshBtn').addEventListener('click', startFresh);
   $('menuHelpBtn').addEventListener('click', () => $('helpDialog').showModal());
   $('helpBtn').addEventListener('click', () => $('helpDialog').showModal());
+  ['menuManualBtn', 'menuPrivacyBtn', 'menuDisclaimerBtn'].forEach((id) => {
+    $(id)?.addEventListener('click', () => $('infoLegalDialog').showModal());
+  });
+  ['helpOpenManualBtn', 'helpOpenPrivacyBtn', 'helpOpenDisclaimerBtn'].forEach((id) => {
+    $(id)?.addEventListener('click', () => {
+      $('helpDialog').close();
+      $('infoLegalDialog').showModal();
+    });
+  });
 
   // Boundary lock & Vector PDF
   $('boundaryLockBtn').addEventListener('click', () => {
