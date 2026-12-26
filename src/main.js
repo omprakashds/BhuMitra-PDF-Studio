@@ -135,6 +135,8 @@ const state = {
     magnifier: false,
     lockCorners: false,
     sharedBoundary: true,
+    pickFilter: 'both',
+    autoAlign: false,
     overview: false,
   },
   lastSnap: null,
@@ -487,6 +489,37 @@ function maybeSnap(pt, anchor = null) {
 
   state.lastSnap = marker;
   return out;
+}
+
+function getRedReferencePolys() {
+  const polys = [];
+  for (const sheet of state.sheets || []) {
+    const sx = sheet.offsetX || 0;
+    const sy = sheet.offsetY || 0;
+    for (const l of sheet.layers || []) {
+      if (l.visible === false) continue;
+      const n = `${l.id || ''} ${l.name || ''}`.toLowerCase();
+      const c = (l.originalColor || l.color || '').toLowerCase();
+      const isRed = /cs_merge|\brs\b|red/.test(n) || /^#(d|e|f)[0-9a-f]0/.test(c) || c === '#ff0000' || c === '#dc2626';
+      if (!isRed) continue;
+      for (const lp of l.plots || []) {
+        if (lp.pts && lp.pts.length >= 2) {
+          polys.push(lp.pts.map((p) => ({ x: p.x + sx, y: p.y + sy })));
+        }
+      }
+    }
+  }
+  return polys;
+}
+
+function snapToRedBoundary(pt, maxDistPx = 28) {
+  const redPolys = getRedReferencePolys();
+  if (!redPolys.length) return null;
+  const vHit = findNearestVertex(pt, redPolys, maxDistPx * 1.15);
+  if (vHit) return { pt: vHit, kind: 'end' };
+  const eHit = findNearestEdgeSnap(pt, redPolys, maxDistPx, 'center', 0);
+  if (eHit) return { pt: eHit, kind: 'edge' };
+  return null;
 }
 
 // ---------- Canvas Rendering ----------
@@ -1651,6 +1684,51 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (state.tool === 'autodetect') {
+    const pf = state.options.pickFilter || 'both';
+    if (pf === 'pan') {
+      dragMode = 'pan';
+      dragStart = { x: e.clientX, y: e.clientY };
+      viewStart = { x: state.view.x, y: state.view.y };
+      return;
+    }
+    if (pf === 'text' || pf === 'both') {
+      const textThresh = (isTouch ? 24 : 16) / Math.max(0.4, state.view.zoom);
+      for (let si = state.sheets.length - 1; si >= 0; si--) {
+        const sh = state.sheets[si];
+        const sx = sh.offsetX || 0;
+        const sy = sh.offsetY || 0;
+        const texts = sh.customTexts || [];
+        for (let ti = texts.length - 1; ti >= 0; ti--) {
+          const tx = texts[ti];
+          if (Math.hypot(rawW.x - (sx + tx.x), rawW.y - (sy + tx.y)) <= textThresh) {
+            const next = prompt('Edit annotation text (leave empty to delete):', tx.text);
+            if (next === null) return;
+            if (next.trim() === '') texts.splice(ti, 1);
+            else tx.text = next.trim();
+            persistProject();
+            drawCanvas();
+            return;
+          }
+        }
+      }
+      if (pf === 'text') {
+        const wpHit = [...state.plots]
+          .filter((p) => pointInPolygon(rawW, p.pts))
+          .sort((a, b) => polygonAreaPx(a.pts) - polygonAreaPx(b.pts))[0];
+        if (wpHit) {
+          const next = prompt('Rename plot label:', wpHit.name);
+          if (next && next.trim()) {
+            pushUndo();
+            wpHit.name = next.trim();
+            persistProject();
+            renderAll();
+          }
+          return;
+        }
+        showToast('Click an added text annotation or Worked Plot label to edit it.');
+        return;
+      }
+    }
     const hit = findBestAutoDetectPlot(rawW, isTouch);
     if (hit) {
       const hc = polygonCentroid(hit.pts);
@@ -1730,7 +1808,14 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (dragMode === 'vertex') {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
     if (sel && state.selectedVertexIdx != null) {
-      const nextPt = { x: state.pointerWorld.x, y: state.pointerWorld.y };
+      let nextPt = { x: state.pointerWorld.x, y: state.pointerWorld.y };
+      if (state.options.autoAlign) {
+        const redHit = snapToRedBoundary(nextPt, 28);
+        if (redHit) {
+          nextPt = { x: redHit.pt.x, y: redHit.pt.y };
+          state.lastSnap = { kind: redHit.kind, pt: nextPt, label: 'Auto-align Red' };
+        }
+      }
       sel.pts[state.selectedVertexIdx] = nextPt;
       if (state.activeSharedVertices.length) {
         for (const m of state.activeSharedVertices) {
@@ -2363,6 +2448,8 @@ function syncOptionsControlsFromState() {
   if ($('magnifierCheck')) $('magnifierCheck').checked = Boolean(state.options.magnifier);
   if ($('lockCornersCheck')) $('lockCornersCheck').checked = Boolean(state.options.lockCorners);
   if ($('sharedBoundaryCheck')) $('sharedBoundaryCheck').checked = state.options.sharedBoundary !== false;
+  if ($('epbPickSelect')) $('epbPickSelect').value = state.options.pickFilter || 'both';
+  if ($('epbAutoAlignCheck')) $('epbAutoAlignCheck').checked = Boolean(state.options.autoAlign);
   if ($('overviewCheck')) {
     $('overviewCheck').checked = Boolean(state.options.overview);
     overviewCanvas.hidden = !state.options.overview;

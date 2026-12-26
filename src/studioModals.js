@@ -190,6 +190,8 @@ export function initStudioModals(ctx) {
     getAllLayers().forEach((l) => {
       sel.add(new Option(`${l.name} · ${(l.plots || []).length}`, l.id));
     });
+    if ($('epbPickSelect')) $('epbPickSelect').value = state.options.pickFilter || 'both';
+    if ($('epbAutoAlignCheck')) $('epbAutoAlignCheck').checked = Boolean(state.options.autoAlign);
     $('epbPlotsCountBtn').textContent = `Plots (${state.plots.length})`;
   }
 
@@ -225,6 +227,35 @@ export function initStudioModals(ctx) {
   $('epbCadOptsToggleBtn').addEventListener('click', () => {
     $('epbCadOptsBar').hidden = !$('epbCadOptsBar').hidden;
   });
+  if ($('epbPickSelect')) {
+    $('epbPickSelect').addEventListener('change', (e) => {
+      const mode = e.target.value || 'both';
+      state.options.pickFilter = mode;
+      persistProject();
+      if (mode === 'pan') {
+        setTool('pan');
+        setStatus('Pick filter: Pan — drag canvas without selecting objects.');
+      } else if (mode === 'text') {
+        setTool('autodetect');
+        setStatus('Pick filter: Text — click any added text annotation or plot label to edit/remove it.');
+      } else if (mode === 'lines') {
+        setTool('autodetect');
+        setStatus('Pick filter: Lines — click inside a vector plot boundary to select it.');
+      } else {
+        setTool('autodetect');
+        setStatus('Pick filter: Lines & text — click boundaries or labels.');
+      }
+    });
+  }
+  if ($('epbAutoAlignCheck')) {
+    $('epbAutoAlignCheck').addEventListener('change', (e) => {
+      state.options.autoAlign = e.target.checked;
+      persistProject();
+      setStatus(e.target.checked
+        ? 'Auto-align ON — dragging Green corners snaps them onto nearby Red RS boundaries (Red stays locked).'
+        : 'Auto-align OFF.');
+    });
+  }
   $('epbFitSheetBtn').addEventListener('click', fitWholeMap);
   $('epbZoomSelBtn').addEventListener('click', () => {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
