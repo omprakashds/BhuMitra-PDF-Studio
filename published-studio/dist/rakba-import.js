@@ -9,10 +9,11 @@ export const headings=['RS Plot','RS Rakba','SS Plot','SS Rakba'];
 export const example=[headings,['1',10,'1',3],['1',10,'',4],['1',10,'3',3],['2',15,'4',5],['2',15,'5',5],['2',15,'6',5]];
 export const canonical=s=>String(s??'').trim().toLowerCase().replace(/[०-९]/g,d=>String(d.charCodeAt(0)-2406)).replace(/[⁄∕]/g,'/').replace(/\s+/g,'');
 export const factor=scale=>scale>0?scale*scale/40.468564224:0;
-export function csv(text){
+export function csv(text){return [...csvRows(text)]}
+export function* csvRows(text){
  text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
  const delim=[',',';','\t'].sort((a,b)=>text.split('\n',1)[0].split(b).length-text.split('\n',1)[0].split(a).length)[0];
- const rows=[];let field='',row=[],quote=false,line=1;
+ let field='',row=[],quote=false,line=1;
  row.number=line;
  for(let i=0;i<=text.length;i++){
   const c=text[i]??'\n';
@@ -20,12 +21,11 @@ export function csv(text){
    if(quote&&text[i+1]==='"'){field+='"';i++}else quote=!quote
   }else if(!quote&&(c===delim||c==='\n')){
    row.push(field.trim());field='';
-   if(c==='\n'){rows.push(row);row=[];row.number=line+1}
+   if(c==='\n'){yield row;row=[];row.number=line+1}
   }else field+=c;
   if(c==='\n')line++
  }
  if(quote)throw Error('Unclosed quotation mark in CSV.');
- return rows
 }
 export async function loadTable(file){
  if(!file||file.size>8e6)throw Error('Choose a CSV or XLSX under 8 MB.');

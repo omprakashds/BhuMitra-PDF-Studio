@@ -66,3 +66,17 @@ console.log('RS and SS mixed worksheet, same plot numbers, different coloured ge
 const ambiguous=both.map(o=>o.type==='text'?{...o,color:null,ink:null}:o);
 const unsafe=surveyLayer(ambiguous,segments(ambiguous,neutral,{}),neutral,{},{width:1000,height:1000},group,'RS',new Set(['1','2','3','4','5']));
 assert.throws(()=>estimate(references(combined,2,3,unsafe,'RS'),'RS'),/five/);
+
+import {layerFilter} from '../dist/excel-scale.js';
+import {csvRows} from '../dist/rakba-import.js';
+const subset=layerFilter([{value:'3'},{value:'1/2'},{value:'७'},{value:'7'}],'RS');
+const input=csvRows('Plot,Acre\nRS-७,1\nSS-3,4\n7,1\nRS-1/2,1\n3.0,1\n"unused tail');
+input.next();
+for(const row of input)if(subset.take(row,0))break;
+assert.equal(subset.total,3);
+assert.equal(subset.found,3);
+assert.deepEqual(subset.rows.map(r=>r.number),[2,4,5,6]);
+const missing=layerFilter([{value:'123'},{value:'130'}],'SS');
+for(let n=0;n<30000;n++)assert.equal(missing.take([n===29999?'SS-123':'5'],0),false);
+assert.equal(missing.found,1);
+assert.equal(missing.rows.length,1);

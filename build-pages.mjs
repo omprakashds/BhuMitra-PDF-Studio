@@ -4,7 +4,7 @@ import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
 const chunks='_next/static/chunks';
-const versioned='_next/static/studio-v67';
+const versioned='_next/static/studio-v68';
 const names=fs.readdirSync(source).map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
 const asset=new RegExp("([\\x22'\x60(])/(?=(?:"+names.join('|')+")(?:/|[\\x22'\x60?#)]))","g");
 fs.rmSync(out,{recursive:true,force:true});

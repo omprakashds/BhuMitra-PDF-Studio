@@ -4,7 +4,7 @@
 
 BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-GitHub Pages runs the **v67 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+GitHub Pages runs the **v68 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
 ## Start with a map
 
@@ -55,6 +55,8 @@ Choose **Confirm and apply** to save the reviewed changes together. **Cancel** l
 | 3 | 0.018 |
 | 4 | 0.032 |
 | 5 | 0.056 |
+
+Use one row per plot. Excel scale matches only numbers detected on the chosen layer, even when rows are out of order. It stops after finding every detected number, so later duplicates are not checked. If a number is missing, the scan continues to the end. The progress indicator shows the current task and the review lists up to 100 rows per page. Changing the layer or columns restarts matching.
 
 Replace the examples with your own records. At least **five distinct, valid matched plot boundaries** must be selected. Review the matches and estimated scale before applying.
 

@@ -3,9 +3,10 @@ import {areaValue} from './area-scale.js';
 import {area,length,projectPoint,validLoop} from './pdf-objects.js';
 import {inside} from './pdf-offset.js';
 import {overlaps} from './rakba-geometry.js';
-import {indexLayer} from './parcel-align.js';
+import {indexLayer,readLabels} from './parcel-align.js';
 import {r as book} from './_next/static/chunks/colourNames-BoETVYye.js';
-import {loadTable} from './rakba-import.js';
+import {workbook} from './ledger.js';
+import {csvRows} from './rakba-import.js';
 
 const acre=4046.8564224;
 export const id=(v,survey='SS')=>plotId(v).replace(new RegExp('^'+survey.toLowerCase()+'[-–—_:]?(?=[0-9])'),'').replace(/^(\d+)\.0+$/,'$1');
@@ -18,23 +19,45 @@ export function columns(header,survey='SS'){
  };
  return [find(k=>/^(plot|number|no|khesra|khesara|$)/.test(k)&&!/area|rakba|acre/.test(k)),find(k=>/acre/.test(k))]
 }
+const normalizeText=(objects,survey)=>objects.map(o=>o.type==='text'&&/^\s*[rs]s[\s–—:_-]*\d/i.test(o.text)?{...o,text:id(o.text,survey)}:o);
+export function layerFilter(labels,mode){
+ const ids=new Set(labels.map(l=>id(l.value,mode))),remaining=new Set(ids),rows=[];
+ return {rows,total:ids.size,get found(){return ids.size-remaining.size},
+  take(row,column){
+   const key=id(row[column],mode);
+   if(ids.has(key)){rows.push(row);remaining.delete(key)}
+   return !remaining.size
+  }
+ }
+}
+if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
+ self.onmessage=({data:{lines,labels,group,type,width,height,table,a,b,mode}})=>{
+  const types=new Map(lines.map(o=>[o,type]));
+  const {cells}=indexLayer(lines,{types},new Map(),{},{width,height},group,type);
+  self.postMessage(references(table,a,b,{labels,cells},mode))
+ }
+}
 export function surveyLayer(objects,refs,names,bm,vp,group,survey,wanted){
  const type=survey==='RS'?'red':'blue',types=new Map(refs.types);
  for(const o of objects)if(o.group===group&&o.type==='line'&&!o.filled&&!types.has(o))types.set(o,type);
- const source=objects.map(o=>o.type==='text'&&/^\s*[rs]s[\s–—:_-]*\d/i.test(o.text)?{...o,text:id(o.text,survey)}:o);
+ const source=normalizeText(objects,survey);
  return indexLayer(source,{...refs,types},names,bm,vp,group,type,wanted)
 }
 const contains=(c,p)=>p.x>=c.box.x&&p.y>=c.box.y&&p.x<=c.box.x+c.box.width&&p.y<=c.box.y+c.box.height&&inside(c.points,p);
 export function references(table,a,b,layer,survey="SS"){
  if(a<0||b<0||a===b)throw Error('Choose separate '+survey+' number and acreage columns.');
  const rows=table.slice(1).map((r,i)=>({row:r.number||i+2,ss:id(r[a],survey),acres:areaValue(r[b])}));
- const counts=new Map(),labels=layer.labels.map(l=>({...l,value:id(l.value,survey)}));
+ const byId=new Map(),counts=new Map(),labels=layer.labels.map(l=>({...l,value:id(l.value,survey)}));
+ for(const l of labels){
+  if(!byId.has(l.value))byId.set(l.value,[]);
+  byId.get(l.value).push(l)
+ }
  for(const r of rows)counts.set(r.ss,(counts.get(r.ss)||0)+1);
  function inspect(r){
   if(!/^\d+[a-z]?(?:\/\d+[a-z]?)*$/.test(r.ss))return 'Invalid '+survey+' number';
   if(counts.get(r.ss)>1)return 'Duplicate Excel number';
   if(!r.acres||!Number.isFinite(r.acres*acre))return 'Invalid acreage';
-  const hits=labels.filter(l=>l.value===r.ss);
+  const hits=byId.get(r.ss)||[];
   if(hits.length!==1)return hits.length?'Duplicate map label':'Label missing';
   const p=hits[0],cells=layer.cells.filter(c=>contains(c,p));
   if(cells.length!==1)return cells.length?'Ambiguous boundary':'No closed boundary';
@@ -76,21 +99,22 @@ export function estimate(rows,survey="SS"){
 export function excelScale({objects,refs,names,bm,vp,page,live,fresh}){
  const d=document.createElement('dialog');d.className='xs-scale';
  d.innerHTML=`<header><div><small>MAP SCALE</small><h2>Estimate scale from Excel</h2></div><button data-k="close">Close</button></header>
- <p>Use at least five separate plots with recorded areas in acres. Replace all example rows with your own records. The first worksheet is read locally. Your Excel Mapping file stays separate.</p>
+ <p>Use at least five separate plots with recorded areas in acres. Replace all example rows with your own records. Only numbers on the selected layer are matched. Reading stops once all are found. Your Excel Mapping file stays separate.</p>
  <fieldset class="xs-survey"><legend>1 · Which area statement are you uploading?</legend>
  <label><input type="radio" name="survey" value="RS"> RS · Red map</label>
  <label><input type="radio" name="survey" value="SS"> SS · Blue map</label></fieldset>
  <div data-k="upload" hidden><div class="xs-input"><label>Excel or CSV<input type="file" accept=".xlsx,.csv" data-k="file"></label><label><span data-k="layerName"></span> boundary layer<select data-k="layer"></select></label><button data-k="sample">Excel template ↓</button></div></div>
  <div hidden data-k="controls"><div class="xs-input"><label>2 · <span data-k="plotName"></span> plot number<select data-k="ss"></select></label><label>Rakba (acre)<select data-k="area"></select></label><button data-k="match">Match plots</button></div></div>
  <p role="status" data-k="msg"></p>
- <div hidden data-k="review"><div class="xs-input"><b data-k="count"></b><label><input type="checkbox" data-k="issues"> Show excluded only</label></div>
+ <div hidden data-k="review"><small data-k="scope"></small><div class="xs-input"><b data-k="count"></b><label><input type="checkbox" data-k="issues"> Show excluded only</label></div>
  <div class="xs-table"><table><thead><tr><th>Use</th><th>Row</th><th data-k="heading"></th><th>Acre</th><th>Map px²</th><th>Scale</th><th>Review</th></tr></thead><tbody></tbody></table></div>
+ <div data-k="pages" hidden><button data-k="prev">Previous</button> <span data-k="range"></span> <button data-k="next">Next</button></div>
  <p>3 · Select reliable matches. The median of their individual scale estimates reduces the influence of unusual plots.</p>
  <div data-k="preview" hidden></div>
  <footer><button data-k="calculate">Calculate & preview</button><button class="primary" data-k="apply" disabled>Apply scale</button></footer></div>`;
  const $=key=>d.querySelector('[data-k="'+key+'"]'),body=d.querySelector('tbody'),say=t=>$('msg').textContent=t;
  const layer=$('layer'),resolution=bm.scale*(page.userUnit||1),ratio=v=>'1:'+(v*72*resolution/.0254).toFixed(2);
- let rows=[],table,result,revision=0;
+ let rows=[],result,revision=0,stopWorker;
  let survey='';
  for(const radio of d.querySelectorAll('[name=survey]'))radio.onchange=()=>{
   survey=radio.value;clear();rows=[];body.replaceChildren();$('review').hidden=true;
@@ -100,7 +124,7 @@ export function excelScale({objects,refs,names,bm,vp,page,live,fresh}){
   const groups=[...new Set([...refs[type].map(x=>x.o.group),...objects.filter(o=>o.type==='line'&&!o.filled&&refs.types.get(o)!==other).map(o=>o.group)])].filter(g=>bm.styles?.[g]?.opacity!==0);
   for(const group of groups)layer.add(new Option(names.get(group)||group,group));
   say(groups.length?'Select the '+survey+' statement and check the boundary layer.':'Show the '+survey+' vector layer in Edit PDF first.');
-  if(table)mapColumns()
+  if($('file').files[0])match(true)
  };
  function clear(){result=null;$('apply').disabled=true;$('preview').hidden=true}
  function count(){
@@ -109,13 +133,23 @@ export function excelScale({objects,refs,names,bm,vp,page,live,fresh}){
   $('calculate').disabled=n<5;
   say(n<5?'Need '+(5-n)+' more valid selected plots. Excluded rows do not count.':'Review the outlines and deselect any incorrect matches.')
  }
+ let start=0;
+ const size=100;
+ $('prev').onclick=()=>{start-=size;paint()};
+ $('next').onclick=()=>{start+=size;paint()};
  function paint(){
   body.replaceChildren();
-  for(const r of rows){
-   if($('issues').checked&&r.use)continue;
+  const visible=$('issues').checked?rows.filter(r=>!r.use):rows;
+  start=Math.max(0,Math.min(start,Math.floor((visible.length-1)/size)*size));
+  $('pages').hidden=visible.length<=size;
+  $('prev').disabled=start===0;
+  $('next').disabled=start+size>=visible.length;
+  $('range').textContent=(start+1)+'–'+Math.min(start+size,visible.length)+' of '+visible.length;
+  body.parentElement.parentElement.scrollTop=0;
+  for(const r of visible.slice(start,start+size)){
    const tr=body.insertRow(),check=document.createElement('input');
    check.type='checkbox';check.disabled=!!r.reason;check.checked=r.use;check.setAttribute('aria-label','Include row '+r.row);
-   check.onchange=()=>{r.use=check.checked;clear();count();paint()};
+   check.onchange=()=>{r.use=check.checked;clear();count();if($('issues').checked)paint()};
    tr.insertCell().append(check);
    for(const t of [r.row,r.ss||'—',r.acres||'—',r.pixels?.toFixed(2)||'—',r.mpp?ratio(r.mpp):'—'])tr.insertCell().textContent=t;
    const cell=tr.insertCell();
@@ -130,22 +164,96 @@ export function excelScale({objects,refs,names,bm,vp,page,live,fresh}){
    if(result){const delta=100*((result.mpp/r.mpp)**2-1);cell.append((delta>0?'+':'')+delta.toFixed(2)+'% area')}
   }
  }
- function match(){
-  clear();$('review').hidden=true;$('issues').checked=false;
-  if(!table||!layer.value)return;
-  const a=+$('ss').value,b=+$('area').value;
-  if(a<0||b<0||a===b){say('Select two different columns. Rakba must be in acres.');return}
+ // Only keep records for numbers present on this survey layer. The last
+ // needed ID may precede or follow the numerically largest plot.
+ async function match(reset=false){
+  const file=$('file').files[0],token=++revision;
+  stopWorker?.();start=0;clear();rows=[];body.replaceChildren();
+  $('review').hidden=true;$('issues').checked=false;
+  if(reset===true)$('controls').hidden=true;
+  const current=()=>token===revision&&d.open;
+  d.removeAttribute('aria-busy');
+  if(!file||!layer.value){say(!layer.value?'Show the '+survey+' vector layer first.':'Choose an area statement.');return}
+  const mode=survey,group=layer.value;
+  const pause=async msg=>{
+   say(msg);await new Promise(resolve=>setTimeout(resolve,20));
+   if(!current())throw Error('Cancelled');
+  };
+  d.setAttribute('aria-busy','true');
+  $('msg').textContent='Opening statement…';
+  $('msg').scrollIntoView({block:'nearest'});
   try{
-   const wanted=new Set(table.slice(1).map(r=>id(r[a],survey)));
-   rows=references(table,a,b,surveyLayer(objects,refs,names,bm,vp,layer.value,survey,wanted),survey);
+   if(file.size>8e6)throw Error('Choose a CSV or XLSX under 8 MB.');
+   await pause('Finding '+mode+' plot numbers on this layer…');
+   const type=mode==='RS'?'red':'blue';
+   const source=normalizeText(objects,mode);
+   const labels=readLabels(source,names,group,type,new Set());
+   const active=layerFilter(labels,mode);
+   if(!active.total)throw Error('No '+mode+' plot numbers detected. Check the selected layer.');
+   await pause('Reading statement for '+active.total+' '+mode+' plot numbers…');
+   let a,b,header,seen=0,last=performance.now();
+   async function collect(batch){
+    if(!current())return true;
+    for(const row of batch){
+     if(!header){
+      if(!row.some(x=>String(x).trim()))continue;
+      header=row;
+      if(reset===true||$('controls').hidden)mapColumns(header);
+      a=+$('ss').value;b=+$('area').value;
+      if(a<0||b<0||a===b)throw Error('Select two different columns. Rakba must be in acres.');
+      continue
+     }
+     seen++;
+     if(active.take(row,a))return true;
+    }
+    if(performance.now()-last>60){
+     await pause('Reading row '+seen+' · '+active.found+' of '+active.total+' '+mode+' numbers found…');
+     last=performance.now()
+    }
+    return false
+   }
+   if(/\.csv$/i.test(file.name)){
+    let batch=[];
+    for(const row of csvRows(await file.text())){
+     batch.push(row);
+     if(batch.length===96){if(await collect(batch)){batch=[];break}batch=[]}
+    }
+    if(batch.length)await collect(batch)
+   }else await workbook(file,true,collect);
+   if(!current())return;
+   if(!header||!seen)throw Error('Use a header row followed by plot records.');
+   if(!active.found)throw Error('No matching '+mode+' numbers on this layer. Check the plot column and layer.');
+   await pause('Checking closed boundaries for '+active.found+' '+mode+' plots…');
+   const table=[header,...active.rows];
+   const local=()=>references(table,a,b,surveyLayer(objects,refs,names,bm,vp,group,mode,new Set()),mode);
+   let matches;
+   if(typeof Worker==='function'&&objects.length>300){
+    try{
+     const lines=objects.filter(o=>o.group===group&&o.type==='line'&&!o.filled&&(refs.types.get(o)||type)===type)
+      .map(o=>({points:o.points.map(({x,y})=>({x,y})),closed:o.closed,group,type:'line'}));
+     matches=await new Promise((resolve,reject)=>{
+      const worker=new Worker(import.meta.url,{type:'module'});
+      const finish=(fn,v)=>{worker.terminate();stopWorker=null;fn(v)};
+      stopWorker=()=>finish(reject,Error('Cancelled'));
+      worker.onerror=e=>{e.preventDefault();finish(reject,Error('Worker unavailable'))};
+      worker.onmessage=({data})=>finish(resolve,data);
+      try{worker.postMessage({lines,labels,group,type,width:vp.width,height:vp.height,table,a,b,mode})}
+      catch(e){finish(reject,e)}
+     })
+    }catch(e){if(!current())return;matches=local()}
+   }else matches=local();
+   if(!current())return;
+   rows=matches;
+   $('scope').textContent=active.found+' of '+active.total+' '+mode+' numbers found · '+(seen-active.rows.length)+' unrelated rows skipped'+(active.found===active.total?' · Stopped at row '+active.rows.at(-1).number:'');
    $('review').hidden=false;count();paint()
-  }catch(e){say(e.message)}
+  }catch(e){if(current())say(e.message)}
+  finally{if(current())d.removeAttribute('aria-busy')}
  }
- function mapColumns(){
-  const defaults=columns(table[0],survey);
+ function mapColumns(header){
+  const defaults=columns(header,survey);
    for(const [i,key] of ['ss','area'].entries()){
     const select=$(key);select.replaceChildren(new Option('Choose column',-1));
-    table[0].forEach((v,j)=>{
+    header.forEach((v,j)=>{
      const opt=new Option(v||'Column '+(j+1),j);
      const prefix=String(v).toUpperCase().replace(/[^A-Z]/g,'').slice(0,2);
      opt.disabled=['RS','SS'].includes(prefix)&&prefix!==survey;select.add(opt)
@@ -153,23 +261,15 @@ export function excelScale({objects,refs,names,bm,vp,page,live,fresh}){
     select.value=defaults[i]
    }
    $('controls').hidden=false;
-   if(!layer.value)say('Show the '+survey+' vector layer first.');else match()
  }
- $('file').onchange=async()=>{
-  const file=$('file').files[0];if(!file)return;
-  const token=++revision;table=null;clear();$('controls').hidden=$('review').hidden=true;say('Reading worksheet…');
-  try{
-   const data=await loadTable(file);if(token!==revision||!d.open)return;
-   table=data;mapColumns()
-  }catch(e){if(token===revision)say(e.message)}
- };
+ $('file').onchange=()=>match(true);
  $('sample').onclick=()=>{
   const a=document.createElement('a');a.download=survey+'-scale.xlsx';
   a.href=URL.createObjectURL(book([{name:'Scale references',rows:[[survey+' Plot Number','Rakba (Acre)'],[survey+'-1',.025],[survey+'-2',.041],[survey+'-3',.018],[survey+'-4',.032],[survey+'-5',.056]]}]));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
  };
  $('ss').onchange=$('area').onchange=layer.onchange=$('match').onclick=match;
- $('issues').onchange=paint;
+ $('issues').onchange=()=>{start=0;paint()};
  $('calculate').onclick=()=>{
   try{
    result=estimate(rows,survey);paint();
@@ -183,5 +283,5 @@ export function excelScale({objects,refs,names,bm,vp,page,live,fresh}){
   if(!fresh()||page!==live().page){clear();say('The active map changed. Reopen Excel scale.');return}
   live().applyExcelScale(estimate(rows,survey).cal);d.close()
  };
- $('close').onclick=()=>d.close();d.onkeydown=e=>e.stopPropagation();d.onclose=()=>d.remove();document.body.append(d);d.showModal()
+ $('close').onclick=()=>d.close();d.onkeydown=e=>e.stopPropagation();d.onclose=()=>{revision++;stopWorker?.();d.remove()};document.body.append(d);d.showModal()
 }

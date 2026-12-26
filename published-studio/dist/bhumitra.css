@@ -600,3 +600,8 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .site-shell .tool-strip button:is(.bm-plot-lock,.bm-pick){font-size:12px;min-height:44px;line-height:1.15;white-space:normal;padding:3px}
 .site-shell .tool-strip button.bm-plot-lock[aria-pressed=true]{background:#fff5dc;color:#854e07;border:1px solid #d5aa55}
 .pdf-dock button[data-id=select][aria-pressed=true]{background:#33367c;color:white}
+.xs-scale[aria-busy=true] [data-k=msg]{display:flex;align-items:center;gap:10px;background:#ebfaf6;color:#075d53;padding:12px;border-radius:10px}
+.xs-scale[aria-busy=true] [data-k=msg]::before{content:"";flex:none;width:18px;height:18px;border:3px solid #abdcd4;border-top-color:#007967;border-radius:50%;animation:xs-spin .75s linear infinite}
+@keyframes xs-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.xs-scale[aria-busy=true] [data-k=msg]::before{animation:none}}
+.xs-scale small[data-k=scope]{letter-spacing:normal}

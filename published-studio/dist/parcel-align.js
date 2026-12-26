@@ -25,7 +25,7 @@ function closest(p,poly){
 // ArcGIS often writes boundaries and label text to sibling OCGs, then
 // positions each digit with a separate Tj inside one BT/ET text object.
 export const layerKey=name=>name?.replace(/\s+-\s+Default$/i,'').trim().toLowerCase();
-function readLabels(objects,names,group,type,wanted){
+export function readLabels(objects,names,group,type,wanted){
  const labels=[],name=layerKey(names.get(group));
  let last=null;
  for(const o of objects){

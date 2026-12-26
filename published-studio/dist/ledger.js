@@ -1,5 +1,5 @@
 // Read the first worksheet locally. Bound expanded XML and never evaluate formulas.
-export async function workbook(file,strict=false){
+export async function workbook(file,strict=false,onBatch){
  if(!file||file.size>8e6)throw Error("Choose an XLSX file under 8 MB.");
  const data=await file.arrayBuffer(),v=new DataView(data);
  const u=i=>v.getUint16(i,true),d=i=>v.getUint32(i,true),dec=new TextDecoder();
@@ -13,11 +13,12 @@ export async function workbook(file,strict=false){
   if(name==="xl/_rels/workbook.xml.rels"||/^xl\/(workbook|sharedStrings|worksheets\/sheet[0-9]+)\.xml$/.test(name))files[name]=j;
   j+=46+u(j+28)+u(j+30)+u(j+32);
  }
- async function xml(path,tag){
+ async function xml(path,tag,rowsOnly=false){
   const j=files[path];if(j===undefined)return [];
   const h=d(j+42),start=h+30+u(h+26)+u(h+28);
   let stream=file.slice(start,start+d(j+20)).stream();
   if(u(j+10)===8)stream=stream.pipeThrough(new DecompressionStream("deflate-raw"));
+  if(rowsOnly)return stream;
   const reader=stream.getReader();let text="",len=0;
   for(;;){const {done,value}=await reader.read();if(done)break;
    if((len+=value.length)>12e6){await reader.cancel();throw Error("Worksheet too large.")}
@@ -30,8 +31,39 @@ export async function workbook(file,strict=false){
  const first=(await xml("xl/workbook.xml","sheet"))[0];
  const rel=(await xml("xl/_rels/workbook.xml.rels","Relationship")).find(x=>x.getAttribute("Id")===first?.getAttribute("r:id"));
  const path=rel?.getAttribute("Target")?.replace(/^\/?(xl\/)?/,"xl/")||Object.keys(files).find(k=>k.includes("worksheets/"));
- const rows=await xml(path,"row");
- return rows.map((r,i)=>{
+ if(!onBatch)return (await xml(path,"row")).map(decodeRow);
+ // Excel Scale can stop decompression as soon as its layer is complete.
+ // Keep the worksheet namespace declarations for prefixed cells.
+ const stream=await xml(path,"row",true);
+ if(!stream.getReader)throw Error('Missing worksheet.');
+ const reader=stream.getReader();
+ let buffer='',total=0,root='',endTag='',index=0;
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if((total+=value?.length||0)>12e6)throw Error("Worksheet too large.");
+   buffer+=dec.decode(value,{stream:!done});
+   if(/<!DOCTYPE/i.test(buffer))throw Error("Invalid XML.");
+   if(!root){
+    const m=buffer.match(/<((?:[\w.-]+:)?worksheet)\b[^>]*>/);
+    if(m){root=m[0];endTag='</'+m[1]+'>';buffer=buffer.slice(m.index+root.length)}
+   }
+   while(root){
+    const re=/<\/(?:[\w.-]+:)?row\s*>|<(?:[\w.-]+:)?row\b[^>]*\/>/g;
+    let end=0,n=0;
+    while(n<96&&re.exec(buffer)){end=re.lastIndex;n++}
+    if(!end)break;
+    const start=buffer.search(/<(?:[\w.-]+:)?row\b/);
+    const doc=new DOMParser().parseFromString(root+buffer.slice(start,end)+endTag,'application/xml');
+    if(doc.querySelector('parsererror'))throw Error('Invalid worksheet rows.');
+    buffer=buffer.slice(end);
+    const batch=[...doc.getElementsByTagNameNS('*','row')].map(r=>decodeRow(r,index++));
+    if(await onBatch(batch))return;
+   }
+   if(done){if(!root||/<(?:[\w.-]+:)?row\b/.test(buffer))throw Error('Incomplete worksheet.');return}
+  }
+ }finally{await reader.cancel()}
+ function decodeRow(r,i){
   const row=[];
   if(strict)row.number=Number(r.getAttribute('r'))||i+1;
   for(const c of r.children){
@@ -45,7 +77,7 @@ export async function workbook(file,strict=false){
    row[col.charCodeAt(0)-65]=String(c.getAttribute("t")==="s"?shared[Number(raw)]??"":raw).trim().slice(0,80)
   }
   return row;
- })
+ }
 }
 export function rowsToRecords(rows){
  const head=rows.shift()?.map(v=>v.toLowerCase().replace(/[ ._()-]/g,""))||[];
