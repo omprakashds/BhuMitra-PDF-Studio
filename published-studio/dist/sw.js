@@ -1,5 +1,6 @@
 // Only explicitly prepared, same-origin application files are available offline.
 const offlineName="naapi-field-19";
+self.addEventListener("install",()=>self.skipWaiting());
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch",event=>{
  const req=event.request,url=new URL(req.url);

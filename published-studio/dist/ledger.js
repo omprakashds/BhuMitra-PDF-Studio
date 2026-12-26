@@ -89,15 +89,22 @@ export function rowsToRecords(rows){
 export function ledgerUI(I,L){
  const h=L.jsx;
  return function Ledger({plots,backup,restore,download,exportPlots,focus,keyId}){
-  const [list,set]=I.useState([]),[q,search]=I.useState(""),[status,say]=I.useState("");
+  const [list,set]=I.useState([]),[q,search]=I.useState(""),[status,say]=I.useState(""),[,bumpLang]=I.useReducer(n=>n+1,0);
+  I.useEffect(()=>{
+   if(typeof MutationObserver==="undefined")return;
+   const obs=new MutationObserver(bumpLang);
+   obs.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+   return()=>obs.disconnect()
+  },[]);
+  const isHi=typeof document!=="undefined"&&document.documentElement.lang==="hi";
   const key="naapi:records:"+keyId;
   I.useEffect(()=>{try{set(JSON.parse(localStorage.getItem(key)||"[]"))}catch{set([])}search("");say("")},[key]);
   const filtered=list.filter(r=>r.join(" ").includes(q));
   return h("details",{className:"field-tools",children:[
-   h("summary",{children:"Records · Backup"}),
+   h("summary",{children:isHi?"रिकॉर्ड · बैकअप":"Records · Backup"}),
    h("div",{children:[
-    h("div",{className:"pair",children:[h("button",{onClick:backup,children:"Back up project"}),h("button",{onClick:exportPlots,disabled:!plots.length,children:"Plots → Excel"})]}),
-    h("label",{children:["Restore project",h("input",{type:"file",accept:".json",onChange:e=>{const f=e.target.files[0];e.target.value="";if(f)restore(f)}})]}),
+    h("div",{className:"pair",children:[h("button",{onClick:backup,children:isHi?"प्रोजेक्ट बैकअप":"Back up project"}),h("button",{onClick:exportPlots,disabled:!plots.length,children:isHi?"प्लॉट → Excel":"Plots → Excel"})]}),
+    h("label",{children:[isHi?"प्रोजेक्ट वापस लाएँ":"Restore project",h("input",{type:"file",accept:".json",onChange:e=>{const f=e.target.files[0];e.target.value="";if(f)restore(f)}})]}),
     h("small",{children:"First Excel sheet · Khesra, Khata, Rakba (decimal). Stored separately on this device. Export records separately for backup."}),
     h("input",{type:"file",accept:".xlsx","aria-label":"Import Excel records",disabled:!keyId,onChange:async e=>{
       const file=e.target.files[0];e.target.value="";if(!file)return;

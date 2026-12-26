@@ -620,13 +620,14 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .site-shell .map-toolbar .tool-find input{width:clamp(88px,8vw,132px)}
  .site-shell .map-actions .toggles{flex-wrap:wrap;overflow:visible;justify-content:flex-start;gap:4px 10px}
  .site-shell .map-actions .toggles>:first-child{margin-left:0}
- .site-shell .tool-strip{flex:0 0 68px;padding:6px 4px;gap:5px}
+ .site-shell .tool-strip{position:relative;z-index:2;flex:0 0 68px;padding:6px 4px;gap:5px;overflow-x:hidden}
  .site-shell .tool-strip button{width:60px;height:52px;font-size:10px;padding:2px 3px;text-align:center;line-height:1.15;overflow-wrap:anywhere}
+ .site-shell .map-stage{min-width:0}
  .site-shell .cp-section h3{flex-wrap:wrap;gap:4px 6px}
  .site-shell .cp-section h3>small{white-space:normal;line-height:1.25;max-width:100%}
  .site-shell .dropzone-text strong{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
  .pdf-dock:not(.drawing-line)>section:nth-child(-n+2){flex-wrap:wrap;overflow:visible}
- .scale-notice{top:auto;bottom:68px;left:50%;transform:translateX(-50%)}
+ .scale-notice{top:auto;bottom:112px;left:50%;transform:translateX(-50%)}
 }
 
 /* Mobile UI polish (studio-v82): eliminate horizontal scrollbars, enlarge touch targets, prevent status truncation, hide redundant close button */
@@ -650,13 +651,13 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .site-shell .control-panel .sheet-ctl input[type=range]{min-height:36px;height:36px}
  .site-shell .control-panel .sheet-ctl input[type=color]{min-height:36px;height:36px;min-width:44px}
  .site-shell .control-panel .sheet-add{min-height:40px;display:flex;align-items:center;justify-content:center}
- .site-shell .control-panel .scale-section button{min-height:38px}
+ .site-shell .control-panel .scale-section button,.site-shell .control-panel .scale-grid button.more-scales{min-height:38px}
  .site-shell .control-panel :is(select,summary){min-height:38px}
  .site-shell .control-panel .scale-section details>summary{display:flex;align-items:center;min-height:38px}
  .site-shell .control-panel input[type=checkbox]{width:20px;height:20px;flex:none}
  .site-shell .control-panel label:has(>input[type=checkbox]){min-height:38px;display:flex;align-items:center;gap:8px}
  .site-shell .worked>header button[aria-label="Close Worked Plots"]{display:none}
- .scale-notice{top:auto;bottom:calc(var(--nav,54px) + 12px);left:50%;transform:translateX(-50%);width:min(94vw,400px)}
+ .scale-notice{top:auto;bottom:calc(var(--nav,54px) + 74px);left:50%;transform:translateX(-50%);width:min(94vw,400px)}
 }
 @media(min-width:901px) and (min-height:521px){
  .site-shell .map-actions .mobile-opts-btn{display:none!important}

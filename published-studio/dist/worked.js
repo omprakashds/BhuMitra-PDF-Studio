@@ -46,7 +46,59 @@ export function register(plots,open,scale){
 }
 const fmt=(v,d=4)=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:d}):'—';
 const dec=v=>Number.isFinite(v)?fmt(v/DEC)+' dec':'—';
+const HI_WP={
+ 'Worked Plots':'काम किए गए प्लॉट',
+ 'Mauja Area Progress':'मौजा क्षेत्र प्रगति',
+ 'Edit Mauja Area':'मौजा रकबा बदलें',
+ 'Worked plots':'काम किए गए प्लॉट',
+ 'Total worked area':'कुल काम किया गया रकबा',
+ 'Closed plots added here count once, including locked plots.':'यहाँ जोड़े गए बंद प्लॉट (लॉक प्लॉट सहित) एक बार गिने जाते हैं।',
+ 'Confirm the map scale to include plots.':'प्लॉट जोड़ने के लिए नक्शे का पैमाना पक्का करें।',
+ 'Overlapping land counted once.':'ओवरलैप हुई ज़मीन एक बार गिनी गई है।',
+ 'Coverage could not be verified. Review the boundaries.':'क्षेत्र की जाँच नहीं हो सकी। सीमाएँ देखें।',
+ 'Total Mauja area':'कुल मौजा रकबा',
+ 'Remaining area':'बाकी रकबा',
+ 'Set Mauja Area':'मौजा रकबा सेट करें',
+ 'Full Mauja area':'पूरा मौजा रकबा',
+ 'Save area':'रकबा सहेजें',
+ 'Cancel':'रद्द करें',
+ 'Mauja on map':'नक्शे पर मौजा',
+ 'Map boundary at scale':'पैमाने पर नक्शा सीमा',
+ 'Measure Mauja boundary':'मौजा सीमा मापें',
+ 'Lock the Mauja outline to see its scaled area.':'पैमाने पर रकबा देखने के लिए मौजा सीमा लॉक करें।',
+ 'Search worked plots':'काम किए गए प्लॉट खोजें',
+ 'No matching plots.':'कोई मिलता प्लॉट नहीं मिला।',
+ 'Draw a plot or use Add to Plots in Edit PDF.':'प्लॉट बनाएँ या Edit PDF में Add to Plots दबाएँ।',
+ 'Previous':'पिछला',
+ 'Next':'अगला',
+ 'Edit':'संपादित करें',
+ 'Unlock':'अनलॉक',
+ 'Lock':'लॉक',
+ 'Delete':'हटाएँ',
+ 'Save':'सहेजें',
+ 'Edit on map':'नक्शे पर बदलें',
+ 'Plot number':'प्लॉट नंबर',
+ 'Layer':'परत',
+ 'Drawing':'बन रहा है',
+ 'Check boundary':'सीमा जाँचें',
+ 'Check scale':'पैमाना जाँचें',
+ 'Geometry checked':'आकृति जाँची गई',
+ 'Duplicate · excluded':'डुप्लिकेट · छोड़ा गया',
+ 'Parent · excluded':'मुख्य प्लॉट · छोड़ा गया',
+ 'Review overlap':'ओवरलैप देखें',
+ 'Enter a positive area.':'शून्य से बड़ा रकबा लिखें।',
+ 'Open on map':'नक्शे पर खोलें'
+};
 export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,focus,remove,lock,rename,editLayer,filter,search,matches,checked,toggle,merge,source,page,lockMap,unit,setUnit,units}){
+ const [langTick,bumpLang]=R.useReducer(n=>n+1,0);
+ R.useEffect(()=>{
+  if(typeof MutationObserver==='undefined')return;
+  const obs=new MutationObserver(bumpLang);
+  obs.observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+  return()=>obs.disconnect()
+ },[]);
+ const isHi=typeof document!=='undefined'&&document.documentElement.lang==='hi';
+ const t=s=>isHi?(HI_WP[s]||s):s;
  const h=R.createElement,btn=(text,onClick,disabled=false,extra={})=>h('button',{type:'button',onClick,disabled,...extra},text);
  const [editing,setEditing]=R.useState(false),[error,setError]=R.useState(''),[renaming,renameId]=R.useState(null),[revision,refresh]=R.useReducer(n=>n+1,0);
  R.useEffect(()=>{window.addEventListener('bm-map-limit',refresh);return()=>window.removeEventListener('bm-map-limit',refresh)},[]);
@@ -65,36 +117,36 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
   e.preventDefault();const data=new FormData(e.currentTarget);
   try{setTotal(mauja(data.get('amount'),data.get('unit')));setEditing(false);setError('')}catch(err){setError(err.message)}
  };
- return h('section',{className:'worked','aria-label':'Worked Plots'},
-  h('header',null,h('h2',null,'Worked Plots'),btn('×',close,false,{'aria-label':'Close Worked Plots'})),
+ return h('section',{className:'worked','aria-label':t('Worked Plots')},
+  h('header',null,h('h2',null,t('Worked Plots')),btn('×',close,false,{'aria-label':'Close Worked Plots'})),
   h('div',{className:'wp-scroll'},
    h('section',{className:'wp-progress'},
-    h('div',{className:'wp-line'},h('b',null,'Mauja Area Progress'),total&&!editing&&btn('Edit Mauja Area',()=>setEditing(true))),
-    metric('Worked plots',count),metric('Total worked area',dec(worked)),
-    h('small',null,'Closed plots added here count once, including locked plots.'),
-    rows.length>count&&h('small',null,(rows.length-count)+' excluded · see row status'),
-    notice&&h('small',null,notice),
-    total&&metric('Total Mauja area',dec(total.sqm)),
-    total&&metric('Remaining area',dec(values?.remaining)),
-    values&&h('div',null,h('div',{className:'wp-track','aria-label':'Mauja completion'},h('i',{style:{width:Math.min(100,values.done)+'%',background:over?'#b9451f':undefined}})),metric(fmt(values.done,2)+'% complete',fmt(values.left,2)+'% left'),
-     over&&h('p',{role:'alert'},'Worked area exceeds the Mauja total by '+dec(-values.remaining)+'. Check the scale and total.')),
-    !total&&!editing&&btn('Set Mauja Area',()=>setEditing(true),!ready,{className:'wp-primary'}),
-    editing&&h('form',{onSubmit:submit},h('div',{className:'wp-line'},h('input',{name:'amount',inputMode:'decimal',placeholder:'Full Mauja area','aria-label':'Full Mauja area',required:true,autoFocus:true,defaultValue:total?.input||''}),h('select',{name:'unit','aria-label':'Mauja unit',defaultValue:total?.unit||'decimal'},h('option',null,'decimal'),h('option',null,'km²'))),error&&h('p',{role:'alert'},error),h('button',{type:'submit',className:'wp-primary'},'Save area'),btn('Cancel',()=>{setEditing(false);setError('')})),
-    page?.bm&&(ring?metric(limits(page.bm).mauja?'Mauja on map':'Map boundary at scale',dec(mapArea)):btn('Measure Mauja boundary',lockMap,false,{title:'Detect or select the Mauja boundary and lock it to see its area.'})),
-    page?.bm&&!ring&&h('small',null,'Lock the Mauja outline to see its scaled area.')),
-   h('div',{className:'wp-line'},h('input',{type:'search',value:filter,placeholder:'Search worked plots','aria-label':'Search worked plots',onChange:e=>search(e.target.value)}),
-    h('select',{value:unit,onChange:e=>setUnit(e.target.value),title:'Map label unit','aria-label':'Map label unit'},...Object.keys(units).map(k=>h('option',{key:k,value:k},units[k].en)))),
-   chosen.length>1&&btn('Merge selected ('+chosen.length+')',()=>{if(confirm('Merge the selected plots into one boundary?'))merge()},chosen.length!==checked.length||chosen.some(r=>r.plot.locked)),
-   !visible.length&&h('p',null,rows.length?'No matching plots.':'Draw a plot or use Add to Plots in Edit PDF.'),
-   visible.length>size&&h('div',{className:'wp-line'},btn('Previous',()=>setOffset(start-size),!start),h('span',null,(start+1)+'–'+Math.min(start+size,visible.length)+' / '+visible.length),btn('Next',()=>setOffset(start+size),start+size>=visible.length)),
+    h('div',{className:'wp-line'},h('b',null,t('Mauja Area Progress')),total&&!editing&&btn(t('Edit Mauja Area'),()=>setEditing(true))),
+    metric(t('Worked plots'),count),metric(t('Total worked area'),dec(worked)),
+    h('small',null,t('Closed plots added here count once, including locked plots.')),
+    rows.length>count&&h('small',null,isHi?(rows.length-count)+' छोड़े गए · पंक्ति स्थिति देखें':(rows.length-count)+' excluded · see row status'),
+    notice&&h('small',null,t(notice)),
+    total&&metric(t('Total Mauja area'),dec(total.sqm)),
+    total&&metric(t('Remaining area'),dec(values?.remaining)),
+    values&&h('div',null,h('div',{className:'wp-track','aria-label':'Mauja completion'},h('i',{style:{width:Math.min(100,values.done)+'%',background:over?'#b9451f':undefined}})),metric(fmt(values.done,2)+(isHi?'% पूर्ण':'% complete'),fmt(values.left,2)+(isHi?'% बाकी':'% left')),
+     over&&h('p',{role:'alert'},isHi?'काम किया गया रकबा कुल मौजा रकबे से '+dec(-values.remaining)+' अधिक है। पैमाना और कुल जाँचें।':'Worked area exceeds the Mauja total by '+dec(-values.remaining)+'. Check the scale and total.')),
+    !total&&!editing&&btn(t('Set Mauja Area'),()=>setEditing(true),!ready,{className:'wp-primary'}),
+    editing&&h('form',{onSubmit:submit},h('div',{className:'wp-line'},h('input',{name:'amount',inputMode:'decimal',placeholder:t('Full Mauja area'),'aria-label':t('Full Mauja area'),required:true,autoFocus:true,defaultValue:total?.input||''}),h('select',{name:'unit','aria-label':'Mauja unit',defaultValue:total?.unit||'decimal'},h('option',null,'decimal'),h('option',null,'km²'))),error&&h('p',{role:'alert'},t(error)),h('button',{type:'submit',className:'wp-primary'},t('Save area')),btn(t('Cancel'),()=>{setEditing(false);setError('')})),
+    page?.bm&&(ring?metric(t(limits(page.bm).mauja?'Mauja on map':'Map boundary at scale'),dec(mapArea)):btn(t('Measure Mauja boundary'),lockMap,false,{title:'Detect or select the Mauja boundary and lock it to see its area.'})),
+    page?.bm&&!ring&&h('small',null,t('Lock the Mauja outline to see its scaled area.'))),
+   h('div',{className:'wp-line'},h('input',{type:'search',value:filter,placeholder:t('Search worked plots'),'aria-label':t('Search worked plots'),onChange:e=>search(e.target.value)}),
+    h('select',{value:unit,onChange:e=>setUnit(e.target.value),title:'Map label unit','aria-label':'Map label unit'},...Object.keys(units).map(k=>h('option',{key:k,value:k},isHi?(units[k].hi||units[k].en):units[k].en)))),
+   chosen.length>1&&btn((isHi?'चुने हुए मिलाएँ (':'Merge selected (')+chosen.length+')',()=>{if(confirm(isHi?'चुने हुए प्लॉट को एक सीमा में मिलाएँ?':'Merge the selected plots into one boundary?'))merge()},chosen.length!==checked.length||chosen.some(r=>r.plot.locked)),
+   !visible.length&&h('p',null,t(rows.length?'No matching plots.':'Draw a plot or use Add to Plots in Edit PDF.')),
+   visible.length>size&&h('div',{className:'wp-line'},btn(t('Previous'),()=>setOffset(start-size),!start),h('span',null,(start+1)+'–'+Math.min(start+size,visible.length)+' / '+visible.length),btn(t('Next'),()=>setOffset(start+size),start+size>=visible.length)),
    ...visible.slice(start,start+size).map(({plot:p,status,sqm,perimeter})=>h('article',{key:p.id,className:p.id===active?'wp-current':''},
     h('div',{className:'wp-line'},h('input',{type:'checkbox',checked:checked.includes(p.id),disabled:(p.locked&&!checked.includes(p.id))||p.id===open,onChange:()=>toggle(p.id),'aria-label':'Select '+p.name}),
-     btn(p.name,()=>focus(p),false,{className:'wp-name',title:'Open on map'}),h('b',null,dec(sqm))),
-    h('div',{className:'wp-line'},h('small',null,source(p)),h('small',null,(perimeter===null?'—':fmt(perimeter,2)+' m')+' · '+p.points.length+' corners')),
-    h('div',{className:'wp-line'},h('small',{className:status==='Geometry checked'?'wp-ok':'wp-warn'},status),btn('Edit',()=>renameId(p.id),p.locked),btn(p.locked?'Unlock':'Lock',()=>lock(p.id,!p.locked),p.id===open),btn('Delete',()=>{if(confirm('Delete '+p.name+' from Worked Plots?'))remove(p.id)},p.locked,{className:'wp-delete'})),
+     btn(p.name,()=>focus(p),false,{className:'wp-name',title:t('Open on map')}),h('b',null,dec(sqm))),
+    h('div',{className:'wp-line'},h('small',null,source(p)),h('small',null,(perimeter===null?'—':fmt(perimeter,2)+' m')+' · '+p.points.length+(isHi?' कोने':' corners'))),
+    h('div',{className:'wp-line'},h('small',{className:status==='Geometry checked'?'wp-ok':'wp-warn'},t(status)),btn(t('Edit'),()=>renameId(p.id),p.locked),btn(t(p.locked?'Unlock':'Lock'),()=>lock(p.id,!p.locked),p.id===open),btn(t('Delete'),()=>{if(confirm((isHi?'काम किए गए प्लॉट से हटाएँ: ':'Delete ')+p.name+(isHi?'?':' from Worked Plots?')))remove(p.id)},p.locked,{className:'wp-delete'})),
     renaming===p.id&&!p.locked&&h('form',{onSubmit:e=>{e.preventDefault();let data=new FormData(e.currentTarget);rename(p.id,data.get('name').trim()||p.name);editLayer(p.id,data.get('layer').trim());renameId(null)}},
-     h('input',{name:'name',maxLength:60,defaultValue:p.name,'aria-label':'Plot number'}),h('input',{name:'layer',placeholder:'Layer',defaultValue:p.layer||'','aria-label':'Layer'}),
-     h('button',{type:'submit'},'Save'),btn('Cancel',()=>renameId(null)),btn('Edit on map',()=>focus(p)))
+     h('input',{name:'name',maxLength:60,defaultValue:p.name,'aria-label':t('Plot number')}),h('input',{name:'layer',placeholder:t('Layer'),defaultValue:p.layer||'','aria-label':t('Layer')}),
+     h('button',{type:'submit'},t('Save')),btn(t('Cancel'),()=>renameId(null)),btn(t('Edit on map'),()=>focus(p)))
    ))
   )
  )
