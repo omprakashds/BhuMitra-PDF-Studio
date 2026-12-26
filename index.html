@@ -51,7 +51,6 @@
               </div>
             </div>
             <hr class="popover-sep" />
-            <button type="button" class="popover-item" id="menuLibraryBtn" data-i18n="menuLibrary">Library</button>
             <button type="button" class="popover-item" id="menuCalcBtn" data-i18n="menuCalculator">Calculator</button>
             <button type="button" class="popover-item" id="menuReportBtn" data-i18n="menuLandReport">Land measurement report</button>
             <button type="button" class="popover-item" id="menuPlotOnlyBtn" data-i18n="menuPlotOnly">Plot only (blank paper)</button>
@@ -104,7 +103,7 @@
             </summary>
             <div class="accordion-body export-list">
               <button type="button" class="btn-soft btn-full" id="expExcelBtn" data-i18n="expAllExcel">↓ All plot areas · Excel</button>
-              <button type="button" class="btn-soft btn-full" id="expBackupBtn" data-i18n="expRecordsGps">Records · GPS · Backup</button>
+              <button type="button" class="btn-soft btn-full" id="expBackupBtn" data-i18n="expRecordsBackup">Records · Backup</button>
               <button type="button" class="btn-soft btn-full" id="expAreaCardBtn" disabled data-i18n="expAreaCard">⇩ Area card picture (PNG)</button>
               <button type="button" class="btn-soft btn-full" id="expMapViewBtn" data-i18n="expMapView">⇩ Map view picture (PNG)</button>
               <button type="button" class="btn-soft btn-full" id="expVectorPdfBtn" disabled data-i18n="expVectorPdf">⇩ Your PDF with the plots</button>
@@ -122,32 +121,6 @@
               <span class="step-badge">1</span>
               <span data-i18n="stepMap">Map</span>
             </h2>
-
-            <!-- Naapi-style Map Library (built-in offline survey catalog) -->
-            <details class="accordion" id="mapLibraryAccordion">
-              <summary>
-                <span class="summary-title" data-i18n="mapLibrary">Map library</span>
-                <span class="summary-meta">4 states</span>
-              </summary>
-              <div class="accordion-body">
-                <input type="text" id="libSearchInput" class="text-input" placeholder="Search mauza name or thana no." data-i18n-placeholder="searchLibraryPlaceholder" />
-                <div class="field-grid-2">
-                  <select id="libStateSelect" class="select-input">
-                    <option value="">All states</option>
-                    <option value="Bihar">Bihar</option>
-                    <option value="Jharkhand">Jharkhand</option>
-                    <option value="Rajasthan">Rajasthan</option>
-                    <option value="Chhattisgarh">Chhattisgarh</option>
-                  </select>
-                  <select id="libAreaTypeSelect" class="select-input">
-                    <option value="">All types</option>
-                    <option value="Rural">Rural</option>
-                    <option value="Urban">Urban</option>
-                  </select>
-                </div>
-                <div id="libResultsList" class="lib-results-list"></div>
-              </div>
-            </details>
 
             <div id="mapLoadedCard" class="loaded-map-card" hidden>
               <div class="loaded-map-name" id="loadedMapName">A0 example.pdf</div>
@@ -328,30 +301,6 @@
               <input type="number" step="0.1" id="laggiHathInput" class="text-input" value="6.5" />
 
               <p class="unit-formula" id="unitFormulaSummary"></p>
-            </div>
-          </details>
-
-          <!-- Georeference (GPS) accordion -->
-          <details class="accordion" id="gpsAccordion" hidden>
-            <summary>
-              <span class="summary-title" data-i18n="georeference">Georeference (GPS)</span>
-              <span class="summary-meta" id="gpsCountMeta">0 points</span>
-            </summary>
-            <div class="accordion-body">
-              <div id="gpsList" class="gps-list"></div>
-              <button type="button" class="btn-soft btn-full btn-sm" id="markGpsOnMapBtn" data-i18n="markGpsOnMap">Mark a GPS point on the map</button>
-              <div class="btn-row">
-                <button type="button" class="btn-soft flex-1 btn-xs" id="useDeviceGpsBtn" data-i18n="useDeviceGps">Use device GPS</button>
-                <button type="button" class="btn-accent flex-1 btn-xs" id="addGcpBtn" data-i18n="addGcp">Add GPS point</button>
-              </div>
-              <div class="gps-walk-bar">
-                <span class="micro-label">GPS walk</span>
-                <div class="btn-row">
-                  <button type="button" class="btn-soft btn-xs" id="gpsWalkStartBtn" data-i18n="gpsWalkStart">Start walk</button>
-                  <button type="button" class="btn-soft btn-xs" id="gpsWalkMarkBtn" disabled>Mark corner (0)</button>
-                  <button type="button" class="btn-soft btn-xs" id="gpsWalkClearBtn" data-i18n="gpsWalkClear">Clear</button>
-                </div>
-              </div>
             </div>
           </details>
 
@@ -1042,33 +991,6 @@
       </div>
     </dialog>
 
-    <!-- GPS Point Dialog -->
-    <dialog id="gpsDialog" class="bm-dialog">
-      <h2 class="dialog-title" data-i18n="addGcp">Add GPS point</h2>
-      <div class="field-grid-2">
-        <div>
-          <label class="field-label" for="gcpLabelInput">Label</label>
-          <input type="text" id="gcpLabelInput" class="text-input" placeholder="Corner P1" />
-        </div>
-        <div>
-          <label class="field-label" for="gcpNoteInput">Note</label>
-          <input type="text" id="gcpNoteInput" class="text-input" placeholder="Tri-junction stone" />
-        </div>
-        <div>
-          <label class="field-label" for="gcpLatInput">Latitude</label>
-          <input type="number" step="any" id="gcpLatInput" class="text-input" placeholder="25.5941" />
-        </div>
-        <div>
-          <label class="field-label" for="gcpLngInput">Longitude</label>
-          <input type="number" step="any" id="gcpLngInput" class="text-input" placeholder="85.1376" />
-        </div>
-      </div>
-      <div class="dialog-footer">
-        <button type="button" class="btn-soft" data-close-dialog="gpsDialog" data-i18n="cancel">Cancel</button>
-        <button type="button" class="btn-accent" id="applyGcpBtn" data-i18n="save">Save</button>
-      </div>
-    </dialog>
-
     <!-- 1. Manage PDF Layers Dialog -->
     <dialog id="pdfLayersDialog" class="bm-dialog bm-dialog-wide">
       <h2 class="dialog-title">PDF layers</h2>
@@ -1127,9 +1049,9 @@
       </div>
     </dialog>
 
-    <!-- 3. Records · GPS · Backup Dialog -->
+    <!-- 3. Records · Backup Dialog -->
     <dialog id="recordsBackupDialog" class="bm-dialog bm-dialog-wide">
-      <h2 class="dialog-title">Records · GPS · Backup</h2>
+      <h2 class="dialog-title">Records · Backup</h2>
       <div class="btn-row" style="margin-bottom:10px;">
         <button type="button" class="btn-soft btn-xs" id="recBackupProjectBtn">Back up project</button>
         <button type="button" class="btn-soft btn-xs" id="recRestoreProjectBtn">Restore project</button>

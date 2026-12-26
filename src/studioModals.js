@@ -1,6 +1,6 @@
 // Wires all live BhuMitra studio modals: Manage PDF layers, Edit PDF CAD bar, Offset, +Text (Hindi terms),
 // Modify geometry, RS→SS reconciliation, Plot Studio, Excel Mapping, Excel scale, Boundary lock,
-// Vector PDF print studio, Records/GPS/Backup, and Land Measurement Report.
+// Vector PDF print studio, Records/Backup, and Land Measurement Report.
 
 import {
   AREA_UNITS,
@@ -833,7 +833,7 @@ export function initStudioModals(ctx) {
   $('vpPreviewBtn').addEventListener('click', () => runVpExport(true));
   $('vpDownloadBtn').addEventListener('click', () => runVpExport(false));
 
-  // ---------- 10. Records · GPS · Backup Modal ----------
+  // ---------- 10. Records · Backup Modal ----------
   function renderRecordsTable() {
     const q = normalizeDigits($('recSearchInput').value || '').trim().toLowerCase();
     const rows = loadExcelRecords();

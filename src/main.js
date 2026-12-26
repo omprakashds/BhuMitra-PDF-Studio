@@ -1,5 +1,5 @@
 // BhuMitra PDF Studio — Main application controller & interactive canvas engine
-// Includes Naapi.in-cloned Setup (Map Library, Scale presets/Known area, GPS walk, Notes)
+// Includes Setup (Scale presets/Known area, Notes)
 // and Worked Plots (Area / Plots / Survey 3-tab panel, layer grouping, merge, overlap, division preview, geometry checks)
 
 import { t } from './i18n.js';
@@ -44,8 +44,6 @@ import {
   WELCOME_PLOTS,
   createA0ExampleSheet,
   LINE_COLOR_SWATCHES,
-  SAMPLE_LIBRARY_CATALOG,
-  createLibrarySheet,
 } from './sampleData.js';
 import {
   loadRecentProjects,
@@ -100,7 +98,7 @@ const state = {
   divisionPreview: null, // array of preview piece polygons
   resultTab: 'plots', // 'area' | 'plots' | 'survey'
   mobileView: 'map', // 'setup' | 'map' | 'plots' (<= 900px)
-  tool: 'pan', // pan | moveSheet | draw | autodetect | measure | batwara | markGps
+  tool: 'pan', // pan | moveSheet | draw | autodetect | measure | batwara
   drawPts: [],
   measurePts: [],
   batwaraPts: [],
@@ -134,9 +132,6 @@ const state = {
     ftPerLattha: 5.5,
     laggiHath: 6.5,
   },
-  gcpPoints: [],
-  gpsWalkActive: false,
-  gpsWalkPts: [],
   recentProjects: loadRecentProjects(),
   undoStack: [],
   redoStack: [],
@@ -564,22 +559,6 @@ function drawCanvas() {
     ctx.restore();
   }
 
-  // GPS pins
-  for (const g of state.gcpPoints) {
-    if (g.x != null && g.y != null) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(g.x, g.y, 6 / state.view.zoom, 0, Math.PI * 2);
-      ctx.fillStyle = '#2563eb';
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2 / state.view.zoom;
-      ctx.stroke();
-      drawTag(g.x, g.y - 16 / state.view.zoom, g.label, '#2563eb', '#fff');
-      ctx.restore();
-    }
-  }
-
   ctx.restore();
 
   updateScaleHud();
@@ -981,9 +960,6 @@ function startFresh() {
   state.divisionPreview = null;
   state.maujaBoundary = null;
   state.boundaryLocked = false;
-  state.gcpPoints = [];
-  state.gpsWalkActive = false;
-  state.gpsWalkPts = [];
   state.projectNotes = '';
   $('projectNotesInput').value = '';
   state.drawPts = [];
@@ -1018,7 +994,6 @@ function setTool(tool) {
       autodetect: t(state.lang, 'autoDetectHint'),
       moveSheet: t(state.lang, 'moveSheetHint'),
       batwara: t(state.lang, 'batwaraHint'),
-      markGps: 'Click on the map to place a GPS control point.',
     };
     setStatus(hints[tool] || '');
   }
@@ -1353,19 +1328,6 @@ canvas.addEventListener('pointerdown', (e) => {
     lastTapInfo = { time: now, x: sx, y: sy };
   }
 
-  if (state.tool === 'markGps') {
-    const lat = parseFloat(prompt('Latitude (e.g. 25.2048):', '25.2048'));
-    const lng = parseFloat(prompt('Longitude (e.g. 84.9871):', '84.9871'));
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      state.gcpPoints.push({ label: `GCP-${state.gcpPoints.length + 1}`, note: 'Map click', lat, lng, x: rawW.x, y: rawW.y });
-      persistProject();
-      renderGpsList();
-      drawCanvas();
-    }
-    setTool('pan');
-    return;
-  }
-
   if (state.isSpaceDown || (!state.mapLoaded && e.button === 0)) {
     dragMode = 'pan';
     dragStart = { x: e.clientX, y: e.clientY };
@@ -1618,45 +1580,6 @@ function applyTranslations() {
   renderAll();
 }
 
-function renderMapLibrary() {
-  const q = ($('libSearchInput').value || '').trim().toLowerCase();
-  const st = $('libStateSelect').value;
-  const at = $('libAreaTypeSelect').value;
-  const list = $('libResultsList');
-  list.innerHTML = '';
-
-  const filtered = SAMPLE_LIBRARY_CATALOG.filter((e) => {
-    if (st && e.state !== st) return false;
-    if (at && e.areaType !== at) return false;
-    if (q && !`${e.mauza} ${e.thanaNo} ${e.district} ${e.anchal}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
-
-  if (!filtered.length) {
-    list.innerHTML = '<div class="muted" style="font-size:11.5px;">No matching sample sheets.</div>';
-    return;
-  }
-
-  for (const entry of filtered) {
-    const card = document.createElement('div');
-    card.className = 'lib-entry-card';
-    card.innerHTML = `<div class="lib-entry-title">${entry.mauza} (${entry.thanaNo})</div><div class="lib-entry-meta">${entry.state} · ${entry.district} › ${entry.anchal}</div>`;
-    for (const sm of entry.sheets) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'lib-sheet-btn';
-      btn.innerHTML = `<span>${sm.label}</span><span>Open ▸</span>`;
-      btn.addEventListener('click', () => {
-        const sheet = createLibrarySheet(entry, sm);
-        activateMap(sheet, `${entry.mauza.split(' (')[0]} (${entry.thanaNo})`, sm.scale, true);
-        showToast(`Opened ${entry.mauza.split(' (')[0]} (${entry.thanaNo})`);
-      });
-      card.appendChild(btn);
-    }
-    list.appendChild(card);
-  }
-}
-
 function renderAll() {
   const loaded = state.mapLoaded;
   $('welcomeCard').hidden = loaded;
@@ -1666,7 +1589,6 @@ function renderAll() {
   $('findPlotSection').hidden = !loaded;
   $('mapScaleSection').hidden = !loaded;
   $('mapSheetsAccordion').hidden = !loaded;
-  $('gpsAccordion').hidden = !loaded;
   $('editPdfToolBtn').hidden = !loaded;
   $('measureMaujaBtn').hidden = !loaded;
   $('saveProjectNowBtn').disabled = !loaded;
@@ -1715,12 +1637,10 @@ function renderAll() {
     : `⚠ 1:${state.scaleDenom} · ${t(state.lang, 'notReadSheet')}`;
 
   updateHistoryButtons();
-  renderMapLibrary();
   renderLayersAndQuickJumps();
   renderPlotsList();
   renderAreaReportTab();
   renderSurveyTab();
-  renderGpsList();
   renderRecentProjects();
   updateUnitFormulaSummary();
   updateConverterTable();
@@ -2102,31 +2022,6 @@ function renderSurveyTab() {
   }
 }
 
-function renderGpsList() {
-  $('gpsCountMeta').textContent = `${state.gcpPoints.length} ${t(state.lang, 'points')}`;
-  $('gpsWalkMarkBtn').textContent = `${t(state.lang, 'gpsWalkMark')} (${state.gpsWalkPts.length})`;
-  $('gpsWalkMarkBtn').disabled = !state.gpsWalkActive;
-  const list = $('gpsList');
-  list.innerHTML = '';
-  state.gcpPoints.forEach((g, idx) => {
-    const row = document.createElement('div');
-    row.className = 'gps-item';
-    row.innerHTML = `<div><strong>${g.label}</strong><div class="muted">${g.lat.toFixed(5)}, ${g.lng.toFixed(5)}</div></div>`;
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'plot-action-btn';
-    del.textContent = '×';
-    del.addEventListener('click', () => {
-      state.gcpPoints.splice(idx, 1);
-      persistProject();
-      renderGpsList();
-      drawCanvas();
-    });
-    row.appendChild(del);
-    list.appendChild(row);
-  });
-}
-
 function renderRecentProjects() {
   $('recentCountMeta').textContent = String(state.recentProjects.length);
   $('storageMetaText').textContent = `Saved projects take ${estimateStorageLabel()} in this browser`;
@@ -2274,7 +2169,6 @@ async function restoreFromSnapshot(snap, opts = {}) {
   state.checkedPlotIds = [];
   state.overlapPoly = null;
   state.divisionPreview = null;
-  state.gcpPoints = snap.gcpPoints || [];
 
   const hydratedSheets = [];
   for (const s of snap.sheets) {
@@ -2570,11 +2464,6 @@ function bindEvents() {
     $('menuPopover').hidden = true;
     $('menuBtn').setAttribute('aria-expanded', 'false');
   });
-  $('menuLibraryBtn').addEventListener('click', () => {
-    if (isMobileLayout()) setMobileView('setup');
-    $('mapLibraryAccordion').open = true;
-    requestAnimationFrame(() => $('mapLibraryAccordion').scrollIntoView({ behavior: 'smooth' }));
-  });
   $('menuCalcBtn').addEventListener('click', () => {
     if (isMobileLayout()) setMobileView('setup');
     $('calcAccordion').open = true;
@@ -2585,11 +2474,6 @@ function bindEvents() {
   $('menuStartFreshBtn').addEventListener('click', startFresh);
   $('menuHelpBtn').addEventListener('click', () => $('helpDialog').showModal());
   $('helpBtn').addEventListener('click', () => $('helpDialog').showModal());
-
-  // Map library filters
-  $('libSearchInput').addEventListener('input', renderMapLibrary);
-  $('libStateSelect').addEventListener('change', renderMapLibrary);
-  $('libAreaTypeSelect').addEventListener('change', renderMapLibrary);
 
   // Boundary lock & Vector PDF
   $('boundaryLockBtn').addEventListener('click', () => {
@@ -2969,55 +2853,6 @@ function bindEvents() {
     setTool('draw');
     state.maujaBoundaryMode = true;
     setStatus('Click corners of the Mauja boundary. Double-click or press Enter to lock.');
-  });
-
-  // GPS controls (including mark on map, device GPS, GPS walk)
-  $('markGpsOnMapBtn').addEventListener('click', () => setTool('markGps'));
-  $('useDeviceGpsBtn').addEventListener('click', () => {
-    if (!navigator.geolocation) { showToast('Geolocation not supported in this browser.'); return; }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        $('gcpLatInput').value = pos.coords.latitude.toFixed(6);
-        $('gcpLngInput').value = pos.coords.longitude.toFixed(6);
-        $('gpsDialog').showModal();
-      },
-      () => showToast('Unable to fetch device GPS location.'),
-    );
-  });
-  $('addGcpBtn').addEventListener('click', () => $('gpsDialog').showModal());
-  $('applyGcpBtn').addEventListener('click', () => {
-    const lat = parseFloat($('gcpLatInput').value);
-    const lng = parseFloat($('gcpLngInput').value);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-    const b = getPrimaryBounds();
-    state.gcpPoints.push({
-      label: ($('gcpLabelInput').value || '').trim() || `GCP-${state.gcpPoints.length + 1}`,
-      note: ($('gcpNoteInput').value || '').trim(),
-      lat, lng,
-      x: b.w * 0.5 + (Math.random() - 0.5) * 140,
-      y: b.h * 0.5 + (Math.random() - 0.5) * 140,
-    });
-    $('gpsDialog').close();
-    persistProject();
-    renderGpsList();
-    drawCanvas();
-  });
-  $('gpsWalkStartBtn').addEventListener('click', () => {
-    state.gpsWalkActive = true;
-    state.gpsWalkPts = [];
-    renderGpsList();
-    showToast('GPS walk started. Click Mark corner at each boundary point.');
-  });
-  $('gpsWalkMarkBtn').addEventListener('click', () => {
-    if (!state.gpsWalkActive) return;
-    const b = getPrimaryBounds();
-    state.gpsWalkPts.push({ x: b.w * 0.5 + (Math.random() - 0.5) * 160, y: b.h * 0.5 + (Math.random() - 0.5) * 160 });
-    renderGpsList();
-  });
-  $('gpsWalkClearBtn').addEventListener('click', () => {
-    state.gpsWalkActive = false;
-    state.gpsWalkPts = [];
-    renderGpsList();
   });
 
   // Status strip options
