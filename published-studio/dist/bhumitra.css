@@ -596,7 +596,7 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .pdf-dock .pdf-meter button{max-width:none;flex:none;min-height:32px;padding:4px 8px}
 .pdf-dock .pdf-meter>button{background:#fff;border-color:#59948c}
 @media(max-width:800px){.pdf-dock .pdf-meter button{min-height:38px}.pdf-meter>div{max-height:84px}}
-.site-shell .bm-setup-lock{display:block;width:100%;min-height:44px;margin:0 0 12px;border:1px solid #bbbfe2;border-radius:10px;background:#f0f1fd;color:#292a61;font:600 15px/1.3 system-ui}
+.site-shell .bm-setup-lock{display:block;width:100%;min-height:44px;margin:0 0 12px;padding:6px 10px;border:1px solid #bbbfe2;border-radius:10px;background:#f0f1fd;color:#292a61;font:600 12.5px/1.25 system-ui}
 .site-shell .tool-strip button:is(.bm-plot-lock,.bm-pick){font-size:12px;min-height:44px;line-height:1.15;white-space:normal;padding:3px}
 .site-shell .tool-strip button.bm-plot-lock[aria-pressed=true]{background:#fff5dc;color:#854e07;border:1px solid #d5aa55}
 .pdf-dock button[data-id=select][aria-pressed=true]{background:#33367c;color:white}

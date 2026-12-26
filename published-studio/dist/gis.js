@@ -341,7 +341,7 @@ export function monitor(ref){
   const live=ref.current,bm=live?.page?.bm,stage=document.querySelector('.map-stage');
   const btn=document.querySelector('#gis-button'),limitsNow=limits(bm);
   if(btn){
-   const name=limitsNow.plot?(limitsNow.map?'Map + plot locked':'Plot locked'):limitsNow.map?(limitsNow.mauja?'Mauja locked':'Map locked'):'Boundary lock';
+   const name=limitsNow.plot?(limitsNow.map?'Map + plot locked':'Plot locked'):limitsNow.map?(limitsNow.mauja?'Mauja boundary lock':'Map locked'):'Boundary lock';
    const caption=locked(bm)?name+' · Unlock…':'Boundary lock';
    if(btn.textContent!==caption)btn.textContent=caption
   }
@@ -382,7 +382,7 @@ export function openGIS(page,live,detect=false){
    if(k==='map')data.mauja=!!ps&&mauja;
    if(data.map&&data.plot&&!containsPath(data.map,data.plot,true))throw Error('The plot must be inside the map. Check both outlines.');
    localStorage.setItem(bm.key+':limits',JSON.stringify(data));
-   bm.limits=data;bm.review=null;refresh();window.dispatchEvent(new Event("bm-map-limit"));d.close();tell(ps?(k==='map'&&mauja?'Mauja locked · ':'Boundary locked · ')+describe(ps):'Boundary unlocked')
+   bm.limits=data;bm.review=null;refresh();window.dispatchEvent(new Event("bm-map-limit"));d.close();tell(ps?(k==='map'&&mauja?'Mauja boundary lock · ':'Boundary locked · ')+describe(ps):'Boundary unlocked')
   }catch(e){if(!d.open){openGIS(page,live);document.querySelector('.gis output').textContent=e.message}else out.textContent=e.message}
  }
  const selected=dock?.gis?.();
