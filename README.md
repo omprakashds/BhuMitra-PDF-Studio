@@ -1,103 +1,76 @@
 # BhuMitra PDF Studio
 
-Bilingual (**English / हिन्दी**) cadastral survey map editor for viewing, measuring, subdividing (*Batwara*), and exporting PDF land survey maps directly in the browser at original scale.
+[**Open BhuMitra PDF Studio on GitHub Pages**](https://omprakashds.github.io/BhuMitra-PDF-Studio/) · [Original hosted Studio](https://bhumitra-pdf-studio.cladbarracuda32.chatgpt.site/)
 
-**Live site:** https://bhumitra-pdf-studio.cladbarracuda32.chatgpt.site/
+BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-## Published Studio v63
+GitHub Pages runs the **v63 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
-The [published website snapshot](published-studio/) contains the static app, PDF editor modules, assets and tests from version 63. GitHub Pages serves this version. The earlier Vite app remains available with `npm run dev` and `npm run build:vite`.
+## Start with a map
 
-Run `npm run studio` with Python 3 installed, then open http://localhost:8080/. Serve this snapshot at the origin root because its asset URLs use absolute paths. Use `npm run build` to create the production Pages site in `dist/`.
+1. In **Setup**, open a PDF or choose **Try a two-layer A0 example**. Use **Map sheets → Manage PDF layers** to check visibility and locks.
+2. In **Map scale**, verify the scale before measuring. Use **Known area** for a reference plot, **Calibrate** for a known distance, or **Custom** for a scale ratio. Presets are under **Other**. An assumed scale can give inaccurate areas.
+3. Use **Draw** or **Auto-detect** to trace a plot. For existing vector lines and labels, choose **Edit PDF**. Select a closed boundary and use **Add to Plots** to put it in the register.
+4. Open **Worked Plots** to search, review and lock plots. **Set Mauja Area** accepts decimal or km² and shows worked area, remaining area and completion.
+5. Choose **Vector PDF** to export one or more layers. For a dense area, select a print boundary and a scale such as **1:1000** or **1:4000**. Choose A0 if needed and print at actual size. Check a known distance on the print.
 
-This public edition omits cadastral images, matching traces, the sheet directory and tests requiring these records. Open your own PDF or use the synthetic A0 example.
+Vector artwork stays sharp when enlarged. Scanned pages retain their source resolution. Check detected outlines and OCR labels against the original sheet before relying on measurements.
 
-## Features
+## Editing and survey tools
 
-- **Survey Map & Layer Editor**
-  - Built-in **two-layer A0 example** (`Red (red)` & `Blue (blue)` layers with numbered plots `1–4` and `101–104`)
-  - Open local **PDF, JPG, PNG, or WebP** sheets (up to 40 MB) using client-side `pdfjs-dist`, or start on a **Blank page**
-  - Multi-sheet support, layer visibility toggles, line color swatches, thickness slider, text fade, and `Map only` toggle
-  - Smooth pan, zoom (`25%–400%`), rotation, fit whole map, **Overview minimap**, and **Magnifier loupe**
-- **Interactive Plot Tools**
-  - **Pan & Select** (`V`): select plots, drag vertices, nudge corners with Arrow keys (`Shift` for 10 px)
-  - **Move sheet**: align overlapping map sheets
-  - **Draw** (`D`): trace plots with optional snapping, double-click or `Enter` to close, right-click to undo
-  - **Auto-detect** (`A`): click inside vector plot boundaries to add them to **Worked Plots**
-  - **Measure** (`R`): multi-point distance measurement with segment totals
-  - **Edit PDF**: inspect vector plots across layers, rename labels, and add to Worked Plots
-  - **Batwara** (`C`): split a selected plot using a 2-point cut line or exact percentage ratio
-- **Mauja Progress & Scale Calibration**
-  - Default `1:3960` survey scale with warning banner, presets (`1:3960`, `1:1980`, `1:990`, `1:1000`–`1:5000`), and pixel-to-distance calibration
-  - **Mauja Area Progress** card with target area, **Boundary lock**, and **Measure Mauja boundary**
-  - Georeference (GPS) control points manager
-- **Indian Land Units & Area Calculator**
-  - 9 length units (`metre`, `feet`, `inch`, `gaj`, `kadi`, `link`, `zarib / chain`, `lattha`, `kilometre`)
-  - 10 area units (`decimal`, `katha`, `dhur`, `bigha`, `acre`, `hectare`, `sq m`, `sq ft`, `sq gaj`, `sq kadi`)
-  - Regional **laggi / katha / bigha** presets (Bihar, Jharkhand, West Bengal, Assam, Custom)
-  - **No map needed** shape calculator (9 geometric shapes including 4-side + diagonal and amin average) and live unit converter with compound `bigha · katha · dhur`
-- **Bilingual UI (`English` / `हिन्दी`)**
-  - Instant header language switcher translating navigation, panels, tools, units, and dialogs
-- **Client-Side Exports & Backup**
-  - **Vector PDF** export via `pdf-lib` with vector layers, traced plots, labels, and a plot area register page
-  - **Area card PNG** and **Map view PNG** downloads
-  - **Excel-compatible CSV** plot register (UTF-8 BOM)
-  - Printable **Calculation / Land measurement report**
-  - **JSON Backup / Restore** and `localStorage` **Recent projects**
-
-## Keyboard Shortcuts
-
-| Key | Action |
+| Task | Where to find it |
 | --- | --- |
-| `V` | Pan / select |
-| `D` | Draw corners |
-| `A` | Auto-detect plot |
-| `R` | Measure distance |
-| `C` | Batwara (cut selected plot) |
-| `F` / `0` | Fit whole map |
-| `L` | Toggle labels |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
-| `Enter` | Finish polygon |
-| `Esc` | Back to Pan / cancel drawing |
-| `Delete` | Remove last draw corner or selected vertex |
-| `Arrow keys` | Nudge selected corner (`Shift`: 10 px) |
-| `Space + drag` | Pan in any tool |
-| `+` / `-` | Zoom in / out |
+| Adjust a boundary | In **Edit PDF**, drag a corner to move it or a midpoint to create two straight segments. **Delete point** reconnects the adjacent vertices. |
+| Edit linework | Use **Draw line**, **Line tools** or **Offset**. Open **More** for Ortho, snapping, exact length and the selection filter. |
+| Compare surveys | Use **RS → SS** to compare older Red boundaries with current Blue plots. Open **Align to red** to reveal **Auto-align**. |
+| Retain or merge plots | In **Plot Studio**, review the selected outlines and proposed numbering before confirming. |
+| Divide a plot | Select a plot and open **Batwara** from the map tools. Review the proposed pieces before applying. |
+| Undo or redo | The top controls follow the active mode. **Map** affects plot edits, **PDF** affects layer edits and **Line** affects points in the current drawing. |
 
-## Local Development
+## Excel scale and Excel Mapping
 
-```bash
-npm install
-npm run dev
+**Excel scale** estimates map scale. In **Setup → Map scale → Excel scale**, choose RS or SS, then match the plot number and Rakba columns. The first worksheet should contain recorded areas in acres. For example, an SS statement could use these columns.
+
+| SS Plot Number | Rakba (Acre) |
+| --- | ---: |
+| 1 | 0.025 |
+| 2 | 0.041 |
+| 3 | 0.018 |
+| 4 | 0.032 |
+| 5 | 0.056 |
+
+Replace the examples with your own records. At least **five distinct, valid matched plot boundaries** must be selected. Review the matches and estimated scale before applying.
+
+**Excel Mapping** reconciles plot records with map geometry. Open it in **Edit PDF**, use the downloadable template, and review the RS number, SS number, target Rakba and proposed boundary for each row. Check suggested matches carefully when the SS number is missing. Apply approved changes in the workspace before exporting.
+
+## Run the published editor locally
+
+From the repository root, use Node.js 22, npm and Python 3.
+
+```sh
+npm run studio
 ```
 
-To run the unit tests (`geometry.js` and `units.js`):
+Open [localhost:8080](http://localhost:8080/). The command serves the bundled editor directly. Opening the HTML file from disk can break module and worker loading.
 
-```bash
-npm test
+## Build, test and deploy
+
+- Edit the current app in [published-studio/dist](published-studio/dist/). The top-level `dist/` is generated and gets replaced on each production build.
+- Run `npm run build` to prepare GitHub Pages. [build-pages.mjs](build-pages.mjs) rewrites asset, worker and offline paths for `/BhuMitra-PDF-Studio/`. Update the base path if you rename the repository.
+- Pushes to `main` trigger the [Pages workflow](.github/workflows/deploy.yml). It installs dependencies, runs the root tests, builds the site and deploys the generated files.
+
+Run these **v63 checks** separately from the repository root.
+
+```sh
+cd published-studio
+node tests/pdf-edit.mjs
+node tests/align.mjs
+node tests/excel-scale.mjs
+node tests/mobile-history.mjs
+node tests/cad.mjs
+node tests/layers.mjs
 ```
 
-To build the production bundle:
+### Earlier Vite app
 
-```bash
-npm run build
-npm run preview
-```
-
-**GitHub Pages URL:** https://omprakashds.github.io/BhuMitra-PDF-Studio/
-
-## Project Structure
-
-```text
-index.html          # Semantic 3-column workbench and dialogs
-src/
-  styles.css        # Vanilla CSS design system and responsive layout
-  main.js           # App state, undo/redo, canvas engine, tool wiring
-  i18n.js           # English / हिन्दी translations
-  units.js          # Land units, laggi presets, converters, shape calculators
-  geometry.js       # Polygon area, centroid, Batwara clipping, snapping
-  sampleData.js     # Preview plot 1747 and two-layer A0 example dataset
-  pdfLoader.js      # Client-side PDF (pdfjs-dist) and image loaders
-  exports.js        # Vector PDF (pdf-lib), PNG, CSV/Excel, print reports
-  storage.js        # LocalStorage recent projects and JSON backup/restore
-```
+The root `index.html`, `src/` and `tests/` belong to the earlier implementation. After `npm ci`, use `npm run dev` to run it, `npm test` for its tests and `npm run build:vite` for its build. Both builds write to the same top-level `dist/` directory. Run `npm run build` last to restore the Pages output.
