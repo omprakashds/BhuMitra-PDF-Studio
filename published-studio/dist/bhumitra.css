@@ -599,8 +599,7 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .site-shell .bm-setup-lock{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin:0 0 12px;padding:6px 10px;border:1px solid #bbbfe2;border-radius:10px;background:#f0f1fd;color:#292a61;font:600 12.5px/1.25 system-ui}
 .site-shell .bm-setup-lock svg{flex:none}
 .site-shell .bm-setup-lock[aria-pressed=true]{background:#fff5dc;color:#854e07;border-color:#d5aa55}
-.site-shell .tool-strip button:is(.bm-plot-lock,.bm-pick){font-size:12px;min-height:44px;line-height:1.15;white-space:normal;padding:3px}
-.site-shell .tool-strip button.bm-plot-lock[aria-pressed=true]{background:#fff5dc;color:#854e07;border:1px solid #d5aa55}
+.site-shell .tool-strip button.bm-pick{font-size:12px;min-height:44px;line-height:1.15;white-space:normal;padding:3px}
 .pdf-dock button[data-id=select][aria-pressed=true]{background:#33367c;color:white}
 .xs-scale[aria-busy=true] [data-k=msg]{display:flex;align-items:center;gap:10px;background:#ebfaf6;color:#075d53;padding:12px;border-radius:10px}
 .xs-scale[aria-busy=true] [data-k=msg]::before{content:"";flex:none;width:18px;height:18px;border:3px solid #abdcd4;border-top-color:#007967;border-radius:50%;animation:xs-spin .75s linear infinite}
@@ -662,3 +661,17 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 @media(min-width:901px) and (min-height:521px){
  .site-shell .map-actions .mobile-opts-btn{display:none!important}
 }
+.wp-actions{display:flex;align-items:center;gap:3px;flex:none}
+.wp-map-actions{padding:2px 3px 2px 9px;background:#eff8f6;border:1px solid #b8ddd5;border-radius:10px}
+.wp-map-actions strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:clamp(52px,calc(100vw - 302px),108px);font-size:13px;color:#174a48;margin-right:3px}
+.map-panel:has(.editing-pdf) .wp-map-actions,.history-strip.pdf-active+.wp-map-actions{display:none}
+.site-shell .wp-actions button.wp-icon{display:grid;place-items:center;padding:0;min-width:35px;height:35px;background:white;color:#363772;border:1px solid #d7deea;border-radius:8px;cursor:pointer}
+.site-shell .wp-actions button.wp-icon:disabled{opacity:.4;cursor:default}
+.site-shell .wp-actions button.wp-delete{color:#b13534}
+.site-shell .wp-actions button.wp-lock{background:#fff5db;color:#795413;border-color:#e6c987}
+.site-shell .wp-actions button.wp-done{background:#007764;color:white}
+.site-shell .wp-actions button.wp-icon:enabled:is(:hover,:focus-visible){outline:2px solid #008573;outline-offset:0}
+.worked .wp-meta{min-width:0}
+.worked .wp-meta small:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.worked .wp-meta small+small{text-align:left;margin-top:2px}
+@media(pointer:coarse),(max-width:780px){.site-shell .wp-actions button.wp-icon{min-width:44px;min-height:44px}}

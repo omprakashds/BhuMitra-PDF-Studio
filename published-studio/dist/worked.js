@@ -89,6 +89,30 @@ const HI_WP={
  'Enter a positive area.':'शून्य से बड़ा रकबा लिखें।',
  'Open on map':'नक्शे पर खोलें'
 };
+const icons={
+ edit:'M4 16l-1 5 5-1L21 7l-4-4L4 16zm10-10 4 4',
+ lock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+ unlock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0 M12 14v3',
+ delete:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+ done:'M4 12l5 5L20 6'
+};
+export function PlotActions({R,plot:p,hi=false,onEdit,lock,remove,map=false,editing=false,busy=false,open=false}){
+ const h=R.createElement;
+ function action(icon,label,run,disabled){
+  const title=label+' · '+p.name;
+  return h('button',{type:'button',className:'wp-icon wp-'+icon,title,'aria-label':title,
+   disabled:busy||disabled,onClick:()=>{if(!busy&&!disabled)run()}},
+   h('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor',strokeWidth:1.9,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:icons[icon]})))
+ }
+ // The icon shows current lock state, the accessible label describes the action.
+ return h('div',{role:'group',className:'wp-actions'+(map?' wp-map-actions':''),'aria-label':(hi?'प्लॉट विकल्प · ':'Plot actions · ')+p.name},
+  map&&h('strong',{title:p.name},String(p.name).match(/(?:^|\s)([०-९0-9]+[a-z]?(?:\/[०-९0-9]+[a-z]?)*)(?:\s*\([^)]*\))?$/i)?.[1]||p.name),
+  action(editing?'done':'edit',editing?(hi?'संपादन समाप्त':'Finish editing'):map?(hi?'नक्शे पर बदलें':'Edit on map'):(hi?'संपादित करें':'Edit'),onEdit,!!p.locked),
+  action(p.locked?'lock':'unlock',p.locked?(hi?'अनलॉक':'Unlock'):(hi?'लॉक':'Lock'),()=>lock(p.id,!p.locked),open),
+  action('delete',hi?'हटाएँ':'Delete',()=>{
+   if(confirm(hi?'काम किए गए प्लॉट से '+p.name+' हटाएँ?':'Delete '+p.name+' from Worked Plots?'))remove(p.id)
+  },!!p.locked))
+}
 export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,focus,remove,lock,rename,editLayer,filter,search,matches,checked,toggle,merge,source,page,lockMap,unit,setUnit,units}){
  const [langTick,bumpLang]=R.useReducer(n=>n+1,0);
  R.useEffect(()=>{
@@ -139,14 +163,16 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
    chosen.length>1&&btn((isHi?'चुने हुए मिलाएँ (':'Merge selected (')+chosen.length+')',()=>{if(confirm(isHi?'चुने हुए प्लॉट को एक सीमा में मिलाएँ?':'Merge the selected plots into one boundary?'))merge()},chosen.length!==checked.length||chosen.some(r=>r.plot.locked)),
    !visible.length&&h('p',null,t(rows.length?'No matching plots.':'Draw a plot or use Add to Plots in Edit PDF.')),
    visible.length>size&&h('div',{className:'wp-line'},btn(t('Previous'),()=>setOffset(start-size),!start),h('span',null,(start+1)+'–'+Math.min(start+size,visible.length)+' / '+visible.length),btn(t('Next'),()=>setOffset(start+size),start+size>=visible.length)),
-   ...visible.slice(start,start+size).map(({plot:p,status,sqm,perimeter})=>h('article',{key:p.id,className:p.id===active?'wp-current':''},
+   ...visible.slice(start,start+size).map(({plot:p,status,sqm})=>h('article',{key:p.id,className:p.id===active?'wp-current':''},
     h('div',{className:'wp-line'},h('input',{type:'checkbox',checked:checked.includes(p.id),disabled:(p.locked&&!checked.includes(p.id))||p.id===open,onChange:()=>toggle(p.id),'aria-label':'Select '+p.name}),
      btn(p.name,()=>focus(p),false,{className:'wp-name',title:t('Open on map')}),h('b',null,dec(sqm))),
-    h('div',{className:'wp-line'},h('small',null,source(p)),h('small',null,(perimeter===null?'—':fmt(perimeter,2)+' m')+' · '+p.points.length+(isHi?' कोने':' corners'))),
-    h('div',{className:'wp-line'},h('small',{className:status==='Geometry checked'?'wp-ok':'wp-warn'},t(status)),btn(t('Edit'),()=>renameId(p.id),p.locked),btn(t(p.locked?'Unlock':'Lock'),()=>lock(p.id,!p.locked),p.id===open),btn(t('Delete'),()=>{if(confirm((isHi?'काम किए गए प्लॉट से हटाएँ: ':'Delete ')+p.name+(isHi?'?':' from Worked Plots?')))remove(p.id)},p.locked,{className:'wp-delete'})),
+    h('div',{className:'wp-line'},
+     h('div',{className:'wp-meta'},h('small',{title:source(p)},source(p)),h('small',{className:status==='Geometry checked'?'wp-ok':'wp-warn'},t(status))),
+     h(PlotActions,{R,plot:p,hi:isHi,onEdit:()=>renameId(renaming===p.id?null:p.id),open:p.id===open,
+      lock:(id,value)=>{renameId(null);lock(id,value)},remove})),
     renaming===p.id&&!p.locked&&h('form',{onSubmit:e=>{e.preventDefault();let data=new FormData(e.currentTarget);rename(p.id,data.get('name').trim()||p.name);editLayer(p.id,data.get('layer').trim());renameId(null)}},
      h('input',{name:'name',maxLength:60,defaultValue:p.name,'aria-label':t('Plot number')}),h('input',{name:'layer',placeholder:t('Layer'),defaultValue:p.layer||'','aria-label':t('Layer')}),
-     h('button',{type:'submit'},t('Save')),btn(t('Cancel'),()=>renameId(null)),btn(t('Edit on map'),()=>focus(p)))
+     h('button',{type:'submit'},t('Save')),btn(t('Cancel'),()=>renameId(null)),btn(t('Edit on map'),()=>{renameId(null);focus(p,true)},!!open))
    ))
   )
  )

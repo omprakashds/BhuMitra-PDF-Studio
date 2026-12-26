@@ -21,3 +21,30 @@ for(const s of ['-2','',0,'NaN','Infinity'])assert.throws(()=>mauja(s,'decimal')
 const original=mauja('22.0000001234567','decimal');
 assert.deepEqual(JSON.parse(JSON.stringify(original)),original);
 console.log('Worked plots, geometry union, limits, units, persistence and progress passed')
+
+import {PlotActions} from '../dist/worked.js';
+const R={createElement:(tag,props,...children)=>({tag,props,children})};
+let calls=[];
+const actions=(locked=false,options={})=>PlotActions({
+ R,plot:{name:'Khesra 102 (red layer)',id:'a',locked},map:true,
+ lock:(...args)=>calls.push(args),onEdit:()=>calls.push('edit'),remove:id=>calls.push(id),...options
+}).children;
+const [label,edit,lock,del]=actions();
+assert.equal(label.children[0],'102');
+assert.equal(edit.props['aria-label'],'Edit on map · Khesra 102 (red layer)');
+assert.equal(actions(false,{editing:true})[1].props.title,'Finish editing · Khesra 102 (red layer)');
+assert(actions(false,{open:true})[2].props.disabled);
+assert(actions(true,{hi:true})[2].props.title.startsWith('अनलॉक'));
+const [,blocked,unlock,noDelete]=actions(true);
+assert(blocked.props.disabled&&noDelete.props.disabled);
+blocked.props.onClick();noDelete.props.onClick();
+assert.deepEqual(calls,[]);
+edit.props.onClick();lock.props.onClick();unlock.props.onClick();
+assert.deepEqual(calls,['edit',['a',true],['a',false]]);
+globalThis.confirm=()=>false;
+del.props.onClick();
+assert.equal(calls.length,3);
+globalThis.confirm=()=>true;
+del.props.onClick();
+assert.equal(calls[3],'a');
+delete globalThis.confirm;
