@@ -1,95 +1,92 @@
 # BhuMitra PDF Studio
 
-[**Open BhuMitra PDF Studio on GitHub Pages**](https://omprakashds.github.io/BhuMitra-PDF-Studio/) · [Original hosted Studio](https://bhumitra-pdf-studio.cladbarracuda32.chatgpt.site/)
+**A browser-based bilingual cadastral survey workspace for PDF and image maps.**
 
-BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
+[![Open the live editor](https://img.shields.io/badge/Open-Live_Editor-007a63)](https://omprakashds.github.io/BhuMitra-PDF-Studio/)
+[![English | हिन्दी](https://img.shields.io/badge/Language-English%20%7C%20हिन्दी-blue)](https://omprakashds.github.io/BhuMitra-PDF-Studio/)
 
-GitHub Pages runs the **v68 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+[**Launch BhuMitra PDF Studio**](https://omprakashds.github.io/BhuMitra-PDF-Studio/)
 
-## Start with a map
+BhuMitra helps survey and land-record users open local map sheets, trace or edit plot boundaries, measure areas, reconcile RS and SS records, divide plots, and export scale-aware results. It runs directly in the browser and supports English and हिन्दी.
 
-1. In **Setup**, open a PDF or choose **Try a two-layer A0 example**. Use **Map sheets → Manage PDF layers** to check visibility and locks.
-2. In **Map scale**, verify the scale before measuring. Use **Known area** for a reference plot, **Calibrate** for a known distance, or **Custom** for a scale ratio. Presets are under **Other**. An assumed scale can give inaccurate areas.
-3. Use **Draw** or **Auto-detect** to trace a plot. For existing vector lines and labels, choose **Edit PDF → PDF select**. Select a closed boundary and use **Add to Plots** to put it in the register.
-4. **Pan** moves the view. Choose **Select** to edit a worked plot or toggle **PDF select** to pick PDF objects. Tap **Lock** on a selected plot to protect its shared edges. Use **Setup → Boundary lock** to limit editing to a plot or the whole Mauja.
-5. Open **Worked Plots** to search, review and lock plots. **Set Mauja Area** accepts decimal or km² and shows worked area, remaining area and completion.
-6. Choose **Vector PDF** to export one or more layers. For a dense area, select a print boundary and a scale such as **1:1000** or **1:4000**. Choose A0 if needed and print at actual size. Check a known distance on the print.
+## What you can do
 
-Vector artwork stays sharp when enlarged. Scanned pages retain their source resolution. Check detected outlines and OCR labels against the original sheet before relying on measurements.
+- Open PDF, JPG, and PNG maps; edit PDF layers and custom text
+- Calibrate scale by preset, custom ratio, known area, known distance, or Excel-derived measurements
+- Draw, trace, select, move, reshape, offset, snap, and merge plot boundaries
+- Measure plot area and perimeter with Decimal, Acre, Bigha, Katha, Dhur, and other supported units
+- Divide a plot with Batwara or draw-and-split workflows
+- Compare and reconcile Red (RS) and Blue (SS) survey layers
+- Import Excel/CSV plot records and map them to sheet geometry
+- Detect text with OCR, verify labels, and search plots across loaded layers
+- Export vector PDFs, PNG maps and area cards, Excel registers, Word reports, and JSON backups
+- Work offline after loading the published app; project files and backups stay local
 
-## Editing and survey tools
+> Measurements and automated matches are assists, not a substitute for field verification or an official land record.
 
-| Task | Where to find it |
+## Quick start
+
+1. Open the [live editor](https://omprakashds.github.io/BhuMitra-PDF-Studio/) or run it locally.
+2. Choose **Try a two-layer A0 example** or open your own PDF/image map.
+3. Confirm the map scale with a preset, calibration, known area, or Excel scale.
+4. Use **Draw**, **Auto-detect**, or **Edit PDF → PDF select** to add plot boundaries.
+5. Review the worked plots, apply survey tools, and export the required PDF or spreadsheet.
+
+The app can open PDF layers and additional local image/PDF sheets. Map measurements depend on the selected scale, and vector artwork remains editable in supported exports.
+
+## Main workflows
+
+| Workflow | How it works |
 | --- | --- |
-| Adjust a boundary | In **Edit PDF**, drag a corner to move it or a midpoint to create two straight segments. **Delete point** reconnects the adjacent vertices. |
-| Edit linework | Use **Draw line**, **Line tools** or **Offset**. Open **More** for Ortho, snapping, exact length and the selection filter. |
-| Compare surveys | Use **RS → SS** to compare older Red boundaries with current Blue plots. Open **Align to red** to reveal **Auto-align**. |
-| Retain or merge plots | In **Plot Studio**, review the selected outlines and proposed numbering before confirming. |
-| Divide a plot | Select a plot and open **Batwara** from the map tools. Review the proposed pieces before applying. |
-| Undo or redo | The top controls follow the active mode. **Map** affects plot edits, **PDF** affects layer edits and **Line** affects points in the current drawing. |
+| Measure a plot | Select a closed boundary and review its area, perimeter, and unit conversion. |
+| Calibrate scale | Use a known distance or area, or match Excel recorded areas to detected plot boundaries. |
+| Divide land | Use Batwara or split by a finished boundary line, then review each piece before applying it. |
+| Reconcile RS to SS | Compare older red boundaries with blue/current plots, review proposed matches, and apply approved changes. |
+| Retain plot neighbours | Keep a retained RS outline and inspect affected neighbours, shared edges, and label changes before confirmation. |
+| Export | Choose a print size and scale, then generate a vector PDF or export a spreadsheet, report, PNG, or backup. |
 
-**Align to red** suggests matching red edges only while the tool is open. Ordinary PDF drags remain free unless you deliberately enable a CAD constraint. Worked Plots shows 50 rows per page. Search and totals still use the full register.
+Undo and redo follow the active editing mode: plot changes, PDF/layer changes, and line-point changes are kept separately.
 
-## Measure during PDF edits
+## Privacy and public edition
 
-Select a closed vector boundary to see its area in decimal. Drag a corner to compare the new area with the starting area. If the scale is missing or unconfirmed, use **Set scale**. Pixel measurements are shown until calibration. Excel-derived areas are marked approximate.
+GitHub Pages serves the public Studio build from [`published-studio/dist`](published-studio/dist/). It uses local map files and local browser storage and does not require an account.
 
-To measure a division, use **Draw line** on the boundary layer. Reach or cross both sides of the plot and press **Finish line**. The editor lists the parts and their combined area when they form a complete partition. Select a part to highlight it and use **Add to Plots** to keep an editable copy. A line ending short of a boundary does not create a closed piece. Batwara previews show the area of each proposed piece. Screen labels are not added to the exported PDF.
+The public edition does not include the bundled cadastral sheets, private survey directory, pre-indexed plot outlines, live GPS, georeferencing, satellite imagery, or the online map library.
 
-## Retain an RS plot and close its neighbours
+## Run locally
 
-Choose **Edit PDF → Plot Studio → RS**, enter one plot number and choose **Retain unchanged**. In Excel Mapping, use **Retain RS** on the current row. Choose **Keep RS only** if you want to preserve the Red reference without changing Blue.
+Requirements:
 
-When copying an RS outline onto Blue, review the highlighted neighbours and expand **Neighbour areas** to compare their areas. Shared edges follow the exact bends of the RS outline. One shared vector edge can belong to two closed plots. Short, unambiguous loose ends can be joined to the outline. Check any proposed label moves or new SS numbers. Original Excel rows are preserved.
+- Node.js 22
+- npm
+- Python 3
 
-Choose **Confirm and apply** to save the reviewed changes together. **Cancel** leaves the map unchanged. PDF Undo restores the earlier linework and labels. If an outline would create a hole, an ambiguous split, a dangling line or a conflict with a retained SS, review the affected lines before proceeding. This check runs on new operations and does not silently rewrite past projects.
-
-## Excel scale and Excel Mapping
-
-**Excel scale** estimates map scale. In **Setup → Map scale → Excel scale**, choose RS or SS, then match the plot number and Rakba columns. The first worksheet should contain recorded areas in acres. For example, an SS statement could use these columns.
-
-| SS Plot Number | Rakba (Acre) |
-| --- | ---: |
-| 1 | 0.025 |
-| 2 | 0.041 |
-| 3 | 0.018 |
-| 4 | 0.032 |
-| 5 | 0.056 |
-
-Use one row per plot. Excel scale matches only numbers detected on the chosen layer, even when rows are out of order. It stops after finding every detected number, so later duplicates are not checked. If a number is missing, the scan continues to the end. The progress indicator shows the current task and the review lists up to 100 rows per page. Changing the layer or columns restarts matching.
-
-Replace the examples with your own records. At least **five distinct, valid matched plot boundaries** must be selected. Review the matches and estimated scale before applying.
-
-**Excel Mapping** reconciles plot records with map geometry. Open it in **Edit PDF**, use the downloadable template, and review the RS number, SS number, target Rakba and proposed boundary for each row. Check suggested matches carefully when the SS number is missing. Apply approved changes in the workspace before exporting.
-
-## Run the published editor locally
-
-From the repository root, use Node.js 22, npm and Python 3.
-
-```sh
+```bash
+npm ci
 npm run studio
 ```
 
-Open [localhost:8080](http://localhost:8080/). The command serves the bundled editor directly. Opening the HTML file from disk can break module and worker loading.
+Open <http://localhost:8080/>.
 
-## Build, test and deploy
+Serving through HTTP is recommended: opening `index.html` directly may prevent module and worker loading.
 
-- Edit the current app in [published-studio/dist](published-studio/dist/). The top-level `dist/` is generated and gets replaced on each production build.
-- Run `npm run build` to prepare GitHub Pages. [build-pages.mjs](build-pages.mjs) rewrites asset, worker and offline paths for `/BhuMitra-PDF-Studio/`. Update the base path if you rename the repository.
-- Pushes to `main` trigger the [Pages workflow](.github/workflows/deploy.yml). It installs dependencies, runs both the original tests and Studio tests, builds the site and deploys the generated files.
+## Development
 
-Run `npm run test:studio` for the Studio suite or choose individual checks from the repository root.
+The production Pages build uses the bundled Studio under [`published-studio/dist`](published-studio/dist/).
 
-```sh
-cd published-studio
-node tests/pdf-edit.mjs
-node tests/align.mjs
-node tests/excel-scale.mjs
-node tests/mobile-history.mjs
-node tests/cad.mjs
-node tests/layers.mjs
+```bash
+npm run build       # Build GitHub Pages output into dist/
+npm run test:studio # Run the browser/editor regression suite
+npm test            # Run root unit tests and the Studio suite
 ```
 
-### Earlier Vite app
+To edit the earlier Vite implementation:
 
-The root `index.html`, `src/` and `tests/` belong to the earlier implementation. After `npm ci`, use `npm run dev` to run it, `npm test` for both test suites and `npm run build:vite` for its build. Both builds write to the same top-level `dist/` directory. Run `npm run build` last to restore the Pages output.
+```bash
+npm run dev
+npm run build:vite
+```
+
+Both builds write to `dist/`; run `npm run build` last when preparing the GitHub Pages output.
+
+The [`build-pages.mjs`](build-pages.mjs) script rewrites assets and module paths for `/BhuMitra-PDF-Studio/`. Pushes to `main` run [the Pages workflow](.github/workflows/deploy.yml), test the code, build the site, and deploy it.
