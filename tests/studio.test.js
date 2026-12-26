@@ -21,7 +21,7 @@ import {
 } from '../src/excelUtils.js';
 import { polygonAreaPx, polygonCentroid, feetPerPixelFromScale } from '../src/geometry.js';
 import { sqFtToArea } from '../src/units.js';
-import { serializeProject } from '../src/storage.js';
+import { serializeProject, formatStorageUsageSummary } from '../src/storage.js';
 
 const cfg = {
   sqftPerKatha: 1901.25,
@@ -256,3 +256,20 @@ test('matchBlankSsRowsByRakba matches blank SS rows by closest area and skips na
   assert.equal(res[0].matchedSs, '102');
   assert.equal(res[0].exceedsGuardrail, false);
 });
+
+test('formatStorageUsageSummary formats used/quota percentage and fallback cleanly', () => {
+  const withQuota = formatStorageUsageSummary({ usage: 2 * 1024 * 1024, quota: 100 * 1024 * 1024 });
+  assert.equal(withQuota.pct, 2);
+  assert.equal(withQuota.label, 'Storage: 2.00 MB / 100.00 MB (2.0%)');
+
+  const tiny = formatStorageUsageSummary({ usage: 1024, quota: 500 * 1024 * 1024 });
+  assert.ok(tiny.label.includes('<0.1%'));
+
+  const noQuota = formatStorageUsageSummary({ usage: 5120, quota: 0 });
+  assert.equal(noQuota.pct, 0);
+  assert.equal(noQuota.label, 'Storage: 5.0 KB saved locally');
+
+  const snap = serializeProject({ projectId: 't1', projectName: 'Test', projectThumbnail: 'data:image/jpeg;base64,abc', sheets: [] });
+  assert.equal(snap.thumbnail, 'data:image/jpeg;base64,abc');
+});
+

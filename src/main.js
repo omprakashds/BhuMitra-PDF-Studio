@@ -58,6 +58,7 @@ import {
   saveRecentProject,
   deleteRecentProject,
   estimateStorageLabel,
+  estimateStorageDetails,
   estimateTotalStorageLabel,
   clearActiveWorkspace,
   saveActiveWorkspace,
@@ -241,12 +242,36 @@ function redo() {
 
 let idbSaveTimer = null;
 
+function captureMapThumbnail() {
+  try {
+    if (!canvas || !canvas.width || !canvas.height) return '';
+    const tw = 112;
+    const th = 76;
+    const off = document.createElement('canvas');
+    off.width = tw;
+    off.height = th;
+    const octx = off.getContext('2d');
+    if (!octx) return '';
+    octx.fillStyle = '#ece7db';
+    octx.fillRect(0, 0, tw, th);
+    const scale = Math.max(tw / canvas.width, th / canvas.height);
+    const dw = canvas.width * scale;
+    const dh = canvas.height * scale;
+    octx.drawImage(canvas, (tw - dw) / 2, (th - dh) / 2, dw, dh);
+    return off.toDataURL('image/jpeg', 0.6);
+  } catch {
+    return '';
+  }
+}
+
 function flushPersist() {
   if (idbSaveTimer) {
     clearTimeout(idbSaveTimer);
     idbSaveTimer = null;
   }
   if (!state.mapLoaded) return;
+  const thumb = captureMapThumbnail();
+  if (thumb) state.projectThumbnail = thumb;
   saveRecentProject(state);
   void saveActiveWorkspace(state);
   state.recentProjects = loadRecentProjects();
@@ -2397,12 +2422,25 @@ function renderSurveyTab() {
   }
 }
 
+function formatSavedTimeShort(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  return sameDay
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
 function renderRecentProjects() {
   $('recentCountMeta').textContent = String(state.recentProjects.length);
-  $('storageMetaText').textContent = `Saved projects take ${estimateStorageLabel()} in this browser`;
-  void estimateTotalStorageLabel().then((lbl) => {
+  $('storageMetaText').textContent = `Storage: ${estimateStorageLabel()} saved locally`;
+  void estimateStorageDetails().then((details) => {
     const el = $('storageMetaText');
-    if (el) el.textContent = `Saved data: ${lbl} in this browser (PDFs stay across tabs)`;
+    const bar = $('storageBarFill');
+    if (el) el.textContent = `${details.label} · PDFs kept across tabs`;
+    if (bar) bar.style.width = `${details.quota > 0 ? Math.max(2, Math.min(100, details.pct)) : 0}%`;
   });
   const list = $('recentProjectsList');
   list.innerHTML = '';
@@ -2413,8 +2451,32 @@ function renderRecentProjects() {
   for (const r of state.recentProjects) {
     const item = document.createElement('div');
     item.className = 'recent-item';
+
+    if (r.thumbnail) {
+      const img = document.createElement('img');
+      img.className = 'recent-thumb';
+      img.src = r.thumbnail;
+      img.alt = '';
+      item.append(img);
+    } else {
+      const ph = document.createElement('div');
+      ph.className = 'recent-thumb-empty';
+      ph.textContent = 'PDF';
+      item.append(ph);
+    }
+
     const info = document.createElement('div');
-    info.innerHTML = `<strong>${r.name}</strong><div class="muted">${r.plotCount} plots · 1:${r.scaleDenom}</div>`;
+    info.className = 'recent-item-body';
+    const title = document.createElement('strong');
+    title.className = 'recent-item-title';
+    title.textContent = r.name || 'Untitled project';
+    title.title = r.name || 'Untitled project';
+    const meta = document.createElement('div');
+    meta.className = 'recent-item-meta';
+    const when = formatSavedTimeShort(r.savedAt);
+    meta.textContent = `${r.plotCount || 0} plots · 1:${r.scaleDenom || 3960}${when ? ` · ${when}` : ''}`;
+    info.append(title, meta);
+
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'plot-action-btn';

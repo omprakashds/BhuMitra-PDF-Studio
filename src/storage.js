@@ -208,6 +208,11 @@ export function saveRecentProject(project) {
 
     // Keep compact metadata + snapshot in localStorage (safe within 5 MB quota)
     const compactSnap = serializeProject(project, { full: false });
+    const thumbnail = typeof project.projectThumbnail === 'string'
+      ? project.projectThumbnail
+      : typeof project.thumbnail === 'string'
+        ? project.thumbnail
+        : '';
     const list = loadRecentProjects().filter((p) => p.id && p.id !== id);
     list.unshift({
       id,
@@ -215,6 +220,7 @@ export function saveRecentProject(project) {
       savedAt: new Date().toISOString(),
       plotCount: (project.plots || []).length,
       scaleDenom: project.scaleDenom,
+      thumbnail,
       hasIdbFull: true,
       snapshot: compactSnap,
     });
@@ -229,6 +235,7 @@ export function saveRecentProject(project) {
         savedAt: item.savedAt,
         plotCount: item.plotCount,
         scaleDenom: item.scaleDenom,
+        thumbnail: item.thumbnail || '',
         hasIdbFull: true,
       }));
       localStorage.setItem(RECENT_KEY, JSON.stringify(metaOnly));
@@ -262,7 +269,7 @@ export function formatBytesLabel(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function estimateStorageLabel() {
+export function estimateLocalStorageBytes() {
   try {
     let bytes = 0;
     for (let i = 0; i < localStorage.length; i++) {
@@ -270,24 +277,53 @@ export function estimateStorageLabel() {
       const v = localStorage.getItem(k);
       bytes += (k.length + (v ? v.length : 0)) * 2;
     }
-    return formatBytesLabel(bytes);
+    return bytes;
   } catch {
-    return '0 KB';
+    return 0;
   }
 }
 
-export async function estimateTotalStorageLabel() {
+export function estimateStorageLabel() {
+  return formatBytesLabel(estimateLocalStorageBytes());
+}
+
+export function formatStorageUsageSummary({ usage = 0, quota = 0 } = {}) {
+  const usedLabel = formatBytesLabel(usage);
+  if (Number.isFinite(quota) && quota > 0) {
+    const pct = Math.max(0, Math.min(100, (usage / quota) * 100));
+    const pctStr = pct > 0 && pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
+    return {
+      usage,
+      quota,
+      pct,
+      label: `Storage: ${usedLabel} / ${formatBytesLabel(quota)} (${pctStr})`,
+    };
+  }
+  return {
+    usage,
+    quota: 0,
+    pct: 0,
+    label: `Storage: ${usedLabel} saved locally`,
+  };
+}
+
+export async function estimateStorageDetails() {
   try {
     if (typeof navigator !== 'undefined' && navigator.storage && navigator.storage.estimate) {
       const est = await navigator.storage.estimate();
       if (est && Number.isFinite(est.usage)) {
-        return formatBytesLabel(est.usage);
+        return formatStorageUsageSummary({ usage: est.usage, quota: est.quota || 0 });
       }
     }
   } catch {
     // Fallback below
   }
-  return estimateStorageLabel();
+  return formatStorageUsageSummary({ usage: estimateLocalStorageBytes(), quota: 0 });
+}
+
+export async function estimateTotalStorageLabel() {
+  const details = await estimateStorageDetails();
+  return formatBytesLabel(details.usage);
 }
 
 export function clearAutosave() {
@@ -360,6 +396,7 @@ export function serializeProject(state, opts = {}) {
     id: state.projectId || state.id || `proj-${Date.now()}`,
     name: state.projectName || state.name || 'Untitled project',
     projectNotes: state.projectNotes || '',
+    thumbnail: state.projectThumbnail || state.thumbnail || '',
     lang: state.lang || 'en',
     savedAt: new Date().toISOString(),
     scaleDenom: state.scaleDenom,

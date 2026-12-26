@@ -845,23 +845,84 @@ select:focus-visible {
 }
 
 /* Recent projects list */
+.storage-bar-track {
+  height: 5px;
+  width: 100%;
+  background: var(--line-soft);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.storage-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--green), var(--accent));
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
 .recent-item {
   border: 1px solid var(--line-soft);
   border-radius: 8px;
-  padding: 7px 9px;
+  padding: 6px 8px;
   font-size: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-}
-
-.recent-item {
+  gap: 8px;
   cursor: pointer;
 }
 
 .recent-item:hover {
   background: var(--paper);
+}
+
+.recent-thumb,
+.recent-thumb-empty {
+  width: 52px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid var(--line-soft);
+  background: #f3efe6;
+}
+
+.recent-thumb {
+  object-fit: cover;
+  display: block;
+}
+
+.recent-thumb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.recent-item-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.recent-item-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-item-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Center Map Panel */
