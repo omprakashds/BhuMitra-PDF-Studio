@@ -6,10 +6,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node build-pages.mjs",
     "preview": "vite preview",
     "test": "node --test tests/*.test.js",
-    "studio": "python3 -m http.server 8080 --bind 127.0.0.1 --directory published-studio/dist"
+    "studio": "python3 -m http.server 8080 --bind 127.0.0.1 --directory published-studio/dist",
+    "build:vite": "vite build"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
