@@ -1864,10 +1864,8 @@ function buildPlotCardEl(p, ftPerPx) {
     }),
   );
   const statusSel = document.createElement('select');
-  statusSel.className = 'select-xs';
+  statusSel.className = 'select-xs plot-status-select';
   statusSel.title = 'Plot status';
-  statusSel.style.marginLeft = 'auto';
-  statusSel.style.fontSize = '10.5px';
   ['unreviewed', 'unchanged', 'modified', 'new', 'split', 'merged', 'needs verification', 'completed'].forEach((st) => {
     statusSel.add(new Option(st, st));
   });
