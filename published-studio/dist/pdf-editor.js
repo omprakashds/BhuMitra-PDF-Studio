@@ -20,7 +20,6 @@ import {magnifier,drawPin,navigation} from './precision.js';
 import {constrain,targets,setCad} from './cad.js';
 import {sheetDistance,closestEdge,sideOf,inside,createOffset} from './pdf-offset.js';
 import {validLoop,renderer,commitText,commitVertex,length,area,nodeId,ringFor,pick,projectPoint,edges} from './pdf-objects.js';
-import {showPrint} from './studio.js';
 export async function editPdf({page,layers,live,startOffset=false,startExcelScale=false,startLayers=false}){
  const prior=document.querySelector('.pdf-dock');
  if(prior){if(startExcelScale)prior.openExcelScale?.();else if(startLayers)prior.manageLayers?.();else prior.resume(startOffset);return}
@@ -31,7 +30,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  dialog.setAttribute('role','region');dialog.setAttribute('aria-label','Edit PDF layer');
  dialog.innerHTML=`
  <section><button data-id="select">PDF select</button><button data-id="drawLine" aria-pressed="false">Draw line</button><button data-id="newLabel" aria-pressed="false">+ Text</button><label>Layer <select data-id="layer"></select></label>
- <select data-id="workTool" aria-label="Line tools"><option value="">Line tools</option><option>Trim</option><option>Extend</option><option>Break</option><option>Join</option><option>Repair gaps</option><option>Explode</option><option>Window</option><option>Delete</option></select><button data-id="offset" aria-pressed="false">Offset</button><button data-id="reset">Reset object</button><button data-id="download" title="Export selected layers or the full page">Vector PDF</button></section>
+ <select data-id="workTool" aria-label="Line tools"><option value="">Line tools</option><option>Trim</option><option>Extend</option><option>Break</option><option>Join</option><option>Repair gaps</option><option>Explode</option><option>Window</option><option>Delete</option></select><button data-id="offset" aria-pressed="false">Offset</button><button data-id="reset">Reset object</button></section>
  <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><button data-id="cad">Modify</button><button data-id="more" aria-expanded="false" aria-controls="pdf-more" title="Pick filter, plots and CAD settings">More ▾</button><button data-id="save">Close editor</button><strong data-id="area">Reading PDF…</strong></section>
  <section data-id="drawBar" hidden><b data-id="lineLayer"></b><button class="apply" data-id="finishLine">Finish line</button><button class="apply" data-id="closeLine">Close boundary</button><button data-id="cancelLine">Cancel</button></section>
  <section data-id="penBar" hidden><b data-id="penTool">Draw</b><select data-id="penMode" aria-label="Line style"><option value="match">Match layer</option><option value="own">Independent</option></select><label>Ink <input type="color" data-id="lineInk"></label><label>Width <input type="number" min="0.01" max="10" step="any" data-id="lineWidth"> mm</label><small data-id="fallback" hidden>Default width · no stroke sampled</small></section>
@@ -1220,10 +1219,6 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    return
   }
   drag=null;commit(next)
- };
- $('download').onclick=()=>{
-  if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text)updateText();
-  showPrint(page,changes,$('layer').value,live,ring)
  };
  let pendingRender;
  function persist(next){
