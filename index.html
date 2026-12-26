@@ -1033,6 +1033,10 @@
         <button type="button" class="btn-soft btn-xs" id="exScaleTemplateBtn">Excel template ↓</button>
       </div>
       <div id="exScaleMapCols" class="field-grid-2" style="margin-top:10px;" hidden>
+        <div style="grid-column:1 / -1;">
+          <label class="field-label" for="exScaleSheetSelect">Worksheet</label>
+          <select id="exScaleSheetSelect" class="select-input"></select>
+        </div>
         <div>
           <label class="field-label" for="exScalePlotCol">Plot column</label>
           <select id="exScalePlotCol" class="select-input"></select>
@@ -1168,6 +1172,7 @@
         </table>
       </div>
       <div class="field-grid-2" id="emColSelects" hidden style="margin-bottom:8px;">
+        <div style="grid-column:1 / -1;"><label class="field-label" for="emSheetSelect">Worksheet</label><select id="emSheetSelect" class="select-input"></select></div>
         <div><label class="field-label" for="emRsLayerSelect">RS boundary layer</label><select id="emRsLayerSelect" class="select-input"></select></div>
         <div><label class="field-label" for="emUnitSelect">Rakba unit</label><select id="emUnitSelect" class="select-input"></select></div>
         <div><label class="field-label" for="emRsPlotCol">RS Plot / KID</label><select id="emRsPlotCol" class="select-input"></select></div>

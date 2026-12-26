@@ -434,3 +434,53 @@ export function applyTransformToPolygons(plots, transform) {
     return { ...p, pts, bbox: polygonBounds(pts) };
   });
 }
+
+// Match Excel rows where SS Plot is blank by closest map Rakba within the available SS polygons.
+export function matchBlankSsRowsByRakba(
+  excelRows,
+  { rsPlotCol, ssPlotCol, ssRakbaCol },
+  ssPlots,
+  rakbaUnit,
+  scaleDenom,
+  unitCfg,
+) {
+  if (!ssRakbaCol || !ssPlots?.length) return [];
+  const ftPerPx = feetPerPixelFromScale(scaleDenom);
+  const used = new Set();
+  const ssEntries = ssPlots.map((p, idx) => ({
+    idx,
+    name: p.name,
+    pts: p.pts,
+    mapDec: sqFtToArea(polygonAreaPx(p.pts) * ftPerPx * ftPerPx, 'decimal', unitCfg),
+  }));
+
+  const matches = [];
+  for (const r of excelRows || []) {
+    const ssId = String(r[ssPlotCol] ?? '').trim();
+    const rawRakba = parseFloat(String(r[ssRakbaCol] ?? '').replace(/[^0-9.]/g, ''));
+    if (ssId || !(rawRakba > 0)) continue;
+    const targetDec = sqFtToArea(areaToSqFt(rawRakba, rakbaUnit || 'decimal', unitCfg), 'decimal', unitCfg);
+    let best = null;
+    let bestDiff = Infinity;
+    for (const s of ssEntries) {
+      if (used.has(s.idx)) continue;
+      const diff = Math.abs(s.mapDec - targetDec);
+      if (diff < bestDiff) { bestDiff = diff; best = s; }
+    }
+    if (best) {
+      used.add(best.idx);
+      const pct = targetDec > 0 ? ((best.mapDec - targetDec) / targetDec) * 100 : 0;
+      matches.push({
+        rsName: String(r[rsPlotCol] ?? '—').trim() || '—',
+        matchedSs: best.name,
+        targetDec,
+        mapDec: best.mapDec,
+        deltaDec: best.mapDec - targetDec,
+        deltaPct: pct,
+        exceedsGuardrail: Math.abs(best.mapDec - targetDec) > 0.99 || Math.abs(pct) > 5,
+        pts: best.pts,
+      });
+    }
+  }
+  return matches;
+}

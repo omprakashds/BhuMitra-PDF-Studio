@@ -12,6 +12,7 @@ import {
   computeEndpointPairTransform,
   applyTransformToPolygons,
   planExcelRakbaAdjustments,
+  matchBlankSsRowsByRakba,
 } from '../src/reconcile.js';
 import {
   autoMapColumns,
@@ -227,4 +228,31 @@ test('computeEndpointPairTransform aligns anchors rigidly and with optional scal
   const out = applyTransformToPolygons(src, sim);
   assert.equal(src[0].pts[0].x, 10); // immutable source
   assert.ok(Math.abs(out[0].pts[0].x - 50) < 1e-6 && Math.abs(out[0].pts[0].y - 80) < 1e-6);
+});
+
+test('matchBlankSsRowsByRakba matches blank SS rows by closest area and skips named SS rows', () => {
+  const ftPerPx = feetPerPixelFromScale(3960);
+  const sqDecSmall = sqFtToArea(polygonAreaPx(rsSquare) * ftPerPx * ftPerPx, 'decimal', cfg);
+  const bigSquare = [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }];
+  const sqDecBig = sqFtToArea(polygonAreaPx(bigSquare) * ftPerPx * ftPerPx, 'decimal', cfg);
+
+  const ssPlots = [
+    { name: '101', pts: rsSquare },
+    { name: '102', pts: bigSquare },
+  ];
+  const rows = [
+    { RS: '1', SS: '101', SSRakba: sqDecSmall },
+    { RS: '1', SS: '', SSRakba: sqDecBig - 0.5 }, // blank -> should match 102
+  ];
+  const res = matchBlankSsRowsByRakba(
+    rows,
+    { rsPlotCol: 'RS', ssPlotCol: 'SS', ssRakbaCol: 'SSRakba' },
+    ssPlots,
+    'decimal',
+    3960,
+    cfg,
+  );
+  assert.equal(res.length, 1);
+  assert.equal(res[0].matchedSs, '102');
+  assert.equal(res[0].exceedsGuardrail, false);
 });

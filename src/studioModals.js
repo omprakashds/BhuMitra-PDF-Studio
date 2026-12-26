@@ -25,6 +25,7 @@ import {
   computeEndpointPairTransform,
   applyTransformToPolygons,
   planExcelRakbaAdjustments,
+  matchBlankSsRowsByRakba,
 } from './reconcile.js';
 import {
   parseSpreadsheetFile,
@@ -658,8 +659,12 @@ export function initStudioModals(ctx) {
     $('plotStudioDialog').close();
   });
 
-  // ---------- 6. Excel Mapping Modal (Rakba-driven geometry adjustment) ----------
+  // ---------- 6. Excel Mapping Modal (Rakba-driven geometry adjustment + Worksheet selector + Blank-SS matching) ----------
   let lastEmActions = [];
+  let lastBlankMatches = [];
+  let emSourceFile = null;
+  let exScaleSourceFile = null;
+
   function renderEmTable() {
     const wrap = $('emTableWrap');
     const sumRow = $('emSummaryRow');
@@ -669,26 +674,53 @@ export function initStudioModals(ctx) {
       $('emApplyAdjBtn').disabled = true;
       return;
     }
-    const rsL = getAllLayers().find((l) => l.id === $('emRsLayerSelect').value) || getAllLayers()[0];
+    const { rs: pairRs, ss: pairSs } = getRsSsPair();
+    const rsL = getAllLayers().find((l) => l.id === $('emRsLayerSelect').value) || pairRs || getAllLayers()[0];
     const rsC = $('emRsPlotCol').value;
     const rsR = $('emRsRakbaCol').value;
+    const ssC = $('emSsPlotCol').value;
+    const ssR = $('emSsRakbaCol').value;
     const unit = $('emUnitSelect').value || 'decimal';
-    const tol = parseFloat($('emTolInput').value) || 1.0;
+    const tol = parseFloat($('emTolInput').value) || 0.99;
 
     if (rsL && rsC && rsR) {
       lastEmActions = planExcelRakbaAdjustments(rsL.plots, emParsed.rows, rsC, rsR, unit, state.scaleDenom, state.units, tol);
+      lastBlankMatches = ssR && pairSs?.plots?.length
+        ? matchBlankSsRowsByRakba(emParsed.rows, { rsPlotCol: rsC, ssPlotCol: ssC, ssRakbaCol: ssR }, pairSs.plots, unit, state.scaleDenom, state.units)
+        : [];
+
       const counts = {};
-      lastEmActions.forEach((a) => { counts[a.action] = (counts[a.action] || 0) + 1; });
-      sumRow.innerHTML = Object.entries(counts)
-        .map(([k, v]) => `<span class="cat-pill ${k === 'Matched' ? 'ok' : k === 'Create split plot' ? 'sub' : 'merge'}">${k}: ${v}</span>`)
-        .join('');
+      let warnCount = 0;
+      lastEmActions.forEach((a) => {
+        counts[a.action] = (counts[a.action] || 0) + 1;
+        if (a.exceedsGuardrail) warnCount++;
+      });
+      const pills = Object.entries(counts)
+        .map(([k, v]) => `<span class="cat-pill ${k === 'Matched' ? 'ok' : k === 'Create split plot' ? 'sub' : 'merge'}">${k}: ${v}</span>`);
+      if (lastBlankMatches.length) pills.push(`<span class="cat-pill ok">Blank-SS Rakba matches: ${lastBlankMatches.length}</span>`);
+      if (warnCount > 0) pills.push(`<span class="cat-pill" style="background:#fee2e2;color:#991b1b;">⚠ Guardrail (&gt;0.99 dec / &gt;5%): ${warnCount}</span>`);
+      sumRow.innerHTML = pills.join('');
+
       const actionable = lastEmActions.filter((a) => a.adjustedPts).length;
       $('emApplyAdjBtn').disabled = actionable === 0;
-      if (lastEmActions.length) {
-        wrap.innerHTML = `<table class="conv-table"><thead><tr><th>RS</th><th>Map (dec)</th><th>Excel (dec)</th><th>Action</th></tr></thead><tbody>${lastEmActions
+      if (lastEmActions.length || lastBlankMatches.length) {
+        const rsRows = lastEmActions
           .slice(0, 50)
-          .map((a) => `<tr><td><strong>${escapeHtml(a.name)}</strong></td><td>${a.mapDec.toFixed(2)}</td><td>${a.excelDec.toFixed(2)}</td><td><span class="cat-pill ${a.action === 'Matched' ? 'ok' : a.action === 'Create split plot' ? 'sub' : 'merge'}">${a.action}</span><div class="muted" style="font-size:10.5px;">${escapeHtml(a.detail)}</div></td></tr>`)
-          .join('')}</tbody></table>`;
+          .map((a, idx) => {
+            const warn = a.exceedsGuardrail
+              ? ' <span class="cat-pill" style="background:#fee2e2;color:#991b1b;font-size:10px;">⚠ Guardrail</span>'
+              : '';
+            const chk = a.adjustedPts
+              ? `<input type="checkbox" class="em-approve-chk" data-idx="${idx}" checked title="Approve proposal" />`
+              : '';
+            return `<tr><td>${chk}</td><td><strong>${escapeHtml(a.name)}</strong></td><td>${a.mapDec.toFixed(2)}</td><td>${a.excelDec.toFixed(2)}</td><td><span class="cat-pill ${a.action === 'Matched' ? 'ok' : a.action === 'Create split plot' ? 'sub' : 'merge'}">${a.action}</span>${warn}<div class="muted" style="font-size:10.5px;">${escapeHtml(a.detail)}</div></td></tr>`;
+          })
+          .join('');
+        const blankRows = lastBlankMatches
+          .slice(0, 25)
+          .map((m) => `<tr><td>✓</td><td><strong>RS ${escapeHtml(m.rsName)} → SS ${escapeHtml(m.matchedSs)}</strong></td><td>${m.mapDec.toFixed(2)}</td><td>${m.targetDec.toFixed(2)}</td><td><span class="cat-pill ok">Rakba match</span>${m.exceedsGuardrail ? ' <span class="cat-pill" style="background:#fee2e2;color:#991b1b;font-size:10px;">⚠ Guardrail</span>' : ''}<div class="muted" style="font-size:10.5px;">Blank SS matched by closest Rakba (${m.deltaDec >= 0 ? '+' : ''}${m.deltaDec.toFixed(2)} dec)</div></td></tr>`)
+          .join('');
+        wrap.innerHTML = `<table class="conv-table"><thead><tr><th>OK</th><th>Plot</th><th>Map</th><th>Excel</th><th>Proposal</th></tr></thead><tbody>${rsRows}${blankRows}</tbody></table>`;
         return;
       }
     }
@@ -699,6 +731,26 @@ export function initStudioModals(ctx) {
       .map((r) => `<tr><td>${escapeHtml(r[rsC] ?? '')}</td><td>${escapeHtml(r[rsR] ?? '')}</td></tr>`)
       .join('')}</tbody></table>`;
   }
+
+  function applyEmParsed() {
+    const shSel = $('emSheetSelect');
+    shSel.innerHTML = '';
+    (emParsed.sheetNames || [emParsed.sheetName]).forEach((n) => shSel.add(new Option(n, n)));
+    shSel.value = emParsed.sheetName;
+    const map = autoMapColumns(emParsed.headers);
+    ['emRsPlotCol', 'emRsRakbaCol', 'emSsPlotCol', 'emSsRakbaCol'].forEach((id) => {
+      const s = $(id); s.innerHTML = '<option value="">—</option>';
+      emParsed.headers.forEach((h) => s.add(new Option(h, h)));
+    });
+    $('emRsPlotCol').value = map.rsPlot;
+    $('emRsRakbaCol').value = map.rsRakba;
+    $('emSsPlotCol').value = map.ssPlot;
+    $('emSsRakbaCol').value = map.ssRakba;
+    if (map.rsUnit) $('emUnitSelect').value = map.rsUnit;
+    $('emColSelects').hidden = false;
+    renderEmTable();
+  }
+
   $('epbExcelMapBtn').addEventListener('click', () => {
     populateLayerSelect($('emRsLayerSelect'), 0);
     const us = $('emUnitSelect');
@@ -711,40 +763,43 @@ export function initStudioModals(ctx) {
   $('emFileInput').addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try {
+      emSourceFile = file;
       emParsed = await parseSpreadsheetFile(file);
-      const map = autoMapColumns(emParsed.headers);
-      ['emRsPlotCol', 'emRsRakbaCol', 'emSsPlotCol', 'emSsRakbaCol'].forEach((id) => {
-        const s = $(id); s.innerHTML = '<option value="">—</option>';
-        emParsed.headers.forEach((h) => s.add(new Option(h, h)));
-      });
-      $('emRsPlotCol').value = map.rsPlot;
-      $('emRsRakbaCol').value = map.rsRakba;
-      $('emSsPlotCol').value = map.ssPlot;
-      $('emSsRakbaCol').value = map.ssRakba;
-      if (map.rsUnit) $('emUnitSelect').value = map.rsUnit;
-      $('emColSelects').hidden = false;
-      renderEmTable();
-      showToast(`Loaded ${emParsed.rows.length} Excel rows.`);
+      applyEmParsed();
+      showToast(`Loaded ${emParsed.rows.length} rows from "${emParsed.sheetName}".`);
     } catch (err) {
       showToast(err.message);
     }
     e.target.value = '';
   });
+  $('emSheetSelect').addEventListener('change', async (e) => {
+    if (!emSourceFile) return;
+    try {
+      emParsed = await parseSpreadsheetFile(emSourceFile, e.target.value);
+      applyEmParsed();
+    } catch (err) { showToast(err.message); }
+  });
+  ['emRsLayerSelect', 'emUnitSelect', 'emRsPlotCol', 'emRsRakbaCol', 'emSsPlotCol', 'emSsRakbaCol'].forEach((id) => {
+    $(id).addEventListener('change', renderEmTable);
+  });
   $('emRecalcBtn').addEventListener('click', renderEmTable);
   $('emApplyAdjBtn').addEventListener('click', () => {
-    const toApply = lastEmActions.filter((a) => a.adjustedPts);
-    if (!toApply.length) return;
+    const approvedIdx = new Set(
+      [...document.querySelectorAll('.em-approve-chk:checked')].map((el) => Number(el.dataset.idx)),
+    );
+    const toApply = lastEmActions.filter((a, i) => a.adjustedPts && (approvedIdx.size === 0 ? false : approvedIdx.has(i)));
+    if (!toApply.length) { showToast('Select at least one approved proposal to apply.'); return; }
     let added = 0;
     toApply.slice(0, 20).forEach((a) => {
-      addPlot(a.adjustedPts, a.name, '#007a63', 'Excel Adjusted');
+      addPlot(a.adjustedPts, a.name, '#007a63', 'Excel Adjusted (Green)');
       added++;
       if (a.extraPts) {
-        addPlot(a.extraPts, a.neighbor ? `${a.name}→${a.neighbor}` : `${a.name}-Extra`, '#d95b37', 'Excel Split');
+        addPlot(a.extraPts, a.neighbor ? `${a.name}→${a.neighbor}` : `${a.name}-Extra`, '#d95b37', 'Excel Split (Green)');
         added++;
       }
     });
     $('excelMappingDialog').close();
-    showToast(`Applied adjustments (${added} plots added to Worked Plots).`);
+    showToast(`Applied ${toApply.length} approved proposal(s) (${added} Green working plots added; sources unchanged).`);
   });
 
   // ---------- 7. Excel Scale Modal ----------
@@ -757,13 +812,29 @@ export function initStudioModals(ctx) {
     const box = $('exScaleResultBox');
     if (res.medianDenom) {
       box.hidden = false;
-      box.innerHTML = `<strong>Estimated scale: 1:${res.medianDenom}</strong><br>Matched ${res.samples.length} plot(s) from Excel.`;
+      box.innerHTML = `<strong>Estimated scale: 1:${res.medianDenom}</strong><br>Matched ${res.samples.length} plot(s) from "${escapeHtml(exScaleParsed.sheetName)}".`;
       $('exScaleApplyBtn').disabled = false;
     } else {
       box.hidden = false;
       box.innerHTML = 'No matching plot numbers found between Excel and the selected layer.';
       $('exScaleApplyBtn').disabled = true;
     }
+  }
+  function applyExScaleParsed() {
+    const shSel = $('exScaleSheetSelect');
+    shSel.innerHTML = '';
+    (exScaleParsed.sheetNames || [exScaleParsed.sheetName]).forEach((n) => shSel.add(new Option(n, n)));
+    shSel.value = exScaleParsed.sheetName;
+    const map = autoMapColumns(exScaleParsed.headers);
+    ['exScalePlotCol', 'exScaleRakbaCol'].forEach((id) => {
+      const s = $(id); s.innerHTML = '';
+      exScaleParsed.headers.forEach((h) => s.add(new Option(h, h)));
+    });
+    if (map.rsPlot) $('exScalePlotCol').value = map.rsPlot;
+    if (map.rsRakba) $('exScaleRakbaCol').value = map.rsRakba;
+    if (map.rsUnit) $('exScaleUnitSelect').value = map.rsUnit;
+    $('exScaleMapCols').hidden = false;
+    recalcExcelScale();
   }
   $('excelScaleBtn').addEventListener('click', () => {
     populateLayerSelect($('exScaleLayerSelect'), 0);
@@ -776,21 +847,20 @@ export function initStudioModals(ctx) {
   $('exScaleFileInput').addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try {
+      exScaleSourceFile = file;
       exScaleParsed = await parseSpreadsheetFile(file);
-      const map = autoMapColumns(exScaleParsed.headers);
-      ['exScalePlotCol', 'exScaleRakbaCol'].forEach((id) => {
-        const s = $(id); s.innerHTML = '';
-        exScaleParsed.headers.forEach((h) => s.add(new Option(h, h)));
-      });
-      if (map.rsPlot) $('exScalePlotCol').value = map.rsPlot;
-      if (map.rsRakba) $('exScaleRakbaCol').value = map.rsRakba;
-      if (map.rsUnit) $('exScaleUnitSelect').value = map.rsUnit;
-      $('exScaleMapCols').hidden = false;
-      recalcExcelScale();
+      applyExScaleParsed();
     } catch (err) {
       showToast(err.message);
     }
     e.target.value = '';
+  });
+  $('exScaleSheetSelect').addEventListener('change', async (e) => {
+    if (!exScaleSourceFile) return;
+    try {
+      exScaleParsed = await parseSpreadsheetFile(exScaleSourceFile, e.target.value);
+      applyExScaleParsed();
+    } catch (err) { showToast(err.message); }
   });
   $('exScalePlotCol').addEventListener('change', recalcExcelScale);
   $('exScaleRakbaCol').addEventListener('change', recalcExcelScale);
