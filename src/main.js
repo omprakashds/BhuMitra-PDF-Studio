@@ -35,6 +35,7 @@ import {
   cornerAnglesDeg,
   triangulationAreaPx,
   normalizeDigits,
+  incrementLabelText,
   cornerName,
   findNearestVertex,
   findNearestMidpoint,
@@ -703,6 +704,24 @@ function drawCanvas() {
     }
     ctx.stroke();
     ctx.restore();
+  }
+
+  // Live + Text annotation placement preview
+  if (state.tool === 'addText' && state.pointerWorld) {
+    const txt = ($('epbTextInput')?.value || '').trim();
+    if (txt) {
+      const sz = Math.max(6, Math.min(72, Number($('epbTextSizeInput')?.value) || 12));
+      const col = $('epbTextColorInput')?.value || '#d11b24';
+      const bold = Boolean($('epbTextBoldCheck')?.checked);
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      ctx.font = `${bold ? '700' : '500'} ${sz}px Inter, 'Noto Sans Devanagari', Arial, sans-serif`;
+      ctx.fillStyle = col;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, state.pointerWorld.x, state.pointerWorld.y);
+      ctx.restore();
+    }
   }
 
   ctx.restore();
@@ -1582,6 +1601,36 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  if (state.tool === 'addText' && state.sheets.length) {
+    const inp = $('epbTextInput');
+    const txt = (inp?.value || '').trim();
+    if (!txt) {
+      showToast('Enter text first, then click on the map to place it.');
+      if (inp) inp.focus();
+      return;
+    }
+    const size = Math.max(6, Math.min(72, Number($('epbTextSizeInput')?.value) || 12));
+    const color = $('epbTextColorInput')?.value || '#d11b24';
+    const bold = Boolean($('epbTextBoldCheck')?.checked);
+    const topSheet = state.sheets[state.sheets.length - 1];
+    if (!Array.isArray(topSheet.customTexts)) topSheet.customTexts = [];
+    topSheet.customTexts.push({
+      text: txt,
+      x: wp.x - (topSheet.offsetX || 0),
+      y: wp.y - (topSheet.offsetY || 0),
+      size,
+      color,
+      bold,
+    });
+    if ($('epbAutoIncCheck')?.checked && inp) {
+      inp.value = incrementLabelText(txt);
+    }
+    persistProject();
+    drawCanvas();
+    showToast(`Placed "${txt}"${$('epbAutoIncCheck')?.checked && inp ? ` · next: "${inp.value}"` : ''}`);
+    return;
+  }
+
   if (state.tool === 'moveSheet' && state.sheets.length) {
     dragMode = 'sheet';
     dragStart = { x: e.clientX, y: e.clientY };
@@ -1701,7 +1750,7 @@ canvas.addEventListener('pointermove', (e) => {
     topSheet.offsetX = sheetStart.x + (e.clientX - dragStart.x) / state.view.zoom;
     topSheet.offsetY = sheetStart.y + (e.clientY - dragStart.y) / state.view.zoom;
     requestRender();
-  } else if (state.drawPts.length || state.measurePts.length || state.batwaraPts.length || state.lastSnap) {
+  } else if (state.drawPts.length || state.measurePts.length || state.batwaraPts.length || state.lastSnap || state.tool === 'addText') {
     requestRender();
   }
   updateLoupe(sx, sy);

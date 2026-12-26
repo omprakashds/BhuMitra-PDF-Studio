@@ -16,6 +16,7 @@ import {
   feetPerPixelFromScale,
   feetPerCmFromScale,
   normalizeDigits,
+  incrementLabelText,
   intersectPolygons,
   mergePolygonsHull,
   cornerAnglesDeg,
@@ -243,5 +244,14 @@ test('findSharedVertexMatches couples touching unlocked neighbors and skips lock
   const matches = findSharedVertexMatches(plots, 'p1', 1, 2);
   assert.deepEqual(matches, [{ plotId: 'p2', vertexIdx: 0 }]);
 });
+
+test('incrementLabelText increments ASCII, slash, zero-padded, and Devanagari numbers', () => {
+  assert.equal(incrementLabelText('125/1'), '125/2');
+  assert.equal(incrementLabelText('104'), '105');
+  assert.equal(incrementLabelText('001'), '002');
+  assert.equal(incrementLabelText('१२५/१'), '१२५/२');
+  assert.equal(incrementLabelText('रास्ता'), 'रास्ता');
+});
+
 
 

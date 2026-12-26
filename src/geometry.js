@@ -201,6 +201,21 @@ export function normalizeDigits(str) {
   return String(str || '').replace(/[०-९]/g, (ch) => map[ch] || ch);
 }
 
+// Increment the trailing ASCII or Devanagari integer in a label while preserving script & zero-padding
+export function incrementLabelText(str) {
+  const s = String(str || '');
+  const devaMap = ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'];
+  const m = s.match(/([0-9०-९]+)(?!.*[0-9०-९])/);
+  if (!m) return s;
+  const raw = m[1];
+  const isDeva = /[०-९]/.test(raw);
+  const num = parseInt(normalizeDigits(raw), 10);
+  if (!Number.isFinite(num)) return s;
+  const nextStr = String(num + 1).padStart(raw.length, '0');
+  const rendered = isDeva ? nextStr.replace(/\d/g, (d) => devaMap[Number(d)]) : nextStr;
+  return s.slice(0, m.index) + rendered + s.slice(m.index + raw.length);
+}
+
 // Signed polygon area (positive for CW in screen coords y-down)
 function signedArea(pts) {
   let s = 0;

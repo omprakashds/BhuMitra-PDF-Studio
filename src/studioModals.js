@@ -269,7 +269,21 @@ export function initStudioModals(ctx) {
   });
   $('epbNumAsciiBtn').addEventListener('click', () => {
     $('epbTextInput').value = normalizeDigits($('epbTextInput').value);
+    drawCanvas();
   });
+  ['epbTextInput', 'epbTextSizeInput', 'epbTextColorInput', 'epbTextBoldCheck'].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener(id === 'epbTextBoldCheck' ? 'change' : 'input', () => {
+      if (state.tool === 'addText') drawCanvas();
+    });
+  });
+  if ($('epbAutoIncCheck')) {
+    $('epbAutoIncCheck').addEventListener('change', (e) => {
+      setStatus(e.target.checked
+        ? 'Text Auto +1 enabled — each click places and increments the label.'
+        : 'Click on the map to place text annotation.');
+    });
+  }
   $('epbTextDoneBtn').addEventListener('click', () => {
     $('epbTextBar').hidden = true;
     state.editPdfTextMode = false;
