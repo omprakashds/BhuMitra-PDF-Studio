@@ -37,6 +37,9 @@ import {
   normalizeDigits,
   cornerName,
   findNearestVertex,
+  findNearestMidpoint,
+  findNearestEdgeSnap,
+  applyAngleConstraint,
   PX_PER_CM,
   feetPerPixelFromScale,
   feetPerCmFromScale,
@@ -122,11 +125,14 @@ const state = {
     cornerNames: 'fade',
     zoomSpeed: 1.0,
     snap: 'off',
+    cadSnap: 'off',
+    ortho: false,
     pointerColor: '#d95b37',
     magnifier: false,
     lockCorners: false,
     overview: false,
   },
+  lastSnap: null,
   units: {
     lengthUnit: 'ft',
     areaUnit: 'decimal',
@@ -410,11 +416,71 @@ function getAllVectorPlots(ignoreFilter = false) {
   return out;
 }
 
-function maybeSnap(pt) {
-  if (state.options.snap === 'off') return pt;
+function getActiveAnchor() {
+  if ((state.tool === 'draw' || state.maujaBoundaryMode) && state.drawPts.length) {
+    return state.drawPts[state.drawPts.length - 1];
+  }
+  if (state.tool === 'measure' && state.measurePts.length) {
+    return state.measurePts[state.measurePts.length - 1];
+  }
+  if (state.tool === 'batwara' && state.batwaraPts.length) {
+    return state.batwaraPts[state.batwaraPts.length - 1];
+  }
+  return null;
+}
+
+function maybeSnap(pt, anchor = null) {
+  const edgeMode = state.options.snap || 'off';
+  const cadSnap = state.options.cadSnap || 'off';
+  const ortho = Boolean(state.options.ortho);
+  if (edgeMode === 'off' && cadSnap === 'off' && !ortho) {
+    state.lastSnap = null;
+    return pt;
+  }
+
+  let out = pt;
+  let marker = null;
+  const activeAnchor = anchor || getActiveAnchor();
+  const thresh = 18 / Math.max(0.4, state.view.zoom);
   const polys = state.plots.map((p) => p.pts).concat(getAllVectorPlots().map((v) => v.pts));
-  const hit = findNearestVertex(pt, polys, 18 / Math.max(0.4, state.view.zoom));
-  return hit || pt;
+
+  // 1) Object snaps: endpoint / midpoint / end+mid
+  if (cadSnap === 'end' || cadSnap === 'endmid') {
+    const endHit = findNearestVertex(out, polys, thresh);
+    if (endHit) {
+      out = endHit;
+      marker = { kind: 'end', pt: endHit, label: 'Endpoint' };
+    }
+  }
+  if ((cadSnap === 'mid' || (cadSnap === 'endmid' && !marker)) && polys.length) {
+    const midHit = findNearestMidpoint(out, polys, thresh);
+    if (midHit) {
+      out = midHit;
+      marker = { kind: 'mid', pt: midHit, label: 'Midpoint' };
+    }
+  }
+
+  // 2) Edge snap (center / inside / outside) when no vertex/midpoint locked
+  if (!marker && edgeMode !== 'off' && polys.length) {
+    const offsetPx = 2 / Math.max(0.5, state.view.zoom);
+    const edgeHit = findNearestEdgeSnap(out, polys, thresh, edgeMode, offsetPx);
+    if (edgeHit) {
+      out = edgeHit;
+      marker = { kind: 'edge', pt: edgeHit, label: edgeMode === 'inside' ? 'Inside edge' : edgeMode === 'outside' ? 'Outside edge' : 'Line centre' };
+    }
+  }
+
+  // 3) Angle constraint (Ortho 90° or Polar 30°/45°) relative to active anchor when not object-snapped
+  if (!marker && activeAnchor) {
+    const stepDeg = ortho ? 90 : cadSnap === 'polar30' ? 30 : cadSnap === 'polar45' ? 45 : 0;
+    if (stepDeg) {
+      out = applyAngleConstraint(out, activeAnchor, stepDeg);
+      marker = { kind: 'angle', pt: out, anchor: activeAnchor, label: ortho ? 'Ortho 90°' : `Polar ${stepDeg}°` };
+    }
+  }
+
+  state.lastSnap = marker;
+  return out;
 }
 
 // ---------- Canvas Rendering ----------
@@ -596,6 +662,43 @@ function drawCanvas() {
     drawTag(pt.x, pt.y - 16 / state.view.zoom, lbl, col, '#ffffff');
     ctx.restore();
   });
+
+  // Live CAD snap reticle / angle guide
+  if (state.lastSnap && state.lastSnap.pt) {
+    const sn = state.lastSnap;
+    const z = state.view.zoom;
+    const r = 6 / z;
+    ctx.save();
+    ctx.strokeStyle = sn.kind === 'angle' ? '#0f766e' : '#f59e0b';
+    ctx.lineWidth = 2 / z;
+    if (sn.kind === 'angle' && sn.anchor) {
+      ctx.setLineDash([4 / z, 4 / z]);
+      ctx.beginPath();
+      ctx.moveTo(sn.anchor.x, sn.anchor.y);
+      ctx.lineTo(sn.pt.x, sn.pt.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.beginPath();
+    if (sn.kind === 'end') {
+      ctx.rect(sn.pt.x - r, sn.pt.y - r, r * 2, r * 2);
+    } else if (sn.kind === 'mid') {
+      ctx.moveTo(sn.pt.x, sn.pt.y - r * 1.1);
+      ctx.lineTo(sn.pt.x + r * 1.1, sn.pt.y + r * 0.9);
+      ctx.lineTo(sn.pt.x - r * 1.1, sn.pt.y + r * 0.9);
+      ctx.closePath();
+    } else if (sn.kind === 'edge') {
+      ctx.moveTo(sn.pt.x, sn.pt.y - r);
+      ctx.lineTo(sn.pt.x + r, sn.pt.y);
+      ctx.lineTo(sn.pt.x, sn.pt.y + r);
+      ctx.lineTo(sn.pt.x - r, sn.pt.y);
+      ctx.closePath();
+    } else {
+      ctx.arc(sn.pt.x, sn.pt.y, r * 0.7, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.restore();
 
@@ -1536,7 +1639,7 @@ canvas.addEventListener('pointermove', (e) => {
     topSheet.offsetX = sheetStart.x + (e.clientX - dragStart.x) / state.view.zoom;
     topSheet.offsetY = sheetStart.y + (e.clientY - dragStart.y) / state.view.zoom;
     requestRender();
-  } else if (state.drawPts.length || state.measurePts.length || state.batwaraPts.length) {
+  } else if (state.drawPts.length || state.measurePts.length || state.batwaraPts.length || state.lastSnap) {
     requestRender();
   }
   updateLoupe(sx, sy);
@@ -1566,6 +1669,7 @@ canvas.addEventListener('pointercancel', handlePointerEnd);
 
 canvas.addEventListener('pointerleave', () => {
   loupeCanvas.hidden = true;
+  if (state.lastSnap) { state.lastSnap = null; requestRender(); }
 });
 
 canvas.addEventListener('dblclick', (e) => {
@@ -2141,6 +2245,8 @@ function syncOptionsControlsFromState() {
   if ($('zoomSpeedRange')) $('zoomSpeedRange').value = state.options.zoomSpeed ?? 1;
   if ($('zoomSpeedLabel')) $('zoomSpeedLabel').textContent = `${Number(state.options.zoomSpeed ?? 1).toFixed(1)}×`;
   if ($('snapModeSelect')) $('snapModeSelect').value = state.options.snap || 'off';
+  if ($('epbCadSnapSelect')) $('epbCadSnapSelect').value = state.options.cadSnap || 'off';
+  if ($('epbOrthoCheck')) $('epbOrthoCheck').checked = Boolean(state.options.ortho);
   if ($('pointerColorInput')) $('pointerColorInput').value = state.options.pointerColor || '#d95b37';
   if ($('magnifierCheck')) $('magnifierCheck').checked = Boolean(state.options.magnifier);
   if ($('lockCornersCheck')) $('lockCornersCheck').checked = Boolean(state.options.lockCorners);
@@ -2971,7 +3077,23 @@ function bindEvents() {
   $('showSideLengthsCheck').addEventListener('change', (e) => { state.options.sideLengths = e.target.checked; drawCanvas(); });
   $('cornerNamesSelect').addEventListener('change', (e) => { state.options.cornerNames = e.target.value; drawCanvas(); });
   $('zoomSpeedRange').addEventListener('input', (e) => { state.options.zoomSpeed = Number(e.target.value); $('zoomSpeedLabel').textContent = `${state.options.zoomSpeed.toFixed(1)}×`; });
-  $('snapModeSelect').addEventListener('change', (e) => { state.options.snap = e.target.value; });
+  $('snapModeSelect').addEventListener('change', (e) => { state.options.snap = e.target.value; state.lastSnap = null; persistProject(); drawCanvas(); });
+  if ($('epbCadSnapSelect')) {
+    $('epbCadSnapSelect').addEventListener('change', (e) => {
+      state.options.cadSnap = e.target.value;
+      state.lastSnap = null;
+      persistProject();
+      drawCanvas();
+    });
+  }
+  if ($('epbOrthoCheck')) {
+    $('epbOrthoCheck').addEventListener('change', (e) => {
+      state.options.ortho = e.target.checked;
+      state.lastSnap = null;
+      persistProject();
+      drawCanvas();
+    });
+  }
   $('pointerColorInput').addEventListener('input', (e) => { state.options.pointerColor = e.target.value; drawCanvas(); });
   $('magnifierCheck').addEventListener('change', (e) => { state.options.magnifier = e.target.checked; if (!e.target.checked) loupeCanvas.hidden = true; });
   $('lockCornersCheck').addEventListener('change', (e) => { state.options.lockCorners = e.target.checked; });

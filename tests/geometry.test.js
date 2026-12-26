@@ -22,6 +22,9 @@ import {
   triangulationAreaPx,
   splitPolygonIntoN,
   splitPolygonByWeights,
+  findNearestMidpoint,
+  findNearestEdgeSnap,
+  applyAngleConstraint,
 } from '../src/geometry.js';
 
 const square = [
@@ -169,3 +172,34 @@ test('splitPolygonByWeights divides a square in 1:1:2 ratio along requested cut 
   assert.ok(Math.abs(polygonAreaPx(partsV[0]) - 7500) < 50);
   assert.ok(Math.abs(polygonAreaPx(partsV[1]) - 2500) < 50);
 });
+
+test('findNearestMidpoint snaps to closest edge midpoint within threshold', () => {
+  const hit = findNearestMidpoint({ x: 52, y: 3 }, [square], 10);
+  assert.deepEqual(hit, { x: 50, y: 0 });
+  assert.equal(findNearestMidpoint({ x: 50, y: 50 }, [square], 10), null);
+});
+
+test('findNearestEdgeSnap supports center, inside, and outside edge snapping', () => {
+  const center = findNearestEdgeSnap({ x: 40, y: 2 }, [square], 10, 'center', 2);
+  assert.ok(center && Math.abs(center.x - 40) < 1e-6 && Math.abs(center.y - 0) < 1e-6);
+
+  const inside = findNearestEdgeSnap({ x: 40, y: 2 }, [square], 10, 'inside', 2);
+  assert.ok(inside && Math.abs(inside.x - 40) < 1e-6 && Math.abs(inside.y - 2) < 1e-6);
+
+  const outside = findNearestEdgeSnap({ x: 40, y: 2 }, [square], 10, 'outside', 2);
+  assert.ok(outside && Math.abs(outside.x - 40) < 1e-6 && Math.abs(outside.y + 2) < 1e-6);
+});
+
+test('applyAngleConstraint snaps to Ortho 90°, Polar 45°, and Polar 30° increments', () => {
+  const anchor = { x: 0, y: 0 };
+  const ortho = applyAngleConstraint({ x: 100, y: 12 }, anchor, 90);
+  assert.ok(Math.abs(ortho.y) < 1e-6 && ortho.x > 99);
+
+  const polar45 = applyAngleConstraint({ x: 100, y: 82 }, anchor, 45);
+  assert.ok(Math.abs(polar45.x - polar45.y) < 1e-6);
+
+  const polar30 = applyAngleConstraint({ x: 100, y: 52 }, anchor, 30);
+  const deg = (Math.atan2(polar30.y, polar30.x) * 180) / Math.PI;
+  assert.ok(Math.abs(deg - 30) < 1e-6);
+});
+

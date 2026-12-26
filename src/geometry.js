@@ -310,3 +310,72 @@ export function splitPolygonByWeights(pts, weights = [1, 1], axis = 'auto') {
   return result;
 }
 
+// Find nearest edge midpoint across candidate polygons within threshold
+export function findNearestMidpoint(pt, candidatePolys, threshold = 10) {
+  let best = null;
+  let bestD = threshold;
+  for (const poly of candidatePolys) {
+    if (!poly || poly.length < 2) continue;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const d = dist(pt, mid);
+      if (d < bestD) {
+        bestD = d;
+        best = mid;
+      }
+    }
+  }
+  return best;
+}
+
+// Find nearest point on polygon edge, optionally offset inward/outward relative to CW orientation
+export function findNearestEdgeSnap(pt, candidatePolys, threshold = 10, mode = 'center', offsetPx = 1.5) {
+  let best = null;
+  let bestD = threshold;
+  for (const rawPoly of candidatePolys) {
+    if (!rawPoly || rawPoly.length < 2) continue;
+    const poly = rawPoly.length >= 3 ? ensureCW(rawPoly) : rawPoly;
+    const segCount = poly.length >= 3 ? poly.length : poly.length - 1;
+    for (let i = 0; i < segCount; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq < 1e-8) continue;
+      const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+      const px = a.x + t * dx;
+      const py = a.y + t * dy;
+      const d = Math.hypot(pt.x - px, pt.y - py);
+      if (d < bestD) {
+        bestD = d;
+        if (mode === 'inside' || mode === 'outside') {
+          const len = Math.sqrt(lenSq);
+          // For CW polygon in screen coords (y-down), inward normal is (-dy/len, dx/len)
+          const sign = mode === 'inside' ? 1 : -1;
+          best = { x: px + (sign * -dy * offsetPx) / len, y: py + (sign * dx * offsetPx) / len };
+        } else {
+          best = { x: px, y: py };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// Constrain point relative to anchor using Ortho (90°) or Polar (30°/45°) angle increments
+export function applyAngleConstraint(pt, anchor, stepDeg = 90) {
+  if (!pt || !anchor || !stepDeg) return pt;
+  const dx = pt.x - anchor.x;
+  const dy = pt.y - anchor.y;
+  const r = Math.hypot(dx, dy);
+  if (r < 1e-6) return pt;
+  const stepRad = (stepDeg * Math.PI) / 180;
+  const snappedAngle = Math.round(Math.atan2(dy, dx) / stepRad) * stepRad;
+  return {
+    x: anchor.x + r * Math.cos(snappedAngle),
+    y: anchor.y + r * Math.sin(snappedAngle),
+  };
+}
