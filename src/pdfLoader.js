@@ -54,7 +54,7 @@ function calcBBox(pts) {
 }
 
 function parseMetadataFromText(items) {
-  const meta = { mauza: '', thanaNo: '', anchal: '', district: '' };
+  const meta = { mauza: '', thanaNo: '', anchal: '', circle: '', subdivision: '', district: '', sheetNo: '' };
   for (const it of items) {
     const s = (it.str || '').trim();
     if (!s) continue;
@@ -65,10 +65,18 @@ function parseMetadataFromText(items) {
       const mThana = val.match(/^(\d+)[_\s-]+/);
       if (mThana) meta.thanaNo = mThana[1];
     }
-    const mAnchal = s.match(/Anchal\s*[-:]\s*(.+)/i);
-    if (mAnchal) meta.anchal = mAnchal[1].trim();
-    const mDist = s.match(/District\s*[-:]\s*(.+)/i);
+    const mSub = s.match(/(?:Sub[\s-]?division|अनुमंडल)\s*[-:]\s*(.+)/i);
+    if (mSub) meta.subdivision = mSub[1].trim();
+    const mAnchal = s.match(/(?:Anchal|Circle|अंचल)\s*[-:]\s*(.+)/i);
+    if (mAnchal) {
+      const val = mAnchal[1].trim();
+      if (!meta.anchal) meta.anchal = val;
+      if (!meta.circle) meta.circle = val;
+    }
+    const mDist = s.match(/(?:District|जिला)\s*[-:]\s*(.+)/i);
     if (mDist) meta.district = mDist[1].trim();
+    const mSheet = s.match(/(?:Sheet\s*(?:No\.?|Number)?|शीट\s*(?:सं\.?|संख्या)?)\s*[-:]\s*([A-Za-z0-9०-९/_-]+)/i);
+    if (mSheet) meta.sheetNo = mSheet[1].trim();
   }
   return meta;
 }

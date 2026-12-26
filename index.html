@@ -267,6 +267,28 @@
             </div>
           </details>
 
+          <!-- Saved Map Sheets (Offline Device Library) -->
+          <details class="accordion" id="savedSheetsAccordion">
+            <summary>
+              <span class="summary-title">Saved map sheets</span>
+              <span class="summary-meta" id="savedSheetsCountMeta">0</span>
+            </summary>
+            <div class="accordion-body">
+              <div class="saved-sheet-legend">
+                <span class="sheet-badge sheet-badge-offline">Saved Offline</span>
+                <span class="sheet-badge sheet-badge-online" id="netStatusBadge">Online</span>
+              </div>
+              <p class="muted" style="font-size:11px;line-height:1.4;margin:0;">
+                Only previously saved sheets open offline on this device. Live/online map retrieval requires an internet connection.
+              </p>
+              <button type="button" class="btn-soft btn-full btn-sm" id="saveCurrentSheetOfflineBtn" disabled>Save current sheet offline</button>
+              <div id="savedSheetsStorageWarn" class="saved-sheet-warn" hidden></div>
+              <div class="muted storage-meta" id="savedSheetsStorageText">Offline sheets: 0 KB</div>
+              <div class="storage-bar-track" aria-hidden="true"><div class="storage-bar-fill" id="savedSheetsBarFill"></div></div>
+              <div id="savedSheetsList" class="saved-sheets-list"></div>
+            </div>
+          </details>
+
           <!-- Units accordion -->
           <details class="accordion" id="unitsAccordion">
             <summary>
@@ -965,6 +987,52 @@
       </div>
       <div class="dialog-footer">
         <button type="button" class="btn-accent" data-close-dialog="infoLegalDialog" data-i18n="close">Close</button>
+      </div>
+    </dialog>
+
+    <!-- Save Map Sheet Offline Dialog -->
+    <dialog id="saveSheetDialog" class="bm-dialog">
+      <h2 class="dialog-title">Save Map Sheet Offline</h2>
+      <p class="muted" style="font-size:12px;margin:0 0 10px;">
+        Saves a persistent copy on this device (IndexedDB) so you can reopen it later — including when offline — without re-downloading.
+      </p>
+      <div id="ssDuplicateWarn" class="saved-sheet-warn" hidden style="margin-bottom:8px;"></div>
+      <div class="field-grid-2">
+        <div style="grid-column:1 / -1;">
+          <label class="field-label" for="ssNameInput">Display name</label>
+          <input type="text" id="ssNameInput" class="text-input" placeholder="e.g. 428 Dhawai Sheet 1" />
+        </div>
+        <div>
+          <label class="field-label" for="ssDistrictInput">District</label>
+          <input type="text" id="ssDistrictInput" class="text-input" placeholder="Optional" />
+        </div>
+        <div>
+          <label class="field-label" for="ssSubdivisionInput">Subdivision</label>
+          <input type="text" id="ssSubdivisionInput" class="text-input" placeholder="Optional" />
+        </div>
+        <div>
+          <label class="field-label" for="ssCircleInput">Circle / Anchal</label>
+          <input type="text" id="ssCircleInput" class="text-input" placeholder="Optional" />
+        </div>
+        <div>
+          <label class="field-label" for="ssMauzaInput">Mauza</label>
+          <input type="text" id="ssMauzaInput" class="text-input" placeholder="Optional" />
+        </div>
+        <div>
+          <label class="field-label" for="ssSheetNoInput">Sheet No.</label>
+          <input type="text" id="ssSheetNoInput" class="text-input" placeholder="e.g. 1 or 01" />
+        </div>
+        <div>
+          <label class="field-label">File size</label>
+          <div id="ssFileSizeText" class="muted" style="font-size:12px;padding:7px 2px;">—</div>
+        </div>
+      </div>
+      <div class="dialog-footer" style="justify-content:space-between;flex-wrap:wrap;">
+        <button type="button" class="btn-soft" data-close-dialog="saveSheetDialog">Cancel</button>
+        <div class="btn-row">
+          <button type="button" class="btn-soft" id="ssOpenDupBtn" hidden>Open existing</button>
+          <button type="button" class="btn-accent" id="ssConfirmSaveBtn">Save offline</button>
+        </div>
       </div>
     </dialog>
 

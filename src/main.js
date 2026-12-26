@@ -69,6 +69,15 @@ import {
   loadRecentSnapshotIdb,
   garbageCollectUnusedFiles,
   downloadJsonBackup,
+  formatBytesLabel,
+  listSavedMapSheets,
+  saveMapSheetOffline,
+  renameSavedMapSheet,
+  deleteSavedMapSheet,
+  loadSavedMapSheetRecord,
+  computeBlobFingerprint,
+  findDuplicateSavedSheet,
+  buildSavedSheetIdentityKey,
 } from './storage.js';
 import { loadFileAsSheet, createBlankSheet } from './pdfLoader.js';
 import {
@@ -155,6 +164,9 @@ const state = {
     laggiHath: 6.5,
   },
   recentProjects: loadRecentProjects(),
+  savedSheets: [],
+  savedSheetsWarn: '',
+  pendingSaveDuplicateId: null,
   undoStack: [],
   redoStack: [],
   pointerWorld: null,
@@ -1214,6 +1226,14 @@ async function handleMapFile(file, asAdditionalSheet = false) {
   try {
     showToast(`Loading ${file.name}…`);
     const sheet = await loadFileAsSheet(file);
+    const fingerprint = await computeBlobFingerprint(file, file.name);
+    if (fingerprint) sheet.fingerprint = fingerprint;
+    sheet.source = 'local-upload';
+    const existingSaved = findDuplicateSavedSheet(state.savedSheets, {
+      fingerprint,
+      identityKey: buildSavedSheetIdentityKey(sheet.sheetMeta || {}),
+    });
+
     const fileId = `file-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const stored = await saveStoredFile(fileId, file, { name: file.name, type: file.type });
     if (stored) sheet.fileId = fileId;
@@ -1223,12 +1243,21 @@ async function handleMapFile(file, asAdditionalSheet = false) {
       state.sheets.push(sheet);
       persistProject(true);
       renderAll();
-      showToast(`Added sheet: ${file.name}`);
+      showToast(existingSaved
+        ? `Added sheet: ${file.name} (already saved offline as "${existingSaved.name}")`
+        : `Added sheet: ${file.name}`);
     } else {
       activateMap(sheet, file.name, 3960, false);
       persistProject(true);
-      showToast(`Loaded & saved: ${file.name}`);
+      if (existingSaved) {
+        showToast(`Loaded "${file.name}" — identical sheet is already saved offline as "${existingSaved.name}".`);
+      } else if (!stored) {
+        showToast(`Loaded "${file.name}", but browser storage could not persist it offline.`);
+      } else {
+        showToast(`Loaded: ${file.name}. Use "Save current sheet offline" to keep it in Saved Map Sheets.`);
+      }
     }
+    syncSaveCurrentSheetButton();
   } catch (err) {
     showToast(err.message || 'Could not load file.');
   }
@@ -2039,6 +2068,7 @@ function renderAll() {
   $('editPdfToolBtn').hidden = !loaded;
   $('measureMaujaBtn').hidden = !loaded;
   $('saveProjectNowBtn').disabled = !loaded;
+  syncSaveCurrentSheetButton();
 
   if (loaded) $('loadedMapName').textContent = state.projectName;
 
@@ -2135,7 +2165,8 @@ function renderLayersAndQuickJumps() {
     const tag = document.createElement('span');
     tag.className = 'muted';
     tag.style.fontSize = '10.5px';
-    tag.textContent = t(state.lang, 'asASheet');
+    const ownerSheet = state.sheets.find((s) => (s.layers || []).includes(l));
+    tag.textContent = ownerSheet?.source === 'saved-offline' ? 'Offline' : t(state.lang, 'asASheet');
     row.append(left, tag);
     layersList.appendChild(row);
   });
@@ -2492,6 +2523,333 @@ function formatSavedTimeShort(iso) {
   return sameDay
     ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+function updateNetworkStatusBadge() {
+  const el = $('netStatusBadge');
+  if (!el) return;
+  const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+  el.textContent = online ? 'Online' : 'Offline';
+  el.classList.toggle('is-offline', !online);
+  el.title = online
+    ? 'Internet connected — live map retrieval available when supported.'
+    : 'Offline — only previously saved map sheets can be opened.';
+}
+
+function getCurrentSaveableSheet() {
+  if (!state.mapLoaded || !state.sheets.length) return null;
+  for (let i = state.sheets.length - 1; i >= 0; i--) {
+    const sh = state.sheets[i];
+    if (sh && (sh.fileId || sh.dataUrl)) return sh;
+  }
+  return null;
+}
+
+function syncSaveCurrentSheetButton() {
+  const btn = $('saveCurrentSheetOfflineBtn');
+  if (!btn) return;
+  const sh = getCurrentSaveableSheet();
+  btn.disabled = !sh;
+  btn.title = sh
+    ? 'Save this map sheet permanently in your browser for offline reopening'
+    : 'Load a PDF or image map sheet first (sample/blank sheets cannot be saved as files).';
+}
+
+function dataUrlToBlob(dataUrl) {
+  try {
+    const parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) return null;
+    const mimeMatch = parts[0].match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+    const bin = atob(parts[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+function formatSavedDateFull(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function setSavedSheetsWarning(msg = '') {
+  state.savedSheetsWarn = msg;
+  const el = $('savedSheetsStorageWarn');
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg;
+}
+
+async function refreshSavedSheets() {
+  try {
+    state.savedSheets = await listSavedMapSheets();
+  } catch {
+    state.savedSheets = [];
+    setSavedSheetsWarning('Could not read saved sheets from device storage.');
+  }
+  renderSavedSheets();
+}
+
+function renderSavedSheets() {
+  const countEl = $('savedSheetsCountMeta');
+  const listEl = $('savedSheetsList');
+  const storageEl = $('savedSheetsStorageText');
+  const barEl = $('savedSheetsBarFill');
+  if (!listEl) return;
+
+  const sheets = state.savedSheets || [];
+  if (countEl) countEl.textContent = String(sheets.length);
+
+  const offlineBytes = sheets.reduce((sum, s) => sum + (Number(s.sizeBytes) || 0), 0);
+  if (storageEl) storageEl.textContent = `Offline sheets: ${formatBytesLabel(offlineBytes)} (${sheets.length} saved)`;
+
+  void estimateStorageDetails().then((details) => {
+    const pctStr = details.quota > 0
+      ? ` · ${details.pct > 0 && details.pct < 0.1 ? '<0.1%' : `${details.pct.toFixed(1)}%`} of ${formatBytesLabel(details.quota)}`
+      : '';
+    if (storageEl) storageEl.textContent = `Offline sheets: ${formatBytesLabel(offlineBytes)}${pctStr}`;
+    if (barEl) barEl.style.width = `${details.quota > 0 ? Math.max(offlineBytes > 0 ? 2 : 0, Math.min(100, details.pct)) : 0}%`;
+    if (details.quota > 0 && details.pct >= 85 && !state.savedSheetsWarn) {
+      setSavedSheetsWarning(`Device storage is ${details.pct.toFixed(0)}% full. Delete unused saved sheets to free space.`);
+    }
+  });
+
+  listEl.innerHTML = '';
+  if (!sheets.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.style.fontSize = '11.5px';
+    empty.textContent = 'No offline sheets saved yet. Open a PDF or image and click "Save current sheet offline".';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  for (const s of sheets) {
+    const card = document.createElement('div');
+    card.className = 'saved-sheet-card';
+
+    const top = document.createElement('div');
+    top.className = 'saved-sheet-top';
+    const title = document.createElement('strong');
+    title.className = 'saved-sheet-title';
+    title.textContent = s.name || s.fileName || 'Saved sheet';
+    title.title = s.name || s.fileName || 'Saved sheet';
+    const badge = document.createElement('span');
+    badge.className = 'sheet-badge sheet-badge-offline';
+    badge.textContent = 'Offline';
+    top.append(title, badge);
+
+    const metaParts = [];
+    if (s.district) metaParts.push(`Dist: ${s.district}`);
+    if (s.subdivision) metaParts.push(`Subdiv: ${s.subdivision}`);
+    if (s.circle) metaParts.push(`Circle: ${s.circle}`);
+    if (s.mauza) metaParts.push(`Mauza: ${s.mauza}`);
+    if (s.sheetNo) metaParts.push(`Sheet: ${s.sheetNo}`);
+    if (s.sizeBytes) metaParts.push(formatBytesLabel(s.sizeBytes));
+    const dateStr = formatSavedDateFull(s.downloadedAt);
+    if (dateStr) metaParts.push(dateStr);
+
+    const meta = document.createElement('div');
+    meta.className = 'saved-sheet-meta';
+    meta.textContent = metaParts.join(' · ') || 'Saved offline on this device';
+
+    const actions = document.createElement('div');
+    actions.className = 'saved-sheet-actions';
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'plot-action-btn';
+    openBtn.textContent = 'Open';
+    openBtn.addEventListener('click', () => { void openSavedSheetById(s.id); });
+
+    const renBtn = document.createElement('button');
+    renBtn.type = 'button';
+    renBtn.className = 'plot-action-btn';
+    renBtn.textContent = 'Rename';
+    renBtn.addEventListener('click', async () => {
+      const next = prompt('Rename saved sheet:', s.name || '');
+      if (next === null) return;
+      const res = await renameSavedMapSheet(s.id, next);
+      if (!res.ok) {
+        setSavedSheetsWarning(res.message || 'Could not rename saved sheet.');
+        showToast(res.message || 'Could not rename saved sheet.');
+        return;
+      }
+      setSavedSheetsWarning('');
+      await refreshSavedSheets();
+      showToast(`Renamed to "${res.record.name}".`);
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'plot-action-btn';
+    delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', async () => {
+      if (!confirm(`Delete offline copy "${s.name}" from this device?`)) return;
+      await deleteSavedMapSheet(s.id);
+      setSavedSheetsWarning('');
+      await refreshSavedSheets();
+      showToast(`Deleted "${s.name}".`);
+    });
+
+    actions.append(openBtn, renBtn, delBtn);
+    card.append(top, meta, actions);
+    listEl.appendChild(card);
+  }
+}
+
+async function openSaveSheetDialog() {
+  const sh = getCurrentSaveableSheet();
+  if (!sh) {
+    showToast('Load a PDF or image map sheet first.');
+    return;
+  }
+  const m = sh.sheetMeta || {};
+  $('ssNameInput').value = sh.name || 'Map sheet';
+  $('ssDistrictInput').value = m.district || '';
+  $('ssSubdivisionInput').value = m.subdivision || '';
+  $('ssCircleInput').value = m.circle || m.anchal || '';
+  $('ssMauzaInput').value = m.mauza || '';
+  $('ssSheetNoInput').value = m.sheetNo || '';
+  $('ssFileSizeText').textContent = 'Checking…';
+  $('ssDuplicateWarn').hidden = true;
+  $('ssOpenDupBtn').hidden = true;
+  state.pendingSaveDuplicateId = null;
+
+  const dialog = $('saveSheetDialog');
+  dialog.showModal();
+
+  let fileSize = 0;
+  let fp = sh.fingerprint || '';
+  if (sh.fileId) {
+    const rec = await loadStoredFile(sh.fileId);
+    if (rec && rec.blob) {
+      fileSize = Number(rec.blob.size) || 0;
+      if (!fp) fp = await computeBlobFingerprint(rec.blob, rec.name || sh.name);
+    }
+  } else if (sh.dataUrl) {
+    const b = dataUrlToBlob(sh.dataUrl);
+    if (b) {
+      fileSize = b.size;
+      if (!fp) fp = await computeBlobFingerprint(b, sh.name);
+    }
+  }
+  if (fp) sh.fingerprint = fp;
+  $('ssFileSizeText').textContent = fileSize ? formatBytesLabel(fileSize) : 'Unknown size';
+
+  const dup = findDuplicateSavedSheet(state.savedSheets, {
+    fingerprint: fp,
+    identityKey: buildSavedSheetIdentityKey({
+      district: $('ssDistrictInput').value,
+      subdivision: $('ssSubdivisionInput').value,
+      circle: $('ssCircleInput').value,
+      mauza: $('ssMauzaInput').value,
+      sheetNo: $('ssSheetNoInput').value,
+    }),
+  });
+  if (dup) {
+    state.pendingSaveDuplicateId = dup.id;
+    $('ssDuplicateWarn').textContent = `Duplicate detected: this sheet matches already-saved offline copy "${dup.name}". Saving again is blocked to avoid duplicate storage.`;
+    $('ssDuplicateWarn').hidden = false;
+    $('ssOpenDupBtn').hidden = false;
+  }
+}
+
+async function confirmSaveCurrentSheetOffline() {
+  const sh = getCurrentSaveableSheet();
+  if (!sh) return;
+  const meta = {
+    name: $('ssNameInput').value.trim() || sh.name || 'Map sheet',
+    district: $('ssDistrictInput').value.trim(),
+    subdivision: $('ssSubdivisionInput').value.trim(),
+    circle: $('ssCircleInput').value.trim(),
+    mauza: $('ssMauzaInput').value.trim(),
+    sheetNo: $('ssSheetNoInput').value.trim(),
+    thanaNo: sh.sheetMeta?.thanaNo || '',
+  };
+
+  let fallbackBlob = null;
+  if (!sh.fileId && sh.dataUrl) {
+    fallbackBlob = dataUrlToBlob(sh.dataUrl);
+  }
+
+  const res = await saveMapSheetOffline({
+    blob: fallbackBlob,
+    existingFileId: sh.fileId || '',
+    fileName: sh.name || 'map.pdf',
+    mimeType: fallbackBlob?.type || (sh.kind === 'image' ? 'image/png' : 'application/pdf'),
+    meta,
+    fingerprint: sh.fingerprint || '',
+  });
+
+  if (res.duplicate && res.existing) {
+    state.pendingSaveDuplicateId = res.existing.id;
+    $('ssDuplicateWarn').textContent = `Already saved offline as "${res.existing.name}". Duplicate save prevented.`;
+    $('ssDuplicateWarn').hidden = false;
+    $('ssOpenDupBtn').hidden = false;
+    showToast(res.message);
+    return;
+  }
+  if (!res.ok) {
+    setSavedSheetsWarning(res.message || 'Could not save sheet offline.');
+    $('ssDuplicateWarn').textContent = res.message || 'Could not save sheet offline.';
+    $('ssDuplicateWarn').hidden = false;
+    showToast(res.message || 'Could not save sheet offline.');
+    return;
+  }
+
+  setSavedSheetsWarning('');
+  sh.fileId = res.record.fileId;
+  sh.fingerprint = res.record.fingerprint;
+  sh.source = 'saved-offline';
+  $('saveSheetDialog').close();
+  await refreshSavedSheets();
+  $('savedSheetsAccordion').open = true;
+  showToast(`Saved offline: "${res.record.name}".`);
+}
+
+async function openSavedSheetById(id) {
+  showToast('Opening saved offline sheet…');
+  const res = await loadSavedMapSheetRecord(id);
+  if (!res.ok) {
+    setSavedSheetsWarning(res.message || 'Could not open saved sheet.');
+    showToast(res.message || 'Could not open saved sheet.');
+    return;
+  }
+  try {
+    const file = new File([res.blob], res.fileName || res.record.fileName || 'saved-sheet.pdf', {
+      type: res.mimeType || 'application/pdf',
+    });
+    const sheet = await loadFileAsSheet(file);
+    sheet.fileId = res.record.fileId;
+    sheet.fingerprint = res.record.fingerprint;
+    sheet.source = 'saved-offline';
+    sheet.sheetMeta = {
+      ...(sheet.sheetMeta || {}),
+      district: res.record.district || sheet.sheetMeta?.district || '',
+      subdivision: res.record.subdivision || sheet.sheetMeta?.subdivision || '',
+      circle: res.record.circle || sheet.sheetMeta?.circle || '',
+      anchal: res.record.circle || sheet.sheetMeta?.anchal || '',
+      mauza: res.record.mauza || sheet.sheetMeta?.mauza || '',
+      sheetNo: res.record.sheetNo || sheet.sheetMeta?.sheetNo || '',
+      thanaNo: res.record.thanaNo || sheet.sheetMeta?.thanaNo || '',
+    };
+    activateMap(sheet, res.record.name || res.fileName, 3960, false);
+    persistProject(true);
+    syncSaveCurrentSheetButton();
+    setSavedSheetsWarning('');
+    if (isMobileLayout()) setMobileView('map');
+    showToast(`Opened offline sheet: "${res.record.name}".`);
+  } catch (err) {
+    const msg = `Could not decode saved sheet "${res.record.name}" — the file may be corrupted (${err?.message || 'decode error'}).`;
+    setSavedSheetsWarning(msg);
+    showToast(msg);
+  }
 }
 
 function renderRecentProjects() {
@@ -3027,6 +3385,21 @@ function bindEvents() {
 
   // Backup / restore / recent projects
   $('saveProjectNowBtn').addEventListener('click', () => { persistProject(); showToast('Project saved in browser.'); });
+  if ($('saveCurrentSheetOfflineBtn')) {
+    $('saveCurrentSheetOfflineBtn').addEventListener('click', () => { void openSaveSheetDialog(); });
+  }
+  if ($('ssConfirmSaveBtn')) {
+    $('ssConfirmSaveBtn').addEventListener('click', () => { void confirmSaveCurrentSheetOffline(); });
+  }
+  if ($('ssOpenDupBtn')) {
+    $('ssOpenDupBtn').addEventListener('click', () => {
+      const dupId = state.pendingSaveDuplicateId;
+      $('saveSheetDialog').close();
+      if (dupId) void openSavedSheetById(dupId);
+    });
+  }
+  window.addEventListener('online', updateNetworkStatusBadge);
+  window.addEventListener('offline', updateNetworkStatusBadge);
   $('projectNotesInput').addEventListener('input', (e) => { state.projectNotes = e.target.value; persistProject(); });
   $('backupNowBtn').addEventListener('click', () => downloadJsonBackup(state));
   $('expBackupBtn').addEventListener('click', () => downloadJsonBackup(state));
@@ -3522,4 +3895,7 @@ const studio = initStudioModals({
 void studio;
 resizeCanvas();
 applyTranslations();
+updateNetworkStatusBadge();
+syncSaveCurrentSheetButton();
+void refreshSavedSheets();
 void hydrateActiveSession();
