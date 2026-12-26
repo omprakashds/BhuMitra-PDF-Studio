@@ -341,9 +341,19 @@ export function monitor(ref){
   const live=ref.current,bm=live?.page?.bm,stage=document.querySelector('.map-stage');
   const btn=document.querySelector('#gis-button'),limitsNow=limits(bm);
   if(btn){
-   const name=limitsNow.plot?(limitsNow.map?'Map + plot locked':'Plot locked'):limitsNow.map?(limitsNow.mauja?'Mauja boundary lock':'Map locked'):'Boundary lock';
-   const caption=locked(bm)?name+' · Unlock…':'Boundary lock';
-   if(btn.textContent!==caption)btn.textContent=caption
+   const isLocked=locked(bm);
+   const label=isLocked?(limitsNow.plot?(limitsNow.map?'Map + Plot Unlock':'Plot Unlock'):limitsNow.mauja?'Mauja Boundary Unlock':'Map Unlock'):'Mauja Boundary Lock';
+   const stateKey=(isLocked?'1:':'0:')+label;
+   if(btn.dataset.bmState!==stateKey){
+    btn.dataset.bmState=stateKey;
+    btn.setAttribute('aria-pressed',isLocked?'true':'false');
+    btn.setAttribute('aria-label',label);
+    btn.title=isLocked?'Unlock or edit boundary lock':'Lock Mauja boundary';
+    const icon=isLocked
+     ?'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.3-2.2"/></svg>'
+     :'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+    btn.innerHTML=icon+'<span>'+label+'</span>';
+   }
   }
   if(!stage||!bm||!locked(bm)&&!bm.review){c?.remove();c=null;return}
   const v=live.viewport();if(!v)return;
