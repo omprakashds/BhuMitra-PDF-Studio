@@ -115,6 +115,22 @@ export function PlotActions({R,plot:p,hi=false,onEdit,lock,remove,map=false,edit
 }
 // Display order only. The saved plot sequence controls geometry and exports.
 export const latestRows=(rows,matches,filter)=>rows.filter(r=>matches(r.plot,filter)).reverse();
+const natural=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
+function khesraKey(plot){
+ const label=String(plot.name??'').replace(/[०-९]/g,d=>String(d.charCodeAt(0)-2406))
+  .replace(/[⁄∕]/g,'/').replace(/\s*\/\s*/g,'/').trim();
+ // Ignore display prefixes and layer annotations. Keep all subdivision parts.
+ return label.match(/\d+[a-z]?(?:\/\d+[a-z]?)*/i)?.[0]||null
+}
+export function sortedRows(rows,matches,filter,order){
+ const recent=latestRows(rows,matches,filter);
+ if(order!=='asc'&&order!=='desc')return recent;
+ const direction=order==='asc'?1:-1;
+ return recent.map(row=>({row,key:khesraKey(row.plot)})).sort((a,b)=>{
+  if(!a.key||!b.key)return Number(!a.key)-Number(!b.key)||natural.compare(a.row.plot.name,b.row.plot.name);
+  return direction*natural.compare(a.key,b.key)
+ }).map(item=>item.row)
+}
 export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,focus,remove,lock,rename,editLayer,filter,search,matches,checked,toggle,merge,source,page,lockMap,unit,setUnit,units}){
  const [langTick,bumpLang]=R.useReducer(n=>n+1,0);
  R.useEffect(()=>{
@@ -133,7 +149,9 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
  const mapArea=R.useMemo(()=>ring&&scale>0&&validLoop(ring)?area(ring)*scale*scale:null,[ring,scale,revision]);
  const values=progress(total,worked),over=values?.remaining<0;
  const metric=(k,v)=>h('div',{className:'wp-line'},h('span',null,k),h('strong',null,v));
- const visible=latestRows(rows,matches,filter);
+ const [order,setOrder]=R.useState('newest');
+ const visible=R.useMemo(()=>sortedRows(rows,matches,filter,order),[rows,matches,filter,order]);
+ const reveal=R.useRef(null);
  const [offset,setOffset]=R.useState(0),[expanded,expand]=R.useState(false);
  const scroll=R.useRef(null),pending=R.useRef(false);
  const size=50,start=Math.min(offset,Math.max(0,Math.floor((visible.length-1)/size)*size));
@@ -142,9 +160,18 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
  function goTop(){
   const el=scroll.current;
   pending.current=!el?.clientHeight;
-  if(!pending.current)el.scrollTop=0
+  if(pending.current)return;
+  el.scrollTop=0;
+  if(reveal.current!=null){
+   const target=el.querySelector('[data-latest]');
+   if(!target)return;
+   const box=target.getBoundingClientRect(),panel=el.getBoundingClientRect();
+   if(box.bottom>panel.bottom)el.scrollTop=box.top-panel.top-8;
+   reveal.current=null
+  }
  }
  function showLatest(){
+  reveal.current=null;setOrder("newest");
   if(filter)search('');
   setOffset(0);goTop()
  }
@@ -161,15 +188,20 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
   const added=latest!=null&&latest!==prev.latest&&!prev.rows.some(r=>r.plot.id===latest);
   const finished=prev.open!=null&&open==null&&prev.open===latest;
   if(added||finished){
-   if(filter&&visible[0]?.plot.id!==latest)search('');
-   setOffset(0);goTop();return
+   const index=visible.findIndex(r=>r.plot.id===latest);
+   reveal.current=order==='newest'?null:latest;
+   if(index<0&&filter){search('');return}
+   setOffset(Math.floor(Math.max(0,index)/size)*size);goTop();return
   }
   if(active!==prev.active&&active!=null){
    const i=visible.findIndex(r=>r.plot.id===active);
    if(i>=0)setOffset(Math.floor(i/size)*size)
   }
  },[rows,open,active]);
- R.useLayoutEffect(()=>{setOffset(0);goTop()},[filter]);
+ R.useLayoutEffect(()=>{
+  const index=reveal.current==null?0:visible.findIndex(r=>r.plot.id===reveal.current);
+  setOffset(Math.floor(Math.max(0,index)/size)*size);goTop()
+ },[filter,order]);
  R.useLayoutEffect(()=>{goTop()},[start]);
  const chosen=visible.filter(r=>checked.includes(r.plot.id));
  const submit=e=>{
@@ -177,7 +209,11 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
   try{setTotal(mauja(data.get('amount'),data.get('unit')));setEditing(false);setError('')}catch(err){setError(err.message)}
  };
  return h('section',{className:'worked','aria-label':t('Worked Plots')},
-  h('header',null,h('h2',null,t('Worked Plots')),rows.length>1&&btn(isHi?'नवीनतम':'↑ Latest',showLatest,false,{className:'wp-latest',title:isHi?'नया प्लॉट देखें':'Clear search and show newest plot'}),btn('×',close,false,{'aria-label':'Close Worked Plots'})),
+  h('header',null,h('h2',null,t('Worked Plots')),rows.length>1&&h('select',{className:'wp-sort',value:order,'aria-label':isHi?'प्लॉट क्रम':'Sort worked plots',title:isHi?'प्लॉट क्रम':'Sort worked plots',onChange:e=>{reveal.current=null;setOrder(e.target.value)}},
+    h('option',{value:'newest'},isHi?'नए पहले':'Newest first'),
+    h('option',{value:'asc'},isHi?'खेसरा ↑':'Khesra ↑'),
+    h('option',{value:'desc'},isHi?'खेसरा ↓':'Khesra ↓')),
+   rows.length>1&&btn(isHi?'नवीनतम':'↑ Latest',showLatest,false,{className:'wp-latest',title:isHi?'नया प्लॉट देखें':'Clear search and show newest plot'}),btn('×',close,false,{'aria-label':'Close Worked Plots'})),
   h('div',{className:'wp-scroll',ref:scroll},
    h('section',{className:'wp-progress'},
     h('div',{className:'wp-line'},
@@ -201,7 +237,7 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
    chosen.length>1&&btn((isHi?'चुने हुए मिलाएँ (':'Merge selected (')+chosen.length+')',()=>{if(confirm(isHi?'चुने हुए प्लॉट को एक सीमा में मिलाएँ?':'Merge the selected plots into one boundary?'))merge()},chosen.length!==checked.length||chosen.some(r=>r.plot.locked)),
    !visible.length&&h('p',null,t(rows.length?'No matching plots.':'Draw a plot or use Add to Plots in Edit PDF.')),
    visible.length>size&&h('div',{className:'wp-line'},btn(t('Previous'),()=>setOffset(start-size),!start),h('span',null,(start+1)+'–'+Math.min(start+size,visible.length)+' / '+visible.length),btn(t('Next'),()=>setOffset(start+size),start+size>=visible.length)),
-   ...visible.slice(start,start+size).map(({plot:p,status,sqm})=>h('article',{key:p.id,className:p.id===active?'wp-current':''},
+   ...visible.slice(start,start+size).map(({plot:p,status,sqm})=>h('article',{key:p.id,'data-latest':p.id===latest?'':undefined,className:p.id===active?'wp-current':''},
     h('div',{className:'wp-line'},h('input',{type:'checkbox',checked:checked.includes(p.id),disabled:(p.locked&&!checked.includes(p.id))||p.id===open,onChange:()=>toggle(p.id),'aria-label':'Select '+p.name}),
      btn(p.name,()=>focus(p),false,{className:'wp-name',title:t('Open on map')}),h('b',null,dec(sqm))),
     h('div',{className:'wp-line'},

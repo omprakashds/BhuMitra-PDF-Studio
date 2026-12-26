@@ -687,3 +687,9 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .worked .wp-details{border-top:1px solid #c6e5dd;padding-top:6px;margin-top:7px}
 .worked .wp-details small{margin:4px 0}
 .worked .wp-scroll{overflow-anchor:none}
+
+.worked>header{flex-wrap:wrap;gap:5px;padding:7px 9px}
+.worked>header h2{font-size:16px}
+.worked>header select.wp-sort{margin-left:auto;font-size:13px;font-weight:600;padding:6px 3px;min-height:36px;max-width:118px}
+.worked>header .wp-latest{margin-left:0}
+@media(max-width:780px){.worked>header select.wp-sort{font-size:16px;max-width:124px}}

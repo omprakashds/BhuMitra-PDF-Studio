@@ -62,3 +62,13 @@ const withNew=[...history,newEntry];
 assert.equal(latestRows(withNew,contains,'')[0],newEntry);
 assert.equal(latestRows(withNew,contains,'Plot 4')[0],newEntry);
 assert.equal(withNew.at(-1),newEntry);
+
+import {sortedRows} from '../dist/worked.js';
+const named=['Plot 10','SS १२/१०','Plot 2','12/3 (blue layer)','RS 12','12/२','Orchard'].map(name=>({plot:{name}}));
+const ordered=(order)=>sortedRows(named,contains,'',order).map(r=>r.plot.name);
+assert.deepEqual(ordered('asc'),['Plot 2','Plot 10','RS 12','12/२','12/3 (blue layer)','SS १२/१०','Orchard']);
+assert.deepEqual(ordered('desc'),['SS १२/१०','12/3 (blue layer)','12/२','RS 12','Plot 10','Plot 2','Orchard']);
+assert.equal(sortedRows(history,contains,'','asc')[50].plot.id,51);
+assert.equal(sortedRows(history,contains,'Plot 12','asc')[0].plot.id,12);
+assert.equal(ordered('newest')[0],'Orchard');
+assert.equal(named[0].plot.name,'Plot 10');
