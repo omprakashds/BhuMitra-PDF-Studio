@@ -1122,24 +1122,26 @@
       </div>
     </dialog>
 
-    <!-- 6. Plot Studio Dialog -->
+    <!-- 6. Plot Studio Dialog (Immutable RS/SS → Green working layer) -->
     <dialog id="plotStudioDialog" class="bm-dialog bm-dialog-wide">
-      <h2 class="dialog-title">Plot Studio</h2>
-      <p class="dialog-subtitle">Choose RS to copy its outline onto the Green working layer. Your original PDF stays unchanged.</p>
+      <h2 class="dialog-title">Plot Studio · Transfer to Green</h2>
+      <p class="dialog-subtitle">Red RS and Blue SS source layers stay <strong>locked and unchanged</strong>. Select plot numbers below to transfer editable copies onto the <strong>Green working layer</strong>.</p>
       <div class="field-grid-2" style="margin-bottom:8px;">
-        <div><label class="field-label" for="psLayerSelect">Source layer</label><select id="psLayerSelect" class="select-input"></select></div>
-        <div><label class="field-label" for="psPlotsInput">Plot numbers (comma separated)</label><input type="text" id="psPlotsInput" class="text-input" placeholder="e.g. 1, 2, 3" /></div>
+        <div><label class="field-label" for="psLayerSelect">Source layer (immutable)</label><select id="psLayerSelect" class="select-input"></select></div>
+        <div><label class="field-label" for="psPlotsInput">Plot numbers (comma separated)</label><input type="text" id="psPlotsInput" class="text-input" placeholder="e.g. 101, 102, 104" /></div>
       </div>
       <div class="btn-row" style="margin-bottom:10px;">
-        <button type="button" class="btn-accent btn-xs" id="psRetainBtn">Retain unchanged</button>
-        <button type="button" class="btn-soft btn-xs" id="psMergeBtn">Merge RS → 1 SS</button>
+        <button type="button" class="btn-accent btn-xs" id="psBlueToGreenBtn">Blue → Green (SS)</button>
+        <button type="button" class="btn-soft btn-xs" id="psRedToGreenBtn">Red → Green (RS)</button>
+        <button type="button" class="btn-soft btn-xs" id="psRetainBtn">Retain unchanged</button>
+        <button type="button" class="btn-soft btn-xs" id="psMergeBtn">Merge → 1 Green</button>
       </div>
       <div id="psPreviewBox" class="calc-result-box" hidden style="margin-bottom:8px;"></div>
-      <div class="micro-label" style="margin-bottom:4px;">Retained plots</div>
+      <div class="micro-label" style="margin-bottom:4px;">Green working layer plots</div>
       <div id="psRetainedWrap" class="chip-row" style="margin-bottom:8px;"></div>
       <div class="dialog-footer">
         <button type="button" class="btn-soft" data-close-dialog="plotStudioDialog">Cancel</button>
-        <button type="button" class="btn-accent" id="psApplyBtn">Confirm and apply</button>
+        <button type="button" class="btn-accent" id="psApplyBtn">Transfer to Green</button>
       </div>
     </dialog>
 

@@ -71,6 +71,14 @@ export function initStudioModals(ctx) {
 
   const getAllLayers = () => state.sheets.flatMap((s) => s.layers || []);
 
+  const detectSourceRole = (layer) => {
+    const n = `${layer?.id || ''} ${layer?.name || ''}`.toLowerCase();
+    const c = (layer?.originalColor || layer?.color || '').toLowerCase();
+    if (/cs_merge|\brs\b|red/.test(n) || /^#(d|e|f)[0-9a-f]0/.test(c) || c === '#ff0000' || c === '#dc2626') return 'rs';
+    if (/assdd|\bss\b|blue/.test(n) || c === '#0070ff' || c === '#1d4ed8' || c === '#2563eb') return 'ss';
+    return 'source';
+  };
+
   // ---------- 1. Manage PDF layers modal ----------
   function renderPdfLayersModal() {
     const wrap = $('pdfLayersCards');
@@ -81,20 +89,33 @@ export function initStudioModals(ctx) {
       return;
     }
     layers.forEach((l, idx) => {
+      const role = detectSourceRole(l);
+      const roleBadge =
+        role === 'rs'
+          ? '<span class="cat-pill" style="background:#fee2e2;color:#991b1b;">🔒 RS · Immutable</span>'
+          : role === 'ss'
+            ? '<span class="cat-pill" style="background:#dbeafe;color:#1e40af;">🔒 SS · Immutable</span>'
+            : '<span class="cat-pill">🔒 Source · Immutable</span>';
+      l.locked = true;
+      l.sourceRole = role;
       const card = document.createElement('div');
       card.className = 'layer-style-card';
       card.innerHTML = `
         <div class="layer-style-head">
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="layer-dot" style="background:${l.color}"></span>
             <strong>${escapeHtml(l.name)}</strong>
             <span class="muted">(${(l.plots || []).length} plots)</span>
+            ${roleBadge}
           </div>
-          <button type="button" class="btn-soft btn-xs pl-reset-btn" data-idx="${idx}">Reset style</button>
+          <div class="btn-row">
+            <button type="button" class="btn-accent btn-xs pl-copy-green-btn" data-idx="${idx}">Copy → Green</button>
+            <button type="button" class="btn-soft btn-xs pl-reset-btn" data-idx="${idx}">Reset style</button>
+          </div>
         </div>
         <div class="layer-style-controls">
           <label class="check-label"><input type="checkbox" class="pl-show" data-idx="${idx}" ${l.visible !== false ? 'checked' : ''} /> Show</label>
-          <label class="check-label"><input type="checkbox" class="pl-lock" data-idx="${idx}" ${l.locked ? 'checked' : ''} /> Lock</label>
+          <label class="check-label" title="Source RS/SS geometry is always immutable; edits go to Green working layer"><input type="checkbox" class="pl-lock" data-idx="${idx}" checked disabled /> Immutable lock</label>
           <label class="check-label"><input type="checkbox" class="pl-print" data-idx="${idx}" ${l.print !== false ? 'checked' : ''} /> Print</label>
           <label class="inline-field">Opacity <input type="range" class="pl-opacity" data-idx="${idx}" min="0" max="100" value="${Math.round((l.opacity ?? 1) * 100)}" style="width:64px" /></label>
           <label class="inline-field">Line mm <input type="number" class="text-input pl-mm" data-idx="${idx}" step="0.1" min="0.1" max="5" placeholder="PDF" value="${l.lineMm || ''}" style="width:58px;padding:2px 4px" /></label>
@@ -110,8 +131,20 @@ export function initStudioModals(ctx) {
         l.color = l.originalColor || l.color;
         l.visible = true;
         l.print = true;
-        l.locked = false;
+        l.locked = true; // Source layers stay immutable
         renderPdfLayersModal();
+      });
+    });
+    wrap.querySelectorAll('.pl-copy-green-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const l = layers[Number(btn.dataset.idx)];
+        $('pdfLayersDialog').close();
+        populateLayerSelect($('psLayerSelect'), Number(btn.dataset.idx));
+        $('psLayerSelect').value = l.id;
+        $('psPreviewBox').hidden = false;
+        $('psPreviewBox').textContent = `Source locked (${l.name}). Enter plot numbers to copy onto Green working layer.`;
+        renderPsRetained();
+        $('plotStudioDialog').showModal();
       });
     });
   }
@@ -136,12 +169,13 @@ export function initStudioModals(ctx) {
   $('plApplyBtn').addEventListener('click', () => {
     const layers = getAllLayers();
     document.querySelectorAll('.pl-show').forEach((el) => { layers[Number(el.dataset.idx)].visible = el.checked; });
-    document.querySelectorAll('.pl-lock').forEach((el) => { layers[Number(el.dataset.idx)].locked = el.checked; });
+    layers.forEach((l) => { l.locked = true; });
     document.querySelectorAll('.pl-print').forEach((el) => { layers[Number(el.dataset.idx)].print = el.checked; });
     document.querySelectorAll('.pl-opacity').forEach((el) => { layers[Number(el.dataset.idx)].opacity = Number(el.value) / 100; });
     document.querySelectorAll('.pl-mm').forEach((el) => { layers[Number(el.dataset.idx)].lineMm = parseFloat(el.value) || null; });
     document.querySelectorAll('.pl-ink').forEach((el) => { layers[Number(el.dataset.idx)].color = el.value; });
     $('pdfLayersDialog').close();
+    persistProject();
     renderAll();
     showToast('PDF layer styles updated.');
   });
@@ -543,25 +577,81 @@ export function initStudioModals(ctx) {
       wrap.append(viewBtn, relBtn);
     });
   }
+  const updatePsPreview = () => {
+    const layer = getAllLayers().find((l) => l.id === $('psLayerSelect').value);
+    const box = $('psPreviewBox');
+    if (!layer) { box.hidden = true; return; }
+    const role = detectSourceRole(layer);
+    const roleTag = role === 'ss' ? 'Blue (SS)' : role === 'rs' ? 'Red (RS)' : layer.name;
+    const names = normalizeDigits($('psPlotsInput').value || '').split(/[,\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (!names.length) {
+      box.hidden = false;
+      box.textContent = `${roleTag} source stays locked. Enter plot numbers (e.g. 101, 102) to preview transfer to Green.`;
+      return;
+    }
+    const matched = (layer.plots || []).filter((p) => {
+      const pn = normalizeDigits(p.name).trim().toLowerCase();
+      return names.some((n) => pn === n || pn.replace(/^0+(?=\d)/, '') === n.replace(/^0+(?=\d)/, ''));
+    });
+    box.hidden = false;
+    if (!matched.length) {
+      box.textContent = `No matching plot numbers on ${roleTag} (${layer.name}).`;
+    } else if (psAction === 'merge') {
+      box.textContent = `Merge preview: ${matched.length} plot(s) [${matched.map((m) => m.name).join(', ')}] from ${roleTag} → 1 Green working plot.`;
+    } else {
+      box.textContent = `Transfer preview: ${matched.length} plot(s) [${matched.map((m) => m.name).join(', ')}] from ${roleTag} → Green working layer (source untouched).`;
+    }
+  };
+
   $('epbPlotStudioBtn').addEventListener('click', () => {
     populateLayerSelect($('psLayerSelect'), 0);
-    $('psPreviewBox').hidden = true;
+    updatePsPreview();
     renderPsRetained();
     $('plotStudioDialog').showModal();
   });
   let psAction = 'retain';
-  $('psRetainBtn').addEventListener('click', () => { psAction = 'retain'; $('psPreviewBox').hidden = false; $('psPreviewBox').textContent = 'Mode: Retain selected plots as individual Worked Plots.'; });
-  $('psMergeBtn').addEventListener('click', () => { psAction = 'merge'; $('psPreviewBox').hidden = false; $('psPreviewBox').textContent = 'Mode: Merge selected plots into one combined Worked Plot.'; });
+  $('psLayerSelect').addEventListener('change', updatePsPreview);
+  $('psPlotsInput').addEventListener('input', updatePsPreview);
+  $('psBlueToGreenBtn').addEventListener('click', () => {
+    const layers = getAllLayers();
+    const ssLayer = layers.find((l) => detectSourceRole(l) === 'ss') || layers[1] || layers[0];
+    if (ssLayer) $('psLayerSelect').value = ssLayer.id;
+    psAction = 'retain';
+    updatePsPreview();
+  });
+  $('psRedToGreenBtn').addEventListener('click', () => {
+    const layers = getAllLayers();
+    const rsLayer = layers.find((l) => detectSourceRole(l) === 'rs') || layers[0];
+    if (rsLayer) $('psLayerSelect').value = rsLayer.id;
+    psAction = 'retain';
+    updatePsPreview();
+  });
+  $('psRetainBtn').addEventListener('click', () => { psAction = 'retain'; updatePsPreview(); });
+  $('psMergeBtn').addEventListener('click', () => { psAction = 'merge'; updatePsPreview(); });
   $('psApplyBtn').addEventListener('click', () => {
     const layer = getAllLayers().find((l) => l.id === $('psLayerSelect').value);
     if (!layer) return;
+    const role = detectSourceRole(layer);
     const names = normalizeDigits($('psPlotsInput').value || '').split(/[,\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-    const matched = (layer.plots || []).filter((p) => names.includes(normalizeDigits(p.name).toLowerCase()));
-    if (!matched.length) { showToast('No matching plot numbers on selected layer.'); return; }
+    const matched = (layer.plots || []).filter((p) => {
+      const pn = normalizeDigits(p.name).trim().toLowerCase();
+      return names.some((n) => pn === n || pn.replace(/^0+(?=\d)/, '') === n.replace(/^0+(?=\d)/, ''));
+    });
+    if (!matched.length) { showToast('No matching plot numbers on selected source layer.'); return; }
+    const greenGroup = role === 'ss' ? 'Green (from Blue SS)' : role === 'rs' ? 'Green (from Red RS)' : 'Green (Working)';
     if (psAction === 'merge' && matched.length >= 2) {
-      addPlot(mergePolygonsHull(matched.map((p) => p.pts)), `Merged-${matched.map((p) => p.name).join('+')}`, '#454694', layer.name);
+      addPlot(mergePolygonsHull(matched.map((p) => p.pts)), `Merged-${matched.map((p) => p.name).join('+')}`, '#007a63', greenGroup);
     } else {
-      matched.forEach((p) => addPlot(p.pts, p.name, layer.color, layer.name));
+      let added = 0;
+      let skipped = 0;
+      matched.forEach((p) => {
+        const dup = state.plots.some((w) => w.name === p.name && (w.layer || '').includes(role === 'ss' ? 'SS' : 'RS'));
+        if (dup) { skipped++; return; }
+        addPlot(p.pts, p.name, '#007a63', greenGroup);
+        added++;
+      });
+      if (skipped && !added) showToast(`All ${skipped} selected plot(s) are already on the Green working layer.`);
+      else if (added) showToast(`Copied ${added} plot(s) to Green working layer (source locked).`);
     }
     $('plotStudioDialog').close();
   });
