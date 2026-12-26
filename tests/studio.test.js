@@ -18,6 +18,7 @@ import {
 } from '../src/excelUtils.js';
 import { polygonAreaPx, polygonCentroid, feetPerPixelFromScale } from '../src/geometry.js';
 import { sqFtToArea } from '../src/units.js';
+import { serializeProject } from '../src/storage.js';
 
 const cfg = {
   sqftPerKatha: 1901.25,
@@ -150,4 +151,55 @@ test('planExcelRakbaAdjustments detects Matched, Adjust neighbor, and Create spl
   );
   assert.equal(actionsSplit[0].action, 'Create split plot');
   assert.ok(actionsSplit[0].detail.includes('1-Extra'));
+});
+
+test('serializeProject preserves PDF fileId, full vector layers, view, and options in full mode', () => {
+  const manyPlots = Array.from({ length: 150 }, (_, i) => ({
+    name: String(i + 1),
+    pts: rsSquare,
+    bbox: { minX: 0, minY: 0, maxX: 100, maxY: 100, w: 100, h: 100 },
+    areaPx: 10000,
+    cx: 50,
+    cy: 50,
+    unlabeled: false,
+  }));
+  const sampleState = {
+    projectId: 'proj-1',
+    projectName: '428_Dhawai.pdf',
+    projectNotes: 'Rohtas',
+    scaleDenom: 1692,
+    scaleConfirmed: true,
+    layerFilter: 'red',
+    selectedPlotId: 'p1',
+    view: { zoom: 1.4, x: 25, y: -15, rotation: 0 },
+    options: { labels: true, sideLengths: true, cornerNames: 'always' },
+    units: cfg,
+    plots: [{ id: 'p1', name: '101', pts: rsSquare }],
+    sheets: [
+      {
+        id: 's1',
+        name: '428_Dhawai.pdf',
+        kind: 'vector-pdf',
+        fileId: 'file-123',
+        width: 1556,
+        height: 2200,
+        detectedLabels: [{ label: '1', x: 50, y: 50 }],
+        customTexts: [{ text: 'खेसरा', x: 20, y: 20 }],
+        layers: [{ id: 'red', name: 'CS_Merge', color: '#dc2626', opacity: 0.9, plots: manyPlots }],
+      },
+    ],
+  };
+
+  const full = serializeProject(sampleState, { full: true });
+  assert.equal(full.sheets[0].fileId, 'file-123');
+  assert.equal(full.sheets[0].layers[0].plots.length, 150);
+  assert.equal(full.sheets[0].layers[0].opacity, 0.9);
+  assert.equal(full.sheets[0].detectedLabels.length, 1);
+  assert.equal(full.sheets[0].customTexts.length, 1);
+  assert.deepEqual(full.view, { zoom: 1.4, x: 25, y: -15, rotation: 0 });
+  assert.equal(full.options.cornerNames, 'always');
+
+  const compact = serializeProject(sampleState, { full: false });
+  assert.equal(compact.sheets[0].fileId, 'file-123');
+  assert.equal(compact.sheets[0].layers[0].plots.length, 0);
 });

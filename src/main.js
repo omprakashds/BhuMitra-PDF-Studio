@@ -52,7 +52,14 @@ import {
   saveRecentProject,
   deleteRecentProject,
   estimateStorageLabel,
-  clearAutosave,
+  estimateTotalStorageLabel,
+  clearActiveWorkspace,
+  saveActiveWorkspace,
+  loadActiveWorkspace,
+  saveStoredFile,
+  loadStoredFile,
+  loadRecentSnapshotIdb,
+  garbageCollectUnusedFiles,
   downloadJsonBackup,
 } from './storage.js';
 import { loadFileAsSheet, createBlankSheet } from './pdfLoader.js';
@@ -218,12 +225,33 @@ function redo() {
   renderAll();
 }
 
-function persistProject() {
+let idbSaveTimer = null;
+
+function flushPersist() {
+  if (idbSaveTimer) {
+    clearTimeout(idbSaveTimer);
+    idbSaveTimer = null;
+  }
   if (!state.mapLoaded) return;
   saveRecentProject(state);
+  void saveActiveWorkspace(state);
   state.recentProjects = loadRecentProjects();
   $('savedBadge').hidden = false;
   renderRecentProjects();
+}
+
+function persistProject(immediate = false) {
+  if (!state.mapLoaded) return;
+  if (immediate) {
+    flushPersist();
+    return;
+  }
+  $('savedBadge').hidden = false;
+  if (idbSaveTimer) clearTimeout(idbSaveTimer);
+  idbSaveTimer = setTimeout(() => {
+    idbSaveTimer = null;
+    flushPersist();
+  }, 160);
 }
 
 // ---------- Coordinate transforms ----------
@@ -899,7 +927,7 @@ function activateMap(sheet, projectName, initialScale = 3960, confirmed = false)
   }
   fitWholeMap();
   requestAnimationFrame(() => { resizeCanvas(); fitWholeMap(); });
-  persistProject();
+  persistProject(true);
   renderAll();
 
   if (sheet.kind === 'vector-pdf') {
@@ -921,15 +949,20 @@ async function handleMapFile(file, asAdditionalSheet = false) {
   try {
     showToast(`Loading ${file.name}…`);
     const sheet = await loadFileAsSheet(file);
+    const fileId = `file-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const stored = await saveStoredFile(fileId, file, { name: file.name, type: file.type });
+    if (stored) sheet.fileId = fileId;
+
     if (asAdditionalSheet && state.mapLoaded) {
       sheet.offsetX = state.sheets.length * 40;
       state.sheets.push(sheet);
-      persistProject();
+      persistProject(true);
       renderAll();
       showToast(`Added sheet: ${file.name}`);
     } else {
       activateMap(sheet, file.name, 3960, false);
-      showToast(`Loaded: ${file.name}`);
+      persistProject(true);
+      showToast(`Loaded & saved: ${file.name}`);
     }
   } catch (err) {
     showToast(err.message || 'Could not load file.');
@@ -956,7 +989,11 @@ function startFresh() {
   state.drawPts = [];
   state.measurePts = [];
   state.batwaraPts = [];
-  clearAutosave();
+  if (idbSaveTimer) {
+    clearTimeout(idbSaveTimer);
+    idbSaveTimer = null;
+  }
+  void clearActiveWorkspace().then(() => garbageCollectUnusedFiles());
   state.view = { x: 0, y: 0, zoom: 1, rotation: 0 };
   setStatus(t(state.lang, 'openPdfToBegin'));
   $('savedBadge').hidden = true;
@@ -2093,6 +2130,10 @@ function renderGpsList() {
 function renderRecentProjects() {
   $('recentCountMeta').textContent = String(state.recentProjects.length);
   $('storageMetaText').textContent = `Saved projects take ${estimateStorageLabel()} in this browser`;
+  void estimateTotalStorageLabel().then((lbl) => {
+    const el = $('storageMetaText');
+    if (el) el.textContent = `Saved data: ${lbl} in this browser (PDFs stay across tabs)`;
+  });
   const list = $('recentProjectsList');
   list.innerHTML = '';
   if (!state.recentProjects.length) {
@@ -2115,45 +2156,173 @@ function renderRecentProjects() {
       renderRecentProjects();
     });
     item.append(info, del);
-    item.addEventListener('click', () => restoreFromSnapshot(r.snapshot));
+    item.addEventListener('click', async () => {
+      const fullSnap = await loadRecentSnapshotIdb(r.id);
+      await restoreFromSnapshot(fullSnap || r.snapshot);
+      flushPersist();
+    });
     list.appendChild(item);
   }
 }
 
-function restoreFromSnapshot(snap) {
-  if (!snap) return;
+function syncOptionsControlsFromState() {
+  if ($('showLabelsCheck')) $('showLabelsCheck').checked = Boolean(state.options.labels);
+  if ($('showSideLengthsCheck')) $('showSideLengthsCheck').checked = Boolean(state.options.sideLengths);
+  if ($('cornerNamesSelect')) $('cornerNamesSelect').value = state.options.cornerNames || 'fade';
+  if ($('zoomSpeedRange')) $('zoomSpeedRange').value = state.options.zoomSpeed ?? 1;
+  if ($('zoomSpeedLabel')) $('zoomSpeedLabel').textContent = `${Number(state.options.zoomSpeed ?? 1).toFixed(1)}×`;
+  if ($('snapModeSelect')) $('snapModeSelect').value = state.options.snap || 'off';
+  if ($('pointerColorInput')) $('pointerColorInput').value = state.options.pointerColor || '#d95b37';
+  if ($('magnifierCheck')) $('magnifierCheck').checked = Boolean(state.options.magnifier);
+  if ($('lockCornersCheck')) $('lockCornersCheck').checked = Boolean(state.options.lockCorners);
+  if ($('overviewCheck')) {
+    $('overviewCheck').checked = Boolean(state.options.overview);
+    overviewCanvas.hidden = !state.options.overview;
+  }
+}
+
+function drawDataUrlOrBlobToSheet(sheet, src, revokeAfter = false) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0);
+      sheet.canvas = c;
+      sheet.width = sheet.width || img.naturalWidth;
+      sheet.height = sheet.height || img.naturalHeight;
+      if (revokeAfter) URL.revokeObjectURL(src);
+      resolve(true);
+    };
+    img.onerror = () => {
+      if (revokeAfter) URL.revokeObjectURL(src);
+      resolve(false);
+    };
+    img.src = src;
+  });
+}
+
+async function hydrateSheetFromStorage(s) {
+  const sheet = { ...s };
+  const needsPdfRebuild =
+    (sheet.kind === 'canvas' || (sheet.kind === 'vector-pdf' && (!sheet.layers || sheet.layers.every((l) => !l.plots || l.plots.length === 0)))) &&
+    sheet.fileId;
+
+  if (needsPdfRebuild) {
+    const rec = await loadStoredFile(sheet.fileId);
+    if (rec && rec.blob) {
+      try {
+        const file = new File([rec.blob], rec.name || sheet.name || 'map.pdf', { type: rec.type || 'application/pdf' });
+        const rebuilt = await loadFileAsSheet(file);
+        return {
+          ...rebuilt,
+          ...sheet,
+          canvas: rebuilt.canvas,
+          width: sheet.width || rebuilt.width,
+          height: sheet.height || rebuilt.height,
+          detectedLabels: sheet.detectedLabels?.length ? sheet.detectedLabels : rebuilt.detectedLabels,
+          layers: sheet.layers?.some((l) => l.plots?.length) ? sheet.layers : rebuilt.layers,
+          customTexts: sheet.customTexts || [],
+        };
+      } catch {
+        // Fallback below
+      }
+    }
+  }
+
+  if (sheet.kind === 'image') {
+    if (sheet.fileId) {
+      const rec = await loadStoredFile(sheet.fileId);
+      if (rec && rec.blob) {
+        const objUrl = URL.createObjectURL(rec.blob);
+        await drawDataUrlOrBlobToSheet(sheet, objUrl, true);
+        return sheet;
+      }
+    }
+    if (sheet.dataUrl) {
+      await drawDataUrlOrBlobToSheet(sheet, sheet.dataUrl, false);
+    }
+  } else if (sheet.kind === 'canvas' && sheet.dataUrl) {
+    await drawDataUrlOrBlobToSheet(sheet, sheet.dataUrl, false);
+  }
+  return sheet;
+}
+
+async function restoreFromSnapshot(snap, opts = {}) {
+  if (!snap || !(snap.sheets && snap.sheets.length)) return false;
+  state.projectId = snap.id || `proj-${Date.now()}`;
   state.projectName = snap.name || 'Restored project';
   state.projectNotes = snap.projectNotes || '';
   $('projectNotesInput').value = state.projectNotes;
   state.scaleDenom = snap.scaleDenom || 3960;
   state.scaleConfirmed = Boolean(snap.scaleConfirmed);
+  state.scaleBannerDismissed = Boolean(snap.scaleBannerDismissed);
+  state.layerFilter = snap.layerFilter || 'all';
   if (snap.units) state.units = { ...state.units, ...snap.units };
+  if (snap.options) {
+    state.options = { ...state.options, ...snap.options };
+    syncOptionsControlsFromState();
+  }
   state.maujaTargetSqFt = snap.maujaTargetSqFt || null;
   state.boundaryLocked = Boolean(snap.boundaryLocked);
   state.maujaBoundary = snap.maujaBoundary || null;
   state.plots = snap.plots || [];
+  state.selectedPlotId = snap.selectedPlotId && state.plots.some((p) => p.id === snap.selectedPlotId)
+    ? snap.selectedPlotId
+    : null;
   state.checkedPlotIds = [];
   state.overlapPoly = null;
   state.divisionPreview = null;
   state.gcpPoints = snap.gcpPoints || [];
-  state.sheets = (snap.sheets || []).map((s) => {
-    if (s.kind === 'image' && s.dataUrl) {
-      const img = new Image();
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        c.width = img.naturalWidth; c.height = img.naturalHeight;
-        c.getContext('2d').drawImage(img, 0, 0);
-        s.canvas = c;
-        drawCanvas();
-      };
-      img.src = s.dataUrl;
-    }
-    return s;
-  });
+
+  const hydratedSheets = [];
+  for (const s of snap.sheets) {
+    hydratedSheets.push(await hydrateSheetFromStorage(s));
+  }
+  state.sheets = hydratedSheets;
   state.mapLoaded = state.sheets.length > 0;
-  if (state.mapLoaded) fitWholeMap();
+
+  if (state.mapLoaded) {
+    if (isMobileLayout()) setMobileView('map');
+    resizeCanvas();
+    if (snap.view && Number.isFinite(snap.view.zoom)) {
+      state.view = {
+        zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, snap.view.zoom)),
+        x: Number.isFinite(snap.view.x) ? snap.view.x : 0,
+        y: Number.isFinite(snap.view.y) ? snap.view.y : 0,
+        rotation: Number.isFinite(snap.view.rotation) ? snap.view.rotation : 0,
+      };
+      syncZoomControls();
+    } else {
+      fitWholeMap();
+    }
+    const primary = state.sheets[0];
+    if (primary?.kind === 'vector-pdf') {
+      const totalPolys = (primary.layers || []).reduce((s, l) => s + (l.plots || []).length, 0);
+      const meta = primary.metaNote ? ` · ${primary.metaNote}` : '';
+      setStatus(`Restored ${primary.name} · ${primary.layers.length} PDF layer(s) · ${totalPolys.toLocaleString('en-IN')} plots${meta}`);
+    } else {
+      setStatus(`Restored: ${state.projectName}`);
+    }
+    $('savedBadge').hidden = false;
+  }
   renderAll();
-  showToast(`Restored: ${state.projectName}`);
+  if (!opts.silent) {
+    showToast(opts.isAutoRestore ? `Reopened your last PDF: ${state.projectName}` : `Restored: ${state.projectName}`);
+  }
+  return true;
+}
+
+async function hydrateActiveSession() {
+  try {
+    const active = await loadActiveWorkspace();
+    if (active && active.sheets && active.sheets.length) {
+      await restoreFromSnapshot(active, { isAutoRestore: true });
+    }
+  } catch {
+    // Non-blocking fallback to welcome screen
+  }
 }
 
 // ---------- Units & Area Calculator ----------
@@ -2909,6 +3078,12 @@ function bindEvents() {
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space') { state.isSpaceDown = false; canvas.style.cursor = state.tool === 'pan' ? 'grab' : 'crosshair'; }
   });
+  // Flush active session before closing/backgrounding tab so new tabs always reopen the latest PDF & edits
+  window.addEventListener('pagehide', () => flushPersist());
+  window.addEventListener('beforeunload', () => flushPersist());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPersist();
+  });
 }
 
 // Initialize
@@ -2935,3 +3110,4 @@ const studio = initStudioModals({
 void studio;
 resizeCanvas();
 applyTranslations();
+void hydrateActiveSession();
