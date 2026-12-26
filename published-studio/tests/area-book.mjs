@@ -44,3 +44,9 @@ assert.deepEqual(data[1].rows.slice(1).map(r=>r[2]).sort(),['Blue','Red']);
 const clean=await areaBook({...opts,vectors:[{value:'007',pixels:40.468564224}],labels:[]});
 assert.deepEqual(clean[0].rows[1],['007',1,'']);
 assert(data[3].rows.slice(1).every(r=>r[2]));
+
+// Mobile download managers may use the Blob type instead of the .xlsx filename.
+const {r:excelWorkbook,zip}=await import('../dist/_next/static/chunks/colourNames-BoETVYye.js');
+const download=excelWorkbook([{name:'All plots',rows:[['Plot Number','Rakba (Decimal)','Remarks'],['1',2.5,'']]}]);
+assert.equal(download.type,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+assert.equal(zip([]).type,'application/zip');
