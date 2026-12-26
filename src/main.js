@@ -40,6 +40,9 @@ import {
   findNearestMidpoint,
   findNearestEdgeSnap,
   applyAngleConstraint,
+  findNearestMidpointHandle,
+  insertPolygonVertexAt,
+  findSharedVertexMatches,
   PX_PER_CM,
   feetPerPixelFromScale,
   feetPerCmFromScale,
@@ -130,9 +133,11 @@ const state = {
     pointerColor: '#d95b37',
     magnifier: false,
     lockCorners: false,
+    sharedBoundary: true,
     overview: false,
   },
   lastSnap: null,
+  activeSharedVertices: [],
   units: {
     lengthUnit: 'ft',
     areaUnit: 'decimal',
@@ -902,9 +907,42 @@ function drawPolygonPlot(plot, isSel, ftPerPx) {
     (state.options.cornerNames === 'dim' && isSel) ||
     (state.options.cornerNames === 'fade' && isSel && Date.now() - state.lastActionAt < 4000);
 
+  // Midpoint-insert (+) handles on edges of selected unlocked plot
+  if (isSel && !plot.locked && !state.options.lockCorners && pts.length >= 3) {
+    const z = state.view.zoom;
+    const hr = 4.5 / z;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      if (dist(a, b) * z < 36) continue;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      ctx.beginPath();
+      ctx.arc(mx, my, hr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(15, 118, 110, 0.9)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4 / z;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(mx - hr * 0.5, my);
+      ctx.lineTo(mx + hr * 0.5, my);
+      ctx.moveTo(mx, my - hr * 0.5);
+      ctx.lineTo(mx, my + hr * 0.5);
+      ctx.stroke();
+    }
+  }
+
   pts.forEach((pt, idx) => {
     const isVertSel = isSel && state.selectedVertexIdx === idx;
     if (isSel || showCorners) {
+      if (isVertSel && state.activeSharedVertices.length > 0) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 10 / state.view.zoom, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(15, 118, 110, 0.75)';
+        ctx.lineWidth = 2 / state.view.zoom;
+        ctx.stroke();
+      }
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, (isVertSel ? 6 : 4) / state.view.zoom, 0, Math.PI * 2);
       ctx.fillStyle = isVertSel ? '#d95b37' : '#ffffff';
@@ -1506,8 +1544,23 @@ canvas.addEventListener('pointerdown', (e) => {
       if (vIdx !== -1) {
         pushUndo();
         state.selectedVertexIdx = vIdx;
+        state.activeSharedVertices = state.options.sharedBoundary
+          ? findSharedVertexMatches(state.plots, sel.id, vIdx, 2.5)
+          : [];
         dragMode = 'vertex';
         drawCanvas();
+        return;
+      }
+      const midHit = findNearestMidpointHandle(rawW, sel.pts, thresh);
+      if (midHit && dist(sel.pts[midHit.edgeIdx], sel.pts[(midHit.edgeIdx + 1) % sel.pts.length]) * state.view.zoom >= 36) {
+        pushUndo();
+        sel.pts = insertPolygonVertexAt(sel.pts, midHit.edgeIdx, midHit.pt);
+        state.selectedVertexIdx = midHit.edgeIdx + 1;
+        state.activeSharedVertices = [];
+        dragMode = 'vertex';
+        persistProject();
+        renderAll();
+        showToast(`Inserted corner ${cornerName(state.selectedVertexIdx)} — drag to reshape or press Delete to remove.`);
         return;
       }
     }
@@ -1628,7 +1681,16 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (dragMode === 'vertex') {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
     if (sel && state.selectedVertexIdx != null) {
-      sel.pts[state.selectedVertexIdx] = { x: state.pointerWorld.x, y: state.pointerWorld.y };
+      const nextPt = { x: state.pointerWorld.x, y: state.pointerWorld.y };
+      sel.pts[state.selectedVertexIdx] = nextPt;
+      if (state.activeSharedVertices.length) {
+        for (const m of state.activeSharedVertices) {
+          const np = state.plots.find((p) => p.id === m.plotId);
+          if (np && !np.locked && np.pts[m.vertexIdx]) {
+            np.pts[m.vertexIdx] = { x: nextPt.x, y: nextPt.y };
+          }
+        }
+      }
       renderPlotsList();
       if (state.resultTab === 'area') renderAreaReportTab();
       if (state.resultTab === 'survey') renderSurveyTab();
@@ -1660,6 +1722,7 @@ function handlePointerEnd(e) {
     pinchState = null;
   }
   if (dragMode === 'vertex' || dragMode === 'sheet') persistProject();
+  state.activeSharedVertices = [];
   dragMode = null;
   if (state.tool === 'pan') canvas.style.cursor = 'grab';
 }
@@ -2250,6 +2313,7 @@ function syncOptionsControlsFromState() {
   if ($('pointerColorInput')) $('pointerColorInput').value = state.options.pointerColor || '#d95b37';
   if ($('magnifierCheck')) $('magnifierCheck').checked = Boolean(state.options.magnifier);
   if ($('lockCornersCheck')) $('lockCornersCheck').checked = Boolean(state.options.lockCorners);
+  if ($('sharedBoundaryCheck')) $('sharedBoundaryCheck').checked = state.options.sharedBoundary !== false;
   if ($('overviewCheck')) {
     $('overviewCheck').checked = Boolean(state.options.overview);
     overviewCanvas.hidden = !state.options.overview;
@@ -3096,7 +3160,13 @@ function bindEvents() {
   }
   $('pointerColorInput').addEventListener('input', (e) => { state.options.pointerColor = e.target.value; drawCanvas(); });
   $('magnifierCheck').addEventListener('change', (e) => { state.options.magnifier = e.target.checked; if (!e.target.checked) loupeCanvas.hidden = true; });
-  $('lockCornersCheck').addEventListener('change', (e) => { state.options.lockCorners = e.target.checked; });
+  $('lockCornersCheck').addEventListener('change', (e) => { state.options.lockCorners = e.target.checked; drawCanvas(); });
+  if ($('sharedBoundaryCheck')) {
+    $('sharedBoundaryCheck').addEventListener('change', (e) => {
+      state.options.sharedBoundary = e.target.checked;
+      persistProject();
+    });
+  }
   $('overviewCheck').addEventListener('change', (e) => { state.options.overview = e.target.checked; overviewCanvas.hidden = !e.target.checked; if (e.target.checked) drawOverview(); });
 
   $('searchWorkedInput').addEventListener('input', renderPlotsList);
@@ -3132,13 +3202,25 @@ function bindEvents() {
       const sel = state.plots.find((p) => p.id === state.selectedPlotId);
       if (sel && state.selectedVertexIdx != null && !sel.locked && !state.options.lockCorners) {
         e.preventDefault();
+        const shared = state.options.sharedBoundary
+          ? findSharedVertexMatches(state.plots, sel.id, state.selectedVertexIdx, 2.5)
+          : [];
         const step = e.shiftKey ? 10 : 1;
         const pt = sel.pts[state.selectedVertexIdx];
         if (e.key === 'ArrowUp') pt.y -= step;
         if (e.key === 'ArrowDown') pt.y += step;
         if (e.key === 'ArrowLeft') pt.x -= step;
         if (e.key === 'ArrowRight') pt.x += step;
+        for (const m of shared) {
+          const np = state.plots.find((p) => p.id === m.plotId);
+          if (np && !np.locked && np.pts[m.vertexIdx]) {
+            np.pts[m.vertexIdx] = { x: pt.x, y: pt.y };
+          }
+        }
+        persistProject();
         renderPlotsList();
+        if (state.resultTab === 'area') renderAreaReportTab();
+        if (state.resultTab === 'survey') renderSurveyTab();
         drawCanvas();
       }
     }

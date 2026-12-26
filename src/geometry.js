@@ -379,3 +379,48 @@ export function applyAngleConstraint(pt, anchor, stepDeg = 90) {
     y: anchor.y + r * Math.sin(snappedAngle),
   };
 }
+
+// Find nearest edge midpoint handle on a polygon for click-to-insert vertex editing
+export function findNearestMidpointHandle(pt, pts, threshold = 10) {
+  if (!pt || !pts || pts.length < 3) return null;
+  let best = null;
+  let bestD = threshold;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const d = dist(pt, mid);
+    if (d <= bestD) {
+      bestD = d;
+      best = { edgeIdx: i, pt: mid };
+    }
+  }
+  return best;
+}
+
+// Return a new polygon array with a vertex inserted cleanly after edgeIdx
+export function insertPolygonVertexAt(pts, edgeIdx, pt) {
+  if (!pts || !pts.length) return [];
+  const idx = Math.max(0, Math.min(pts.length - 1, edgeIdx));
+  const out = pts.map((p) => ({ x: p.x, y: p.y }));
+  out.splice(idx + 1, 0, { x: pt.x, y: pt.y });
+  return out;
+}
+
+// Find matching vertices on other unlocked plots that share a corner with sourcePlotId[vertexIdx]
+export function findSharedVertexMatches(plots, sourcePlotId, vertexIdx, tolerance = 2) {
+  const src = (plots || []).find((p) => p.id === sourcePlotId);
+  if (!src || !src.pts || src.pts[vertexIdx] == null) return [];
+  const target = src.pts[vertexIdx];
+  const matches = [];
+  for (const p of plots) {
+    if (p.id === sourcePlotId || p.locked || !p.pts) continue;
+    for (let i = 0; i < p.pts.length; i++) {
+      if (dist(p.pts[i], target) <= tolerance) {
+        matches.push({ plotId: p.id, vertexIdx: i });
+      }
+    }
+  }
+  return matches;
+}
+

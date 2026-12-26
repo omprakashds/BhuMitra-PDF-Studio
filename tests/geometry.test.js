@@ -25,6 +25,9 @@ import {
   findNearestMidpoint,
   findNearestEdgeSnap,
   applyAngleConstraint,
+  findNearestMidpointHandle,
+  insertPolygonVertexAt,
+  findSharedVertexMatches,
 } from '../src/geometry.js';
 
 const square = [
@@ -202,4 +205,43 @@ test('applyAngleConstraint snaps to Ortho 90°, Polar 45°, and Polar 30° incre
   const deg = (Math.atan2(polar30.y, polar30.x) * 180) / Math.PI;
   assert.ok(Math.abs(deg - 30) < 1e-6);
 });
+
+test('findNearestMidpointHandle and insertPolygonVertexAt insert a new corner on the clicked edge', () => {
+  const handle = findNearestMidpointHandle({ x: 52, y: 2 }, square, 10);
+  assert.ok(handle);
+  assert.equal(handle.edgeIdx, 0);
+  assert.deepEqual(handle.pt, { x: 50, y: 0 });
+
+  const updated = insertPolygonVertexAt(square, handle.edgeIdx, { x: 50, y: -15 });
+  assert.equal(updated.length, 5);
+  assert.deepEqual(updated[1], { x: 50, y: -15 });
+  assert.deepEqual(updated[2], { x: 100, y: 0 });
+  assert.equal(square.length, 4);
+});
+
+test('findSharedVertexMatches couples touching unlocked neighbors and skips locked plots', () => {
+  const neighborUnlocked = {
+    id: 'p2',
+    locked: false,
+    pts: [
+      { x: 100, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 100 },
+      { x: 100, y: 100 },
+    ],
+  };
+  const neighborLocked = {
+    id: 'p3',
+    locked: true,
+    pts: [
+      { x: 100, y: 0 },
+      { x: 150, y: -50 },
+      { x: 100, y: -50 },
+    ],
+  };
+  const plots = [{ id: 'p1', locked: false, pts: square }, neighborUnlocked, neighborLocked];
+  const matches = findSharedVertexMatches(plots, 'p1', 1, 2);
+  assert.deepEqual(matches, [{ plotId: 'p2', vertexIdx: 0 }]);
+});
+
 
