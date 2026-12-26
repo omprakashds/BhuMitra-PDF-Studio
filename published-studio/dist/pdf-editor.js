@@ -71,7 +71,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   bar.parentElement.classList.toggle('pdf-active',native);
   dialog.classList.toggle('survey-active',!native);
   body.classList.toggle('pdf-picking',native);
-  $('select').setAttribute('aria-pressed',String(native));
+  $('select').setAttribute('aria-pressed',String(native&&!!dialog.pickActive));
   if(!native){
    $('area').textContent='';
    hint('Use the map tools. Choose PDF select to edit the source layer again.')
@@ -84,7 +84,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   labels.stop();
   if(!native)return;
   if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text)updateText();
-  clearWork(true);native=false;drag=marker=null;
+  clearWork(true);dialog.pickActive=false;native=false;drag=marker=null;
   if(offset)toggleOffset(false);
   select(null);updateMode()
  }
@@ -103,7 +103,13 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  }
  $('more').onclick=()=>showExtras($('extras').hidden);
  dialog.resume=resume;
- $('select').onclick=()=>resume();
+ $('select').onclick=()=>{
+  const enable=!native||!dialog.pickActive||!!sketch||!!tool()||aligning||offset;
+  dialog.pickActive=enable;
+  if($('mode').value==='pan'){$('mode').value='any';filter()}
+  resume();
+  hint(enable?'Pick a PDF line, label or boundary. Tap PDF select again to pan.':'Pan only. Choose PDF select before editing.')
+ };
  $('ortho').onclick=()=>{ortho=!ortho;$('ortho').setAttribute('aria-pressed',String(ortho));hint(ortho?'Ortho on · Draw along the horizontal or vertical sheet axis.':'Ortho off')};
  $('free').onclick=()=>{$('length').value='';marker=null;draw();hint('Free length')};
  $('length').oninput=()=>{hint('Draw or measure from a first point, then click in the required direction. Clear restores free length.')};
@@ -688,7 +694,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('entry').hidden=o?.type!=='text'||!!o.added;
   if(o?.type==='text')$('text').value=o.text;
   hint(!objects.length?'No editable strokes or text on this page. For a scan, trace a plot with Draw.':!o?
-   (visible.length?'Select a boundary or text. PDF edits save on this device. Use Pan to adjust plot corners.':$('mode').value==='pan'?'Drag to pan. Choose Lines or Text to edit.':'No matching objects on this layer.'):
+   (visible.length?(dialog.pickActive?'Select a PDF object, then drag its handles to edit.':'Pan only. Choose PDF select to edit a boundary or text.'):$('mode').value==='pan'?'Drag to pan. Choose Lines or Text to edit.':'No matching objects on this layer.'):
    o.type==='text'?'Drag the label or type a replacement. Edited text uses a substitute font.':
    'Drag a green diamond to add a corner. Drag a white point to move it.');
   if(o?.added&&!locked())labels.start(o,null);
@@ -1029,6 +1035,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    return
   }
   if(labels.active()&&!labels.editing()){e.preventDefault();e.stopImmediatePropagation();labels.position(p);return}
+  if(!dialog.pickActive&&!tool()&&!offset&&!labels.active()){
+   e.preventDefault();e.stopImmediatePropagation();stage.setPointerCapture(e.pointerId);beginPan(e,at);return
+  }
   if(locked()){
    e.preventDefault();e.stopImmediatePropagation();
    const hit=pick(visible,p,radius)||visible.find(o=>o.closed&&inside(o.points,p));
@@ -1074,8 +1083,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(changed)select(obj);
   if(obj.type==='line'&&!held&&!obj.closed&&!pieces.length){
    const adjacent=neighbourRing(changes,visible,obj,p);
-   if(adjacent){ring=adjacent;controls()}
+   if(adjacent){ring=adjacent;controls();draw()}
   }
+  if(changed){beginPan(e,at);return}
   if(obj.type==='line'){
    edgeIndex=closestEdge(obj,p);
    const index=byPin?vertex:obj.points.findIndex((v,i)=>!obj.bends?.some(([a,b])=>a<i&&i<b)&&length(v,p)<=radius);
@@ -1087,7 +1097,6 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     drag={...start,pts:[obj.points[index]]};return
    }
   }
-  if(changed){beginPan(e,at);return}
   if(obj.type==='text'){drag={...start,pts:obj.points};return}
   const edge=edges(obj).sort(([a,b],[c,d])=>length(p,projectPoint(p,a,b))-length(p,projectPoint(p,c,d)))[0];
   if(!held&&obj.bends?.some(([a,b])=>a<=edgeIndex+1&&edgeIndex<=b||b===obj.points.length&&edgeIndex===0)){beginPan(e,at);return}
@@ -1218,6 +1227,11 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  };
  let pendingRender;
  function persist(next){
+  const conflict=gis.lockedPlotConflict(live().plots,changes,next,guardObjects);
+  if(conflict){
+   const msg=conflict.unknown?'Show the source layer to check locked plots.':(conflict.name||'Plot')+' is locked. Unlock it in Worked Plots before changing its boundary.';
+   hint(msg);gis.tell(msg);draw();return false
+  }
   if(!gis.permitPdf(bm,changes,next,guardObjects)){
    select(null);hint('Boundary locked. Keep changes inside the outline and leave its edges in place.');gis.allow(bm,null);return false
   }
@@ -1292,7 +1306,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  watch(document,'click',e=>{
   if(dialog.contains(e.target)||e.target.closest('.studio-dialog,.bm-edit-pdf'))return;
   // Keep the selection until the main toolbar has consumed it.
-  if(e.target.closest('.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
+  if(e.target.closest('.bm-plot-lock,#gis-button,.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
  });
  watch(window,'keydown',e=>{

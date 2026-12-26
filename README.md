@@ -4,15 +4,16 @@
 
 BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-GitHub Pages runs the **v66 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+GitHub Pages runs the **v67 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
 ## Start with a map
 
 1. In **Setup**, open a PDF or choose **Try a two-layer A0 example**. Use **Map sheets → Manage PDF layers** to check visibility and locks.
 2. In **Map scale**, verify the scale before measuring. Use **Known area** for a reference plot, **Calibrate** for a known distance, or **Custom** for a scale ratio. Presets are under **Other**. An assumed scale can give inaccurate areas.
-3. Use **Draw** or **Auto-detect** to trace a plot. For existing vector lines and labels, choose **Edit PDF**. Select a closed boundary and use **Add to Plots** to put it in the register.
-4. Open **Worked Plots** to search, review and lock plots. **Set Mauja Area** accepts decimal or km² and shows worked area, remaining area and completion.
-5. Choose **Vector PDF** to export one or more layers. For a dense area, select a print boundary and a scale such as **1:1000** or **1:4000**. Choose A0 if needed and print at actual size. Check a known distance on the print.
+3. Use **Draw** or **Auto-detect** to trace a plot. For existing vector lines and labels, choose **Edit PDF → PDF select**. Select a closed boundary and use **Add to Plots** to put it in the register.
+4. **Pan** moves the view. Choose **Select** to edit a worked plot or toggle **PDF select** to pick PDF objects. Tap **Lock** on a selected plot to protect its shared edges. Use **Setup → Boundary lock** to limit editing to a plot or the whole Mauja.
+5. Open **Worked Plots** to search, review and lock plots. **Set Mauja Area** accepts decimal or km² and shows worked area, remaining area and completion.
+6. Choose **Vector PDF** to export one or more layers. For a dense area, select a print boundary and a scale such as **1:1000** or **1:4000**. Choose A0 if needed and print at actual size. Check a known distance on the print.
 
 Vector artwork stays sharp when enlarged. Scanned pages retain their source resolution. Check detected outlines and OCR labels against the original sheet before relying on measurements.
 

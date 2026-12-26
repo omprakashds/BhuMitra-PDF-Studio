@@ -41,7 +41,7 @@ const rings=bm=>[limits(bm).map,limits(bm).plot].filter(Boolean);
 export const locked=bm=>rings(bm).length>0;
 const warning='Boundary locked. Keep edits inside and leave the perimeter in place.';
 let timer;
-function tell(msg=warning){
+export function tell(msg=warning){
  if(typeof document==='undefined')return;
  let box=document.getElementById('gis-notice');
  if(!box){box=document.createElement('div');box.id='gis-notice';box.role='status';document.body.append(box)}
@@ -59,8 +59,14 @@ function safe(bm,old,now,closed,freeze=true,replacements=[]){
  for(const r of rings(bm)){
   if(!containsPath(r,old,closed)||!containsPath(r,now,closed))return false;
   if(!freeze||!old.length)continue;
-  const border=pairs(r),after=pairs(now,closed).concat(replacements);
-  for(const [a,b] of pairs(old,closed)){
+  if(!preserves(r,pairs(old,closed),pairs(now,closed).concat(replacements)))return false;
+
+ }
+ return true
+}
+function preserves(r,before,after){
+ const border=pairs(r);
+  for(const [a,b] of before){
    if(after.some(([c,d])=>on(a,c,d)&&on(b,c,d)))continue;
    // Permit inserting a node along the same fixed edge.
    const d=length(a,b);
@@ -78,7 +84,6 @@ function safe(bm,old,now,closed,freeze=true,replacements=[]){
     if(end<hi-1e-7)return false
    }
   }
- }
  return true
 }
 // For vertex edits compare just the incident edges. A different part of
@@ -126,6 +131,68 @@ export function guardSurvey(bm,prev,next){
  return next
 }
 const world=(m,p)=>({x:m.a*p.x+m.c*p.y+m.e,y:m.b*p.x+m.d*p.y+m.f});
+// Worked-plot locks protect the matching sheet edges. Unlike a map limit,
+// they do not restrict unrelated edits to the inside of a single polygon.
+export function lockedPlotConflict(plots,prev,next,objects){
+ const locks=plots.filter(p=>p.locked&&!p.onSheet&&p.points?.length>=3);
+ if(!locks.length)return null;
+ const groups=new Map(),keys=new Set();
+ const add=(group,side,points,closed)=>{
+  if(!groups.has(group))groups.set(group,{before:[],after:[]});
+  groups.get(group)[side].push(...pairs(points,closed))
+ };
+ for(const [old,now] of changes(prev.copies,next.copies)){
+  for(const [copy,state,side] of [[old,prev,'before'],[now,next,'after']]){
+   if(!copy)continue;
+   keys.add(copy.key);
+   const src=copy.draw?null:objects.find(o=>o.key===copy.source);
+   const m=copy.draw?identity:src?.m;
+   if(!m)return {unknown:true};
+   add(copy.draw?.group??src.group,side,copy.points.map((p,i)=>world(m,state[copy.key]?.[i]||p)),copy.closed)
+  }
+ }
+ // Undo can restore changes on a layer that was subsequently hidden.
+ // A missing source transform cannot establish that the edit is safe.
+ const known=new Set(objects.map(o=>o.key));
+ for(const k of new Set([...Object.keys(prev),...Object.keys(next)])){
+  if(!/^(p|copy)\//.test(k)||known.has(k)||keys.has(k)||eq(prev[k],next[k]))continue;
+  if(locks.some(p=>!p.foundLayer||k.startsWith('copy/')||k.startsWith('p/'+p.foundLayer+'/')))return {unknown:true}
+ }
+ for(const o of objects){
+  if(o.type!=='line'||keys.has(o.key)||eq(prev[o.key],next[o.key]))continue;
+  const edit=next[o.key];
+  if(!o.removed)add(o.group,'before',o.points,o.closed);
+  if(!edit?.removed?.[o.index]){
+   const ps=o.points.map((p,i)=>edit?.[p.at]?world(o.m,edit[p.at]):o.original[i]);
+   add(o.group,'after',ps,o.closed)
+  }
+ }
+ for(const plot of locks){
+  for(const [group,{before,after}] of groups){
+   if(plot.foundLayer&&plot.foundLayer!==group)continue;
+   if(!preserves(plot.points,before,after))return plot;
+   if(!plot.foundLayer)continue;
+   // Reject new interior cuts, including a segment crossing a narrow corner.
+   // An existing line retained by a replacement is not a new cut.
+   const border=pairs(plot.points);
+   for(const [a,b] of after){
+    if(before.some(([u,v])=>on(a,u,v)&&on(b,u,v)))continue;
+    const hits=[0,1];
+    for(const [u,v] of border){
+     const hit=intersection(a,b,u,v);
+     if(hit&&hit.t>0&&hit.t<1)hits.push(hit.t)
+    }
+    hits.sort((x,y)=>x-y);
+    for(let i=1;i<hits.length;i++){
+     if(hits[i]-hits[i-1]<1e-8)continue;
+     const mid=mix(a,b,(hits[i-1]+hits[i])/2);
+     if(inside(plot.points,mid)&&!border.some(([u,v])=>on(mid,u,v)))return plot
+    }
+   }
+  }
+ }
+ return null
+}
 export function permitPdf(bm,prev,next,objects){
  if(!locked(bm))return true;
  for(const labels of changes(prev.labels,next.labels)){
@@ -275,7 +342,8 @@ export function monitor(ref){
   const btn=document.querySelector('#gis-button'),limitsNow=limits(bm);
   if(btn){
    const name=limitsNow.plot?(limitsNow.map?'Map + plot locked':'Plot locked'):limitsNow.map?(limitsNow.mauja?'Mauja locked':'Map locked'):'Boundary lock';
-   if(btn.textContent!==name)btn.textContent=name
+   const caption=locked(bm)?name+' · Unlock…':'Boundary lock';
+   if(btn.textContent!==caption)btn.textContent=caption
   }
   if(!stage||!bm||!locked(bm)&&!bm.review){c?.remove();c=null;return}
   const v=live.viewport();if(!v)return;
