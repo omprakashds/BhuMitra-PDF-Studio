@@ -29,6 +29,7 @@ import {
   findNearestMidpointHandle,
   insertPolygonVertexAt,
   findSharedVertexMatches,
+  findOriginalSheetLabels,
 } from '../src/geometry.js';
 
 const square = [
@@ -252,6 +253,31 @@ test('incrementLabelText increments ASCII, slash, zero-padded, and Devanagari nu
   assert.equal(incrementLabelText('१२५/१'), '१२५/२');
   assert.equal(incrementLabelText('रास्ता'), 'रास्ता');
 });
+
+test('findOriginalSheetLabels matches Devanagari/leading-zero PDF text labels with sheet offset and vector fallback', () => {
+  const sheets = [
+    {
+      name: '428_Dhawai.pdf',
+      offsetX: 10,
+      offsetY: 20,
+      detectedLabels: [
+        { label: '0104', x: 50, y: 60 },
+        { label: '१०४/1', x: 90, y: 100 },
+      ],
+    },
+  ];
+  const hits = findOriginalSheetLabels(sheets, '104');
+  assert.equal(hits.length, 2);
+  assert.equal(hits[0].x, 60);
+  assert.equal(hits[0].y, 80);
+  assert.equal(hits[0].source, 'pdf-text');
+
+  const fb = findOriginalSheetLabels([{ name: 'Blank', detectedLabels: [] }], '1', [{ name: '1', layerName: 'Red', pts: square }]);
+  assert.equal(fb.length, 1);
+  assert.equal(fb[0].source, 'vector-layer');
+  assert.deepEqual({ x: fb[0].x, y: fb[0].y }, { x: 50, y: 50 });
+});
+
 
 
 

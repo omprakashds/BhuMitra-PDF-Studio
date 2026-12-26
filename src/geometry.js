@@ -439,3 +439,44 @@ export function findSharedVertexMatches(plots, sourcePlotId, vertexIdx, toleranc
   return matches;
 }
 
+// Locate raw detected PDF text labels matching a plot query (supporting Devanagari, leading zeros, and sheet offsets)
+export function findOriginalSheetLabels(sheets, rawQuery, fallbackPlots = []) {
+  const norm = (s) => normalizeDigits(String(s ?? '')).trim().toLowerCase().replace(/^0+(?=\d)/, '');
+  const q = norm(rawQuery);
+  if (!q) return [];
+  const hits = [];
+  for (const sh of sheets || []) {
+    const sx = sh.offsetX || 0;
+    const sy = sh.offsetY || 0;
+    for (const d of sh.detectedLabels || []) {
+      const dn = norm(d.label);
+      if (dn === q || dn.startsWith(`${q}/`) || dn.startsWith(`${q}-`)) {
+        hits.push({
+          label: String(d.label),
+          x: d.x + sx,
+          y: d.y + sy,
+          sheetName: sh.name || 'Sheet',
+          source: 'pdf-text',
+        });
+      }
+    }
+  }
+  if (hits.length) return hits;
+  // Fallback: locate matching original vector plot centroid on immutable source layer
+  for (const vp of fallbackPlots || []) {
+    const vn = norm(vp.name);
+    if (!vp.pts || !vp.pts.length) continue;
+    if (vn === q || vn.startsWith(`${q}/`) || vn.startsWith(`${q}-`)) {
+      const c = polygonCentroid(vp.pts);
+      hits.push({
+        label: String(vp.name),
+        x: c.x,
+        y: c.y,
+        sheetName: vp.layerName || 'Source layer',
+        source: 'vector-layer',
+      });
+    }
+  }
+  return hits;
+}
+

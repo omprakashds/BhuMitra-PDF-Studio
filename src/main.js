@@ -44,6 +44,7 @@ import {
   findNearestMidpointHandle,
   insertPolygonVertexAt,
   findSharedVertexMatches,
+  findOriginalSheetLabels,
   PX_PER_CM,
   feetPerPixelFromScale,
   feetPerCmFromScale,
@@ -142,6 +143,7 @@ const state = {
   },
   lastSnap: null,
   activeSharedVertices: [],
+  verifiedLabelHits: [],
   units: {
     lengthUnit: 'ft',
     areaUnit: 'decimal',
@@ -782,6 +784,34 @@ function drawCanvas() {
     }
   }
 
+  // Verified original PDF label pins (from Verify label on original sheet)
+  if (state.verifiedLabelHits && state.verifiedLabelHits.length) {
+    const z = state.view.zoom;
+    const rr = 14 / z;
+    ctx.save();
+    for (const vh of state.verifiedLabelHits) {
+      ctx.beginPath();
+      ctx.arc(vh.x, vh.y, rr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.2)';
+      ctx.fill();
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 2.4 / z;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(vh.x - rr * 1.45, vh.y);
+      ctx.lineTo(vh.x + rr * 1.45, vh.y);
+      ctx.moveTo(vh.x, vh.y - rr * 1.45);
+      ctx.lineTo(vh.x, vh.y + rr * 1.45);
+      ctx.lineWidth = 1.3 / z;
+      ctx.stroke();
+
+      const tagTxt = vh.source === 'pdf-text' ? `PDF text: ${vh.label}` : `Layer: ${vh.label}`;
+      drawTag(vh.x, vh.y - rr - 11 / z, tagTxt, '#b45309', '#ffffff');
+    }
+    ctx.restore();
+  }
+
   ctx.restore();
 
   updateScaleHud();
@@ -1211,6 +1241,7 @@ function startFresh() {
   state.selectedPlotId = null;
   state.checkedPlotIds = [];
   state.highlightedPlotName = null;
+  state.verifiedLabelHits = [];
   state.overlapPoly = null;
   state.overlapLabel = '';
   state.divisionPreview = null;
@@ -1455,6 +1486,36 @@ function findPlotByQuery(rawQuery) {
     }
   }
   showToast(t(state.lang, 'plotNotFound', { q: parts.join(', ') }));
+}
+
+function verifyPlotLabelOnSheet() {
+  const btn = $('verifyOrigLabelBtn');
+  if (state.verifiedLabelHits.length) {
+    state.verifiedLabelHits = [];
+    if (btn) btn.textContent = 'Verify label on original sheet';
+    drawCanvas();
+    showToast('Cleared original-sheet label pin.');
+    return;
+  }
+  const selPlot = state.plots.find((p) => p.id === state.selectedPlotId);
+  const raw = ($('sidebarFindInput')?.value || $('topFindInput')?.value || selPlot?.name || '').trim();
+  if (!raw) {
+    showToast('Enter a plot number or select a plot first.');
+    return;
+  }
+  const hits = findOriginalSheetLabels(state.sheets, raw, getAllVectorPlots(true));
+  if (!hits.length) {
+    showToast(`No original sheet label found for "${raw}".`);
+    return;
+  }
+  state.verifiedLabelHits = hits;
+  if (btn) btn.textContent = `Clear verified pin (${hits.length})`;
+  if (isMobileLayout()) setMobileView('map');
+  const box = hits.flatMap((h) => [{ x: h.x - 60, y: h.y - 60 }, { x: h.x + 60, y: h.y + 60 }]);
+  requestAnimationFrame(() => focusOnPolygon(box));
+  drawCanvas();
+  const srcTxt = hits[0].source === 'pdf-text' ? 'original PDF text layer' : hits[0].sheetName;
+  showToast(`Verified ${hits.length} label(s) for "${raw}" on ${srcTxt}.`);
 }
 
 function pointToSegDist(pt, a, b) {
@@ -3160,6 +3221,9 @@ function bindEvents() {
   $('topFindInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') findPlotByQuery($('topFindInput').value); });
   $('sidebarFindBtn').addEventListener('click', () => findPlotByQuery($('sidebarFindInput').value));
   $('sidebarFindInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') findPlotByQuery($('sidebarFindInput').value); });
+  if ($('verifyOrigLabelBtn')) {
+    $('verifyOrigLabelBtn').addEventListener('click', verifyPlotLabelOnSheet);
+  }
 
   // Tool strip buttons
   document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
