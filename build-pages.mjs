@@ -15,6 +15,11 @@ for(const file of fs.readdirSync(out,{recursive:true})){
   fs.writeFileSync(target,JSON.stringify(data,(_,v)=>typeof v==='string'&&v.startsWith('/')?base+v:v,2));
  }else if(/\.(js|mjs|css|html)$/.test(file)&&!file.startsWith('tesseract/')&&!file.startsWith('vendor/')){
   let s=fs.readFileSync(target,'utf8').replace(asset,'$1'+base+'/');
+  if(file.startsWith('_next/static/chunks/index-')&&s.includes('Unable to preload CSS')){
+   const loader='Hc=function(e){return`/`+e}';
+   if(!s.includes(loader))throw Error('Review module preload paths');
+   s=s.replace(loader,'Hc=function(e){return '+JSON.stringify(base+'/')+'+e}');
+  }
   if(file==='index.html'||file.includes('page-B'))s=s.replace(/(["'`])\/manual\1/g,'$1https://github.com/omprakashds/BhuMitra-PDF-Studio#readme$1');
   if(file==='offline.js')s=s.replace('path!=="/"', 'path!=="'+base+'/"');
   fs.writeFileSync(target,s);
