@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
-const version='studio-v80';
+const version='studio-v81';
 const qv='?v='+version;
 const cacheName='naapi-field-'+version;
 const chunks='_next/static/chunks';
 const versioned='_next/static/'+version;
 const names=fs.readdirSync(source).map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-const asset=new RegExp("([\\x22'\x60(])/(?=(?:"+names.join('|')+")(?:/|[\\x22'\x60?#)]))","g");
+const asset=new RegExp("([\\x22'\x60(])/(?=(?:"+names.join('|')+")(?:/|[\\x22'\x60?#)\\\\]))","g");
 fs.rmSync(out,{recursive:true,force:true});
 fs.cpSync(source,out,{recursive:true});
 // Only local PDF and image workflows ship to Pages.

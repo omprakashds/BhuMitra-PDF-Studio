@@ -83,7 +83,7 @@
 .map-find .find-row button{white-space:nowrap}
 .topbar .bar-find button{background:none;color:#155844;border:0;padding:0 5px;display:grid;place-items:center;height:100%}
 @media(min-width:901px) and (min-height:521px){
- .map-toolbar>.tool-find{position:sticky;right:-5px;z-index:2;background:#fbf9f3;padding:4px 6px;border-left:1px solid #dbd9d1;margin-left:auto}
+ .map-toolbar>.tool-find{position:static;background:#fff;padding:2px 4px;border:1px solid #dbd9d1;border-radius:8px;margin-left:auto}
  .map-toolbar>.tool-find input{width:105px}
 }
 @media(max-width:900px),(max-height:520px) and (pointer:coarse){

@@ -607,3 +607,24 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 @keyframes xs-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.xs-scale[aria-busy=true] [data-k=msg]::before{animation:none}}
 .xs-scale small[data-k=scope]{letter-spacing:normal}
+
+/* Desktop UI polish (studio-v81): prevent toolbar overlaps, clipping, truncation, and floating top-toast obstruction */
+@media(min-width:901px) and (min-height:521px){
+ .site-shell .workbench:not(.no-left):not(.no-right){grid-template-columns:272px minmax(0,1fr) 292px}
+ .site-shell .workbench.no-left:not(.no-right){grid-template-columns:minmax(0,1fr) 292px}
+ .site-shell .workbench.no-right:not(.no-left){grid-template-columns:272px minmax(0,1fr)}
+ .site-shell .map-toolbar{flex-wrap:wrap;overflow:visible;gap:4px 6px;padding:5px 6px;align-items:center}
+ .site-shell .map-toolbar>.history-strip{position:static;z-index:auto}
+ .site-shell .map-toolbar>.tool-group{flex-wrap:wrap;gap:4px}
+ .site-shell .map-toolbar>.tool-find{position:static;margin-left:auto;border:1px solid var(--line);border-radius:8px;padding:2px 4px;background:#fff}
+ .site-shell .map-toolbar .tool-find input{width:clamp(88px,8vw,132px)}
+ .site-shell .map-actions .toggles{flex-wrap:wrap;overflow:visible;justify-content:flex-start;gap:4px 10px}
+ .site-shell .map-actions .toggles>:first-child{margin-left:0}
+ .site-shell .tool-strip{flex:0 0 68px;padding:6px 4px;gap:5px}
+ .site-shell .tool-strip button{width:60px;height:52px;font-size:10px;padding:2px 3px;text-align:center;line-height:1.15;overflow-wrap:anywhere}
+ .site-shell .cp-section h3{flex-wrap:wrap;gap:4px 6px}
+ .site-shell .cp-section h3>small{white-space:normal;line-height:1.25;max-width:100%}
+ .site-shell .dropzone-text strong{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+ .pdf-dock:not(.drawing-line)>section:nth-child(-n+2){flex-wrap:wrap;overflow:visible}
+ .scale-notice{top:auto;bottom:68px;left:50%;transform:translateX(-50%)}
+}
