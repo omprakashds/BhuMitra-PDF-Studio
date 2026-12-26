@@ -372,10 +372,26 @@ export function initStudioModals(ctx) {
       left.style.display = 'flex';
       left.style.alignItems = 'center';
       left.style.gap = '6px';
+      const savedRec = (state.reconciliationNotes && state.reconciliationNotes[it.rsName]) || null;
+      if (savedRec) {
+        if (savedRec.decision) it.decision = savedRec.decision;
+        if (savedRec.note != null) it.note = savedRec.note;
+        if (typeof savedRec.include === 'boolean') it.include = savedRec.include;
+      }
+      const saveRec = () => {
+        if (!state.reconciliationNotes) state.reconciliationNotes = {};
+        state.reconciliationNotes[it.rsName] = {
+          decision: it.decision,
+          note: it.note || '',
+          include: it.include !== false,
+        };
+        persistProject();
+      };
+
       const inc = document.createElement('input');
       inc.type = 'checkbox';
       inc.checked = it.include !== false;
-      inc.addEventListener('change', () => { it.include = inc.checked; });
+      inc.addEventListener('change', () => { it.include = inc.checked; saveRec(); });
       const info = document.createElement('div');
       info.innerHTML = `<strong>RS ${escapeHtml(it.rsName)}</strong> <span class="cat-pill ${pillClass}">${it.category}</span><div class="muted">${it.rsDec.toFixed(2)} dec → SS: ${escapeHtml(it.ssNames.join(', ') || 'none')} (${it.ssDec.toFixed(2)} dec)</div>`;
       left.append(inc, info);
@@ -394,17 +410,26 @@ export function initStudioModals(ctx) {
       bottom.style.gap = '6px';
       const decSel = document.createElement('select');
       decSel.className = 'select-xs';
-      ['Review match', 'Keep SS', 'Development'].forEach((opt) => decSel.add(new Option(opt, opt)));
-      decSel.value = it.decision || 'Review match';
-      decSel.addEventListener('change', () => { it.decision = decSel.value; });
+      [
+        'Unreviewed',
+        'Keep SS',
+        'Use red boundary',
+        'One to one',
+        'Subdivision',
+        'Merger',
+        'Needs verification',
+        'Completed',
+      ].forEach((opt) => decSel.add(new Option(opt, opt)));
+      decSel.value = it.decision && decSel.querySelector(`option[value="${it.decision}"]`) ? it.decision : 'Unreviewed';
+      decSel.addEventListener('change', () => { it.decision = decSel.value; saveRec(); });
       const noteInp = document.createElement('input');
       noteInp.type = 'text';
       noteInp.className = 'text-input flex-1';
       noteInp.style.padding = '3px 6px';
       noteInp.style.fontSize = '11.5px';
-      noteInp.placeholder = 'Survey note…';
+      noteInp.placeholder = 'Operator remarks…';
       noteInp.value = it.note || '';
-      noteInp.addEventListener('input', () => { it.note = noteInp.value; });
+      noteInp.addEventListener('input', () => { it.note = noteInp.value; saveRec(); });
       bottom.append(decSel, noteInp);
 
       row.append(top, bottom);

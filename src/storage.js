@@ -381,6 +381,7 @@ export function serializeProject(state, opts = {}) {
     boundaryLocked: Boolean(state.boundaryLocked),
     maujaBoundary: state.maujaBoundary || null,
     plots: state.plots || [],
+    reconciliationNotes: state.reconciliationNotes || {},
     sheets,
   };
 }

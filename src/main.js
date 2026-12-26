@@ -100,6 +100,7 @@ const state = {
   alignPreview: null, // transformed Blue preview polygons for Align Blue -> Red
   alignAnchors: { b1: null, b2: null, r1: null, r2: null },
   alignPickKey: null, // 'b1' | 'b2' | 'r1' | 'r2' | null
+  reconciliationNotes: {}, // { [rsName]: { decision, note, include } }
   resultTab: 'plots', // 'area' | 'plots' | 'survey'
   mobileView: 'map', // 'setup' | 'map' | 'plots' (<= 900px)
   tool: 'pan', // pan | moveSheet | draw | autodetect | measure | batwara
@@ -997,6 +998,7 @@ function startFresh() {
   state.divisionPreview = null;
   state.maujaBoundary = null;
   state.boundaryLocked = false;
+  state.reconciliationNotes = {};
   state.projectNotes = '';
   $('projectNotesInput').value = '';
   state.drawPts = [];
@@ -2228,6 +2230,7 @@ async function restoreFromSnapshot(snap, opts = {}) {
   state.checkedPlotIds = [];
   state.overlapPoly = null;
   state.divisionPreview = null;
+  state.reconciliationNotes = snap.reconciliationNotes || {};
 
   const hydratedSheets = [];
   for (const s of snap.sheets) {
