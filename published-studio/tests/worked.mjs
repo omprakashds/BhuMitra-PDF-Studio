@@ -48,3 +48,17 @@ globalThis.confirm=()=>true;
 del.props.onClick();
 assert.equal(calls[3],'a');
 delete globalThis.confirm;
+
+import {latestRows} from '../dist/worked.js';
+const history=Array.from({length:125},(_,i)=>({plot:{id:i+1,name:'Plot '+(i+1)}}));
+const contains=(p,filter)=>p.name.includes(filter);
+const recent=latestRows(history,contains,'');
+assert.equal(recent[0].plot.id,125);
+assert.equal(recent[50].plot.id,75);
+assert.equal(history[0].plot.id,1);
+assert.equal(latestRows(history,contains,'Plot 12')[0].plot.id,125);
+const newEntry={plot:{name:'Plot 4/2',id:126}};
+const withNew=[...history,newEntry];
+assert.equal(latestRows(withNew,contains,'')[0],newEntry);
+assert.equal(latestRows(withNew,contains,'Plot 4')[0],newEntry);
+assert.equal(withNew.at(-1),newEntry);

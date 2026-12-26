@@ -675,3 +675,15 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .worked .wp-meta small:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .worked .wp-meta small+small{text-align:left;margin-top:2px}
 @media(pointer:coarse),(max-width:780px){.site-shell .wp-actions button.wp-icon{min-width:44px;min-height:44px}}
+
+.worked .wp-latest{margin-left:auto;color:#006c5b;background:#edf9f5;border-color:#c4e1db}
+.worked .wp-progress{padding:6px 10px 8px;margin-bottom:8px}
+.worked .wp-progress>.wp-line{margin:0;gap:3px 6px}
+.worked .wp-progress .wp-toggle{background:transparent;color:#116257;font-size:14px;padding:4px 0;border:none}
+.worked .wp-progress .wp-set{padding:4px 6px;color:#006559;font-size:12px}
+.worked .wp-progress .wp-figures{margin-top:3px;font-size:13px}
+.worked .wp-progress .wp-figures strong{font-size:15px;overflow-wrap:anywhere}
+.worked .wp-progress .wp-track{margin:6px 0 0;height:5px}
+.worked .wp-details{border-top:1px solid #c6e5dd;padding-top:6px;margin-top:7px}
+.worked .wp-details small{margin:4px 0}
+.worked .wp-scroll{overflow-anchor:none}
