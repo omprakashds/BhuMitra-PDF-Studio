@@ -1,3 +1,4 @@
+import {makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext} from './live-area.js';
 import {neighbourRing} from './neighbours.js';
 import {snapshotPage} from './edit-recovery.js';
 import {touchesHeld,restore as restoreLand} from './plot-studio.js';
@@ -52,6 +53,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <label>Length <input data-id="length" aria-label="Exact length" placeholder="Free" inputmode="decimal" size="6"></label>
  <select data-id="units" aria-label="Exact length unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
  <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></section>
+ <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button></div>
  <span data-id="hint" role="status"></span>`;
  const view=document.createElement('canvas');view.className='studio-selection';
  const bar=document.querySelector('.map-toolbar .pdf-history');
@@ -59,6 +61,11 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const ctx=view.getContext('2d'),$=id=>(id==='undo'||id==='redo'?bar:dialog).querySelector('[data-id="'+id+'"]');
  let closed=false,scale=live().scale,raf=0,last='',native=live().mode==='pan'&&!live().batwara,ortho=false;
  let sketch=null,pdfTargets=[],plotTargets=[],priorPlots=null,marker=null,renderedConfig=live().config;
+ let pieces=[],cutLines=[],chosen=0,surveyToken=null;
+ const meter=makeMeter(dialog,live,i=>{
+  if(busy||drag||!native||!pieces[i])return;
+  chosen=i;ring=pieces[i].points;controls();draw()
+ });
  const cadModes=['draw','cut','piece','measure'];
  function updateMode(){
   bar.parentElement.classList.toggle('pdf-active',native);
@@ -66,7 +73,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   body.classList.toggle('pdf-picking',native);
   $('select').setAttribute('aria-pressed',String(native));
   if(!native){
-   $('area').textContent='Survey tools active';
+   $('area').textContent='';
    hint('Use the map tools. Choose PDF select to edit the source layer again.')
   }
  }
@@ -146,6 +153,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!cadModes.includes(a.mode)&&marker){marker=null;draw()}
   const token=[v.tx,v.ty,v.scale,v.rotation,stage.clientWidth,stage.clientHeight,a.scale,a.plots.length].join('/');
   scale=a.scale;
+  if(!native){
+   const key=[a.scale,a.plots,a.open,a.activePlot,a.batwara,a.pieces,a.excelEstimate];
+   if(!surveyToken||key.some((x,i)=>x!==surveyToken[i])){surveyToken=key;meter(surveyArea(a))}
+  }else surveyToken=null;
   if(token!==last){last=token;draw();$('plots').textContent='Plots ('+a.plots.length+')'}
   raf=requestAnimationFrame(tick)
  }
@@ -665,7 +676,14 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(o?.type==='line'&&edgeIndex>=o.points.length-(o.closed?0:1))edgeIndex=0;
   if(!same(selection,o)||!o){edgeIndex=0;vertex=-1;pin=null}
   if(o?.type==='line'&&!o.draw)reference=o;
-  selection=o;ring=o?.type==='line'?ringFor(o,visible):null;
+  selection=o;pieces=[];cutLines=[];chosen=0;
+  if(o?.type==='line'&&!o.closed&&!offset&&!tool()){
+   try{
+    pieces=splitAreas(o,visible);
+    if(pieces.length)cutLines=cutContext(pieces,o,visible)
+   }catch{pieces=[]}
+  }
+  ring=pieces[0]?.points??(o?.type==='line'?ringFor(o,visible):null);
   if(labels.editing()&&!o?.added)labels.stop();
   $('entry').hidden=o?.type!=='text'||!!o.added;
   if(o?.type==='text')$('text').value=o.text;
@@ -816,9 +834,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    ctx.fillStyle=!i?'#008363':p===q&&q.kind?'#523ab9':'white';ctx.beginPath();ctx.arc(p.x,p.y,(i?4:6)/zoom,0,2*Math.PI);ctx.fill();ctx.stroke()
   });
   ctx.restore();
-  const unit=$('units'),a=area(pts);
-  $('area').textContent=n+' points · '+(scale>0?(sum*scale/+unit.value).toFixed(2)+' '+unit.selectedOptions[0].text:sum.toFixed(1)+' px')+
-   (pts.length>=3&&a?' · If closed · '+(scale>0?format(a*scale*scale):a.toFixed(1)+' px²'):'')
+  const unit=$('units'),distance=n+' points · '+(scale>0?(sum*scale/+unit.value).toFixed(2)+' '+unit.selectedOptions[0].text:sum.toFixed(1)+' px');
+  $('area').textContent=distance;
+  meter(pts.length<3?[]:validLoop(pts)?[{name:'If closed',pixels:area(pts)}]:[{name:'Check boundary'}],-1,distance);
  }
  const point=p=>drag?.moves?.get(nodeId(p))||p;
 
@@ -843,6 +861,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    return
   }
   if(sketch){paintLine();return}
+  if(!selection||!ring||offset||aligning||tool()||labels.active())meter();
   if(labels.active()&&!drag){labels.preview(ctx,zoom);return}
   if(aligning){paintAlign();return}
   if(tool()){renderWork();return}
@@ -863,12 +882,44 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }
   if(offset){$('area').textContent='Offset preview';drawOffset(path);return}
   if(ring){
-   const pts=drag?.shape?(o.closed?points:ringFor({...o,points},visible.map(x=>x===o?{...o,points}:x))||ring):ring.map(point),a=area(pts),valid=validLoop(pts);
-   path(pts,true);ctx.fillStyle=valid?'rgba(0,165,134,.16)':'rgba(221,54,36,.2)';ctx.fill();ctx.strokeStyle='#078b79';ctx.lineWidth=1.6/zoom;ctx.stroke();
-   $('area').textContent=!valid?'Area unavailable · check the outline for duplicate points or crossings':(o.closed?'Area':'Adjacent area')+' · '+(scale>0?format(a*scale*scale):a.toFixed(1)+' px² · Set map scale for land units')
+   const moving=drag?.moves||drag?.shape;
+   if(pieces.length){
+    let parts=pieces;
+    if(moving){
+     const joined=new Map(drag.junction?.preview||[]);
+     const moved=cutLines.map(l=>l===o?{...o,points}:{...l,points:joined.get(l)?.points||l.points.map(point)});
+     try{parts=splitAreas(moved[cutLines.indexOf(o)],moved)}catch{parts=[]}
+    }
+    for(const [i,f] of parts.entries()){
+     path(f.points,true);ctx.fillStyle=i===chosen?'#00866932':'#313b9616';ctx.fill();
+     ctx.strokeStyle=i===chosen?'#008469':'#383e87';ctx.lineWidth=(i===chosen?2:1)/zoom;ctx.stroke();
+    }
+    const occupied=[];
+    for(const [i,f] of parts.entries()){
+     const pos=m.transformPoint(f.at),text=(i+1)+' · '+measurement(f.pixels,scale);
+     ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+     const half=ctx.measureText(text).width/2+6;
+     if(pos.x>=half&&pos.x<=w-half&&pos.y>=12&&pos.y<=h-12&&!occupied.some(q=>Math.abs(q.x-pos.x)<q.half+half&&Math.abs(q.y-pos.y)<24)){
+      occupied.push({x:pos.x,y:pos.y,half});ctx.fillStyle=i===chosen?'#006858':'#303669';ctx.fillRect(pos.x-half,pos.y-11,2*half,22);
+      ctx.fillStyle='white';ctx.fillText(text,pos.x,pos.y)
+     }
+     ctx.restore()
+    }
+    if(parts.length===1)meter([{name:'Area',pixels:parts[0].pixels}]);
+    else if(parts.length)meter(parts.map((f,i)=>({name:'Part '+(i+1),pixels:f.pixels})),moving?-1:chosen,'Total · '+measurement(parts.reduce((n,f)=>n+f.pixels,0),scale));
+    else meter([{name:'Divider open · reconnect the ends'}]);
+   }else{
+    const pts=drag?.shape?(o.closed?points:ringFor({...o,points},visible.map(x=>x===o?{...o,points}:x))):ring.map(point);
+    const valid=pts&&validLoop(pts);
+    if(pts){path(pts,true);ctx.fillStyle=valid?'rgba(0,165,134,.16)':'rgba(221,54,36,.2)';ctx.fill();ctx.strokeStyle='#078b79';ctx.lineWidth=1.6/zoom;ctx.stroke()}
+    if(valid){
+     const a=area(pts),original=area(ring),delta=moving&&changeText(a,original,scale);
+     meter([{name:o.closed?'Area':'Adjacent area',pixels:a}],-1,delta?'Before '+measurement(original,scale)+' · '+delta:'')
+    }else meter([{name:'Check the outline for gaps or crossings'}])
+   }
   }else if(o.type==='line'){
    const n=edges(o,points).reduce((v,[a,b])=>v+length(a,b),0);
-   $('area').textContent='Open line · '+(scale>0?(n*scale).toFixed(3)+' m':n.toFixed(1)+' px')+' · No closed area'
+   $('area').textContent='Open line · '+(scale>0?(n*scale).toFixed(3)+' m':n.toFixed(1)+' px')+' · No closed area. Reach both boundaries to split.'
   }else $('area').textContent='Text · '+o.text;
   path(points,o.closed||o.type==='text');ctx.strokeStyle='#5045c5';ctx.lineWidth=2.5/zoom;ctx.stroke();
   if(o.type==='line'&&drag?.shape){
@@ -1021,7 +1072,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!obj)return
   const changed=!same(selection,obj);
   if(changed)select(obj);
-  if(obj.type==='line'&&!held&&!obj.closed){
+  if(obj.type==='line'&&!held&&!obj.closed&&!pieces.length){
    const adjacent=neighbourRing(changes,visible,obj,p);
    if(adjacent){ring=adjacent;controls()}
   }

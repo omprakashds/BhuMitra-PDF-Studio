@@ -79,6 +79,7 @@
  "/parcel-review.js",
  "/path-edit.js",
  "/edit-recovery.js",
+ "/live-area.js",
  "/pdf-editor.js",
  "/pdf-objects.js",
  "/pdf-offset.js",

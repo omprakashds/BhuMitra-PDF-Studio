@@ -4,7 +4,7 @@
 
 BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-GitHub Pages runs the **v65 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+GitHub Pages runs the **v66 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
 ## Start with a map
 
@@ -28,6 +28,12 @@ Vector artwork stays sharp when enlarged. Scanned pages retain their source reso
 | Undo or redo | The top controls follow the active mode. **Map** affects plot edits, **PDF** affects layer edits and **Line** affects points in the current drawing. |
 
 **Align to red** suggests matching red edges only while the tool is open. Ordinary PDF drags remain free unless you deliberately enable a CAD constraint. Worked Plots shows 50 rows per page. Search and totals still use the full register.
+
+## Measure during PDF edits
+
+Select a closed vector boundary to see its area in decimal. Drag a corner to compare the new area with the starting area. If the scale is missing or unconfirmed, use **Set scale**. Pixel measurements are shown until calibration. Excel-derived areas are marked approximate.
+
+To measure a division, use **Draw line** on the boundary layer. Reach or cross both sides of the plot and press **Finish line**. The editor lists the parts and their combined area when they form a complete partition. Select a part to highlight it and use **Add to Plots** to keep an editable copy. A line ending short of a boundary does not create a closed piece. Batwara previews show the area of each proposed piece. Screen labels are not added to the exported PDF.
 
 ## Retain an RS plot and close its neighbours
 

@@ -588,3 +588,11 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .pdf-dock:not(.drawing-line) [data-id=more]{order:-1}
  .pdf-dock section button,.pdf-dock section select{min-height:38px}
 }
+.pdf-dock .pdf-meter:not([hidden]){display:flex;align-items:center;gap:6px;min-width:0;width:100%;box-sizing:border-box;background:#e3f6ee;color:#07594e;border-radius:8px;padding:4px 8px;font-variant-numeric:tabular-nums}
+.pdf-dock .pdf-meter[hidden],.pdf-dock.has-meter [data-id=area]{display:none!important}
+.pdf-meter>div{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;max-height:88px;overflow:auto;min-width:0;flex:1}
+.pdf-meter b{overflow-wrap:anywhere}
+.pdf-meter small{font-size:12px}
+.pdf-dock .pdf-meter button{max-width:none;flex:none;min-height:32px;padding:4px 8px}
+.pdf-dock .pdf-meter>button{background:#fff;border-color:#59948c}
+@media(max-width:800px){.pdf-dock .pdf-meter button{min-height:38px}.pdf-meter>div{max-height:84px}}
