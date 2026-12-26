@@ -1242,6 +1242,40 @@
       </div>
     </dialog>
 
+    <!-- 7c. Align Blue to Red (Endpoint-pair + Quick Snap) Dialog -->
+    <dialog id="alignRedDialog" class="bm-dialog">
+      <div class="calc-eyebrow">ALIGN BLUE → RED</div>
+      <h2 class="dialog-title">Align Blue to Red</h2>
+      <p class="dialog-subtitle">Pick two anchor corners on Blue (<strong>B1 → B2</strong>) and their matching corners on Red (<strong>R1 → R2</strong>), preview the alignment, then apply to the <strong>Green working layer</strong>. Red and Blue sources stay unchanged.</p>
+      <div class="studio-card" style="margin-bottom:8px;">
+        <div class="micro-label" style="margin-bottom:4px;">1 · Endpoint-pair alignment (precision)</div>
+        <div class="field-grid-2" style="margin-bottom:6px;">
+          <button type="button" class="btn-soft btn-xs" id="arPickB1Btn">Pick B1 (Blue)</button>
+          <button type="button" class="btn-soft btn-xs" id="arPickB2Btn">Pick B2 (Blue)</button>
+          <button type="button" class="btn-soft btn-xs" id="arPickR1Btn">Pick R1 (Red)</button>
+          <button type="button" class="btn-soft btn-xs" id="arPickR2Btn">Pick R2 (Red)</button>
+        </div>
+        <div id="arCoordsInfo" class="muted" style="font-size:11.5px;margin-bottom:6px;">B1: — · B2: — · R1: — · R2: —</div>
+        <label class="check-label" style="margin-bottom:6px;"><input type="checkbox" id="arAllowScaleCheck" /> Allow uniform scale (match distance B1–B2 to R1–R2)</label>
+        <div id="arSummaryBox" class="calc-result-box" hidden style="margin-bottom:6px;"></div>
+        <div class="btn-row">
+          <button type="button" class="btn-soft btn-xs flex-1" id="arPreviewBtn" disabled>Preview alignment</button>
+          <button type="button" class="btn-soft btn-xs" id="arClearBtn">Clear</button>
+          <button type="button" class="btn-accent btn-xs flex-1" id="arApplyBtn" disabled>Apply to Green</button>
+        </div>
+      </div>
+      <div class="studio-card">
+        <div class="micro-label" style="margin-bottom:4px;">2 · Quick proximity snap (approximate)</div>
+        <div class="btn-row">
+          <label class="inline-field">Tolerance px <input type="number" id="arSnapTolInput" class="text-input" value="32" min="6" max="120" style="width:68px;padding:3px 6px;" /></label>
+          <button type="button" class="btn-soft btn-xs flex-1" id="arQuickSnapBtn">Snap nearby Blue → Green</button>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-soft" data-close-dialog="alignRedDialog">Close</button>
+      </div>
+    </dialog>
+
     <!-- 8. Boundary Lock Dialog -->
     <dialog id="boundaryLockDialog" class="bm-dialog">
       <h2 class="dialog-title">Boundary lock</h2>

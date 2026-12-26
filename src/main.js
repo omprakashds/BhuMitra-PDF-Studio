@@ -96,6 +96,9 @@ const state = {
   overlapPoly: null, // highlighted intersection polygon
   overlapLabel: '',
   divisionPreview: null, // array of preview piece polygons
+  alignPreview: null, // transformed Blue preview polygons for Align Blue -> Red
+  alignAnchors: { b1: null, b2: null, r1: null, r2: null },
+  alignPickKey: null, // 'b1' | 'b2' | 'r1' | 'r2' | null
   resultTab: 'plots', // 'area' | 'plots' | 'survey'
   mobileView: 'map', // 'setup' | 'map' | 'plots' (<= 900px)
   tool: 'pan', // pan | moveSheet | draw | autodetect | measure | batwara
@@ -558,6 +561,39 @@ function drawCanvas() {
     ctx.stroke();
     ctx.restore();
   }
+
+  // Align Blue -> Red endpoint-pair preview & anchor pins
+  if (state.alignPreview && state.alignPreview.length) {
+    ctx.save();
+    ctx.strokeStyle = '#059669';
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+    ctx.lineWidth = 2.2 / state.view.zoom;
+    ctx.setLineDash([7 / state.view.zoom, 4 / state.view.zoom]);
+    for (const ap of state.alignPreview) {
+      if (!ap.pts || ap.pts.length < 3) continue;
+      ctx.beginPath();
+      ap.pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const aa = state.alignAnchors || {};
+  [['b1', 'B1', '#2563eb'], ['b2', 'B2', '#2563eb'], ['r1', 'R1', '#dc2626'], ['r2', 'R2', '#dc2626']].forEach(([k, lbl, col]) => {
+    const pt = aa[k];
+    if (!pt) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 6 / state.view.zoom, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.lineWidth = 2 / state.view.zoom;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    drawTag(pt.x, pt.y - 16 / state.view.zoom, lbl, col, '#ffffff');
+    ctx.restore();
+  });
 
   ctx.restore();
 
@@ -1326,6 +1362,25 @@ canvas.addEventListener('pointerdown', (e) => {
       return;
     }
     lastTapInfo = { time: now, x: sx, y: sy };
+  }
+
+  if (state.alignPickKey) {
+    const key = state.alignPickKey;
+    // Snap cleanly to closest corner on any vector plot within 22 screen px
+    const snapTol = 22 / Math.max(MIN_ZOOM, state.view.zoom);
+    let snapped = { x: rawW.x, y: rawW.y };
+    let bestD = snapTol;
+    for (const v of getAllVectorPlots(false)) {
+      for (const pt of v.pts) {
+        const d = dist(pt, rawW);
+        if (d < bestD) { bestD = d; snapped = { x: pt.x, y: pt.y }; }
+      }
+    }
+    state.alignAnchors[key] = snapped;
+    state.alignPickKey = null;
+    drawCanvas();
+    window.dispatchEvent(new CustomEvent('bhumitra:align-picked', { detail: { key, pt: snapped } }));
+    return;
   }
 
   if (state.isSpaceDown || (!state.mapLoaded && e.button === 0)) {

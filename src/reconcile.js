@@ -386,3 +386,51 @@ export function planExcelRakbaAdjustments(
 
   return actions;
 }
+
+// Endpoint-pair Align Blue to Red transform (similarity or rigid translation + rotation).
+// Maps Blue anchor pair (b1 -> b2) onto Red reference anchor pair (r1 -> r2) without mutating sources.
+export function computeEndpointPairTransform(b1, b2, r1, r2, { allowScale = false } = {}) {
+  if (!b1 || !b2 || !r1 || !r2) return null;
+  const bdx = b2.x - b1.x;
+  const bdy = b2.y - b1.y;
+  const rdx = r2.x - r1.x;
+  const rdy = r2.y - r1.y;
+  const bLen = Math.hypot(bdx, bdy);
+  const rLen = Math.hypot(rdx, rdy);
+  if (bLen < 1e-3 || rLen < 1e-3) return null;
+
+  const angleRad = Math.atan2(rdy, rdx) - Math.atan2(bdy, bdx);
+  const scale = allowScale ? Math.max(0.25, Math.min(4, rLen / bLen)) : 1;
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
+
+  const apply = (pt) => {
+    const ox = pt.x - b1.x;
+    const oy = pt.y - b1.y;
+    return {
+      x: r1.x + (ox * cos - oy * sin) * scale,
+      y: r1.y + (ox * sin + oy * cos) * scale,
+    };
+  };
+
+  return {
+    b1: { ...b1 },
+    b2: { ...b2 },
+    r1: { ...r1 },
+    r2: { ...r2 },
+    dx: r1.x - b1.x,
+    dy: r1.y - b1.y,
+    angleRad,
+    angleDeg: (angleRad * 180) / Math.PI,
+    scale,
+    apply,
+  };
+}
+
+export function applyTransformToPolygons(plots, transform) {
+  if (!transform || typeof transform.apply !== 'function') return [];
+  return (plots || []).map((p) => {
+    const pts = (p.pts || []).map(transform.apply);
+    return { ...p, pts, bbox: polygonBounds(pts) };
+  });
+}

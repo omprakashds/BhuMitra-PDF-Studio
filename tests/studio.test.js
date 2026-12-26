@@ -9,6 +9,8 @@ import {
   checkBoundariesReport,
   closestPointOnSegment,
   alignBlueToRedApprox,
+  computeEndpointPairTransform,
+  applyTransformToPolygons,
   planExcelRakbaAdjustments,
 } from '../src/reconcile.js';
 import {
@@ -202,4 +204,27 @@ test('serializeProject preserves PDF fileId, full vector layers, view, and optio
   const compact = serializeProject(sampleState, { full: false });
   assert.equal(compact.sheets[0].fileId, 'file-123');
   assert.equal(compact.sheets[0].layers[0].plots.length, 0);
+});
+
+test('computeEndpointPairTransform aligns anchors rigidly and with optional scale without mutating source', () => {
+  const b1 = { x: 10, y: 20 };
+  const b2 = { x: 110, y: 20 };
+  const r1 = { x: 50, y: 80 };
+  const r2 = { x: 50, y: 280 }; // rotated +90 deg, scaled 2x
+
+  const rigid = computeEndpointPairTransform(b1, b2, r1, r2, { allowScale: false });
+  assert.equal(rigid.scale, 1);
+  assert.ok(Math.abs(rigid.angleDeg - 90) < 1e-6);
+  const pRigid = rigid.apply(b2);
+  assert.ok(Math.abs(pRigid.x - 50) < 1e-6 && Math.abs(pRigid.y - 180) < 1e-6);
+
+  const sim = computeEndpointPairTransform(b1, b2, r1, r2, { allowScale: true });
+  assert.ok(Math.abs(sim.scale - 2) < 1e-6);
+  const pSim = sim.apply(b2);
+  assert.ok(Math.abs(pSim.x - r2.x) < 1e-6 && Math.abs(pSim.y - r2.y) < 1e-6);
+
+  const src = [{ name: '101', pts: [{ x: 10, y: 20 }, { x: 110, y: 20 }, { x: 110, y: 70 }] }];
+  const out = applyTransformToPolygons(src, sim);
+  assert.equal(src[0].pts[0].x, 10); // immutable source
+  assert.ok(Math.abs(out[0].pts[0].x - 50) < 1e-6 && Math.abs(out[0].pts[0].y - 80) < 1e-6);
 });

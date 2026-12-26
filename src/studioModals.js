@@ -22,6 +22,8 @@ import {
   detectMaujaOutlines,
   checkBoundariesReport,
   alignBlueToRedApprox,
+  computeEndpointPairTransform,
+  applyTransformToPolygons,
   planExcelRakbaAdjustments,
 } from './reconcile.js';
 import {
@@ -993,23 +995,113 @@ export function initStudioModals(ctx) {
   $('lrWordBtn').addEventListener('click', () => exportWordReport(state, getReportOpts()));
   $('lrPrintBtn').addEventListener('click', () => openPrintableReport(state, $('lrOfficeInput').value || 'Land Measurement Report', getReportOpts()));
 
-  // ---------- 12. Align to red (closest blue line/corner -> red RS boundary) & Line tools ----------
-  $('epbAlignToRedBtn').addEventListener('click', () => {
+  // ---------- 12. Align Blue to Red (Endpoint-pair precision + Quick proximity snap) ----------
+  const getRsSsPair = () => {
     const layers = getAllLayers();
-    if (layers.length < 2) { showToast('Need at least 2 layers (RS & SS) to align.'); return; }
-    const rs = layers.find((l) => /red|cs|rs/i.test(l.name)) || layers[0];
-    const ss = layers.find((l) => l !== rs && (/blue|ss|ass/i.test(l.name) || l.plots?.length)) || layers[1];
-    if (!rs?.plots?.length || !ss?.plots?.length) { showToast('Layers need polygons to align.'); return; }
-    // Developer Handover invariant: keep Red RS & Blue SS source layers immutable.
-    // Snap blue working copies onto closest red RS boundaries and place in Green (Worked Plots).
+    if (layers.length < 2) return {};
+    const rs = layers.find((l) => detectSourceRole(l) === 'rs') || layers[0];
+    const ss = layers.find((l) => l !== rs && detectSourceRole(l) === 'ss') || layers.find((l) => l !== rs) || layers[1];
+    return { rs, ss };
+  };
+
+  function updateAlignDialogUi() {
+    const a = state.alignAnchors || {};
+    const fmt = (p) => (p ? `(${Math.round(p.x)},${Math.round(p.y)})` : '—');
+    $('arCoordsInfo').textContent = `B1: ${fmt(a.b1)} · B2: ${fmt(a.b2)} · R1: ${fmt(a.r1)} · R2: ${fmt(a.r2)}`;
+    const ready = Boolean(a.b1 && a.b2 && a.r1 && a.r2);
+    $('arPreviewBtn').disabled = !ready;
+    $('arApplyBtn').disabled = !ready;
+    const sumBox = $('arSummaryBox');
+    if (ready) {
+      const tr = computeEndpointPairTransform(a.b1, a.b2, a.r1, a.r2, {
+        allowScale: $('arAllowScaleCheck').checked,
+      });
+      if (tr) {
+        sumBox.hidden = false;
+        sumBox.textContent = `Shift: dx=${tr.dx.toFixed(1)}px, dy=${tr.dy.toFixed(1)}px · Rotation: ${tr.angleDeg.toFixed(2)}° · Scale: ${tr.scale.toFixed(3)}×`;
+        return tr;
+      }
+    }
+    sumBox.hidden = true;
+    return null;
+  }
+
+  $('epbAlignToRedBtn').addEventListener('click', () => {
+    const { rs, ss } = getRsSsPair();
+    if (!rs?.plots?.length || !ss?.plots?.length) {
+      showToast('Need at least 2 layers (RS & SS) with polygons to align.');
+      return;
+    }
     const sheetW = state.sheets[0]?.width || 920;
-    const tolPx = Math.max(24, Math.min(48, sheetW * 0.032));
+    $('arSnapTolInput').value = String(Math.round(Math.max(24, Math.min(48, sheetW * 0.032))));
+    updateAlignDialogUi();
+    $('alignRedDialog').showModal();
+  });
+
+  [['arPickB1Btn', 'b1', 'Click Blue anchor corner B1 on the map.'],
+    ['arPickB2Btn', 'b2', 'Click Blue anchor corner B2 on the map.'],
+    ['arPickR1Btn', 'r1', 'Click matching Red anchor corner R1 on the map.'],
+    ['arPickR2Btn', 'r2', 'Click matching Red anchor corner R2 on the map.'],
+  ].forEach(([btnId, key, msg]) => {
+    $(btnId).addEventListener('click', () => {
+      state.alignPickKey = key;
+      $('alignRedDialog').close();
+      setStatus(msg);
+      showToast(msg);
+    });
+  });
+
+  window.addEventListener('bhumitra:align-picked', () => {
+    updateAlignDialogUi();
+    $('alignRedDialog').showModal();
+  });
+
+  $('arAllowScaleCheck').addEventListener('change', updateAlignDialogUi);
+
+  $('arPreviewBtn').addEventListener('click', () => {
+    const { ss } = getRsSsPair();
+    const tr = updateAlignDialogUi();
+    if (!ss || !tr) return;
+    state.alignPreview = applyTransformToPolygons(ss.plots.slice(0, 60), tr);
+    drawCanvas();
+    $('alignRedDialog').close();
+    showToast(`Previewing ${state.alignPreview.length} aligned Blue plots in dashed green. Open Align to red → Apply to Green.`);
+  });
+
+  $('arClearBtn').addEventListener('click', () => {
+    state.alignAnchors = { b1: null, b2: null, r1: null, r2: null };
+    state.alignPreview = null;
+    state.alignPickKey = null;
+    updateAlignDialogUi();
+    drawCanvas();
+  });
+
+  $('arApplyBtn').addEventListener('click', () => {
+    const { ss } = getRsSsPair();
+    const tr = updateAlignDialogUi();
+    if (!ss || !tr) return;
+    const aligned = applyTransformToPolygons(ss.plots.slice(0, 25), tr);
+    aligned.forEach((sp) => {
+      addPlot(sp.pts, `${sp.name} (Green)`, '#007a63', 'Aligned SS → Green');
+    });
+    state.alignPreview = null;
+    $('alignRedDialog').close();
+    drawCanvas();
+    persistProject();
+    showToast(`Applied endpoint-pair alignment (${aligned.length} plot(s) added to Green; Red & Blue untouched).`);
+  });
+
+  $('arQuickSnapBtn').addEventListener('click', () => {
+    const { rs, ss } = getRsSsPair();
+    if (!rs?.plots?.length || !ss?.plots?.length) return;
+    const tolPx = Math.max(6, Math.min(120, parseFloat($('arSnapTolInput').value) || 32));
     const res = alignBlueToRedApprox(rs.plots, ss.plots.slice(0, 50), tolPx);
     if (res.snappedVertices > 0) {
       res.plots.slice(0, 12).forEach((sp) => {
         addPlot(sp.pts, `${sp.name} (Green)`, '#007a63', 'Aligned SS → Green');
       });
     }
+    $('alignRedDialog').close();
     drawCanvas();
     persistProject();
     showToast(`Snapped ${res.snappedVertices}/${res.totalVertices} corners to closest red lines (source layers untouched).`);
