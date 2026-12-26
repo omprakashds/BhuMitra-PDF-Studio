@@ -1,9 +1,10 @@
 // Publish the static editor under GitHub Pages' project path.
+import {rollup} from 'rollup';
 import fs from 'node:fs';
 import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
-const version='studio-v84';
+const version='studio-v85';
 const qv='?v='+version;
 const cacheName='naapi-field-'+version;
 const chunks='_next/static/chunks';
@@ -71,7 +72,48 @@ for(const name of files){
  const clean=stripQuery(name);
  if(!clean.startsWith(base+'/')||!fs.existsSync(out+clean.slice(base.length)))throw Error(name);
 }
-const html=fs.readFileSync(out+'/index.html','utf8');
+// Group the shell's static dependencies in one request. Keep their public
+// entry points for editor tools that import the same modules later.
+const page=versioned+'/page-B0C3LDIf.js';
+const root=path.resolve(out);
+const startup=new Set();
+const bundle=await rollup({
+ input:path.join(root,page),preserveEntrySignatures:'strict',
+ plugins:[{
+  name:'studio-shell',
+  resolveDynamicImport(spec){if(typeof spec==='string')return false},
+  resolveId(spec,parent){
+   if(!parent)return null;
+   spec=stripQuery(spec);
+   const file=spec.startsWith(base+'/')?path.join(root,spec.slice(base.length)):path.resolve(path.dirname(parent),spec);
+   const name=path.relative(root,file);
+   if(name.startsWith('_next/'))return {id:file,external:'relative'};
+   if(name.startsWith('..')||['writer.js','pdf-editor.js'].includes(name))throw Error('Unexpected startup dependency '+name);
+   if(!startup.has(file)){
+    startup.add(file);
+    this.emitFile({type:'chunk',id:file,fileName:name,preserveSignature:'strict'})
+   }
+   return file
+  }
+ }]
+});
+const {output}=await bundle.generate({
+ format:'es',entryFileNames:page,chunkFileNames:'[name]-[hash].js',compact:true,
+ manualChunks:id=>startup.has(id)?'map-shell':undefined
+});
+await bundle.close();
+const shell=output.find(c=>c.name==='map-shell'&&!c.isEntry);
+if(!shell||!shell.modules[path.join(root,'worked.js')])throw Error('Missing map shell');
+for(const chunk of output){
+ if(chunk!==shell&&!files.some(f=>stripQuery(f)===base+'/'+chunk.fileName))throw Error('Unexpected chunk '+chunk.fileName);
+ fs.writeFileSync(path.join(root,chunk.fileName),chunk.code)
+}
+files.push(base+'/'+shell.fileName);
+fs.writeFileSync(out+'/offline-files.json',JSON.stringify(files,null,2));
+const preload='<link rel="modulepreload" href="'+base+'/'+shell.fileName+'">';
+const html=fs.readFileSync(out+'/index.html','utf8').replace('</head>',preload+'</head>');
+fs.writeFileSync(out+'/index.html',html);
+
 for(const [,url] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)){
  const clean=stripQuery(url);
  if(!clean.startsWith(base+'/')||!fs.existsSync(out+clean.slice(base.length)))throw Error(url);

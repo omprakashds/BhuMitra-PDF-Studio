@@ -26,3 +26,7 @@ await assert.rejects(loadEdits('a',db,restore,()=>false),/cancelled/);
 assert.equal(raw,'damaged');
 assert.deepEqual(await loadEdits('a',db,restore,()=>true),{a:1});
 assert.equal(raw,'{"a":1}');
+
+// Open the map without fetching the editor or speculative OCR packs.
+assert.doesNotMatch(page,/from\s*["']\/pdf-editor\.js["']|mauza-ocr-pack/);
+assert.match(page,/import\("\/pdf-editor\.js"\)/);
