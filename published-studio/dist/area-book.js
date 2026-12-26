@@ -63,13 +63,27 @@ function workerReader(WorkerClass,img,segments,signal){
  }}
 }
 
-export async function areaBook({image,segments,labels,added,scale,ref,mode,title,wms,WorkerClass,signal,progress}){
+export async function areaBook({image,vectors,vectorWarning,segments,labels,added,scale,ref,mode,title,wms,WorkerClass,signal,progress}){
  const {width,height}=image,[factor,basis]=pixelFactor(scale,ref,width,height,mode);
  const manual=[columns],automatic=[columns],review=[columns];
  for(const p of added)manual.push(row(p.name,p.pixels*factor,p.locked?"Locked":"Added",p.layer||"Project"));
- const list=labels.map(p=>({...p,text:cleanNumber(p.text)})).filter(p=>/^\d{1,7}(?:\/\d{1,6})?[a-z]?$/.test(p.text));
+ const list=[];
+ const known=new Set(vectors?.map(p=>p.value));
+ for(const p of labels){
+   const text=cleanNumber(p.text).replace(/^(rs|ss)[–—:_-]?(?=\d)/,'').replace(/^(\d+)\.0+$/,'$1');
+   if(vectors&&known.has(text))continue;
+   if(!/^\d+[a-z]?(?:\/\d+[a-z]?)*$/.test(text)){
+     if(/^(?:(?:plot|khesra|खेसरा)[.:#-]?)?\d+[a-z०-९0-9/._-]*$/i.test(text))review.push(row(p.text,0,'Check number format','Sheet label',p));
+   }else if(vectors)review.push(row(text,0,'No matching vector label','Sheet label',p));
+   else list.push({...p,text})
+ }
  const indexed=wms&&sheetTraces(image);
- if(indexed){
+ if(vectors){
+   for(const p of vectors){
+    const issue=p.issue||(!factor?'Check scale':'');
+    (issue?review:automatic).push(row(p.value,issue?0:p.pixels*factor,issue||'Vector boundary',p.source,p))
+   }
+ }else if(indexed){
    for(const p of indexed)automatic.push(row(p.text,p.area*factor,factor?p.check:"Check scale",p.method,p));
  }else{
  let jobs;
@@ -80,7 +94,7 @@ export async function areaBook({image,segments,labels,added,scale,ref,mode,title
  }else jobs=list.map(p=>({x:p.x,y:p.y,labels:[p]}));
  const names=new Map(),used=new Map();
  for(const p of list)if(!p.review)names.set(p.text,(names.get(p.text)||0)+1);
- const detector=workerReader(WorkerClass,image,segments,signal);
+ let detector,failed=false;
  try{
    for(let i=0;i<jobs.length;i++){
      if(signal.aborted)throw Error("Cancelled");
@@ -90,12 +104,24 @@ export async function areaBook({image,segments,labels,added,scale,ref,mode,title
      const p=certain[0]||hits[0]||job;
      const src=p.ai?"AI digit check":p.exactInk?"Printed digits":p.detailOCR||p.confidence!=null?"OCR":p.text?"Sheet label":"Unlabelled";
      let issue=job.issue||(!hits.length?"No number found":certain.length!==1?"Check number or shared boundary":names.get(p.text)>1?"Repeated number":p.confidence!=null&&p.confidence<60?"Check OCR":null);
-     if(!factor)issue="Check scale";
+     if(!factor&&!issue)issue="Check scale";
      if(issue&&hits.length){
        for(const h of hits)review.push(row(h.text,0,h.ai&&h.review?"Check AI number":issue,h.ai?"AI digit check":src,h));
        continue
      }
-     const res=await detector.read({x:job.x,y:job.y},wms);
+     for(const h of hits)if(h!==p)review.push(row(h.text,0,"Uncertain reading in labelled plot",h.ai?"AI digit check":src,h));
+     let res;
+     if(!failed)try{
+       detector??=workerReader(WorkerClass,image,segments,signal);
+       res=await detector.read({x:job.x,y:job.y},wms)
+     }catch(err){
+       if(signal.aborted)throw err;
+       failed=true
+     }
+     if(!res){
+       review.push(row(p.text||"",0,"Detection stopped · retry",src,p));
+       continue
+     }
      const r=res.region,b=r?.bounds;
      if(!r||!(r.pixelArea>0)||!b||res.outline?.length<3||b.minX<=0||b.minY<=0||b.maxX>=width-1||b.maxY>=height-1||
         (job.size&&(r.pixelArea<job.size*.7||r.pixelArea>job.size*1.8))){
@@ -111,9 +137,8 @@ export async function areaBook({image,segments,labels,added,scale,ref,mode,title
      const result=row(p.text||"",r.pixelArea*factor,status,src,p);
      used.set(key,result);
      (issue?review:automatic).push(result);
-     for(const h of hits)if(h!==p)review.push(row(h.text,0,"Uncertain reading in labelled plot",h.ai?"AI digit check":src,h))
    }
- }finally{detector.close()}
+ }finally{detector?.close()}
  }
  const estimates=[columns];
  for(const r of automatic.slice(1)){
@@ -131,10 +156,15 @@ export async function areaBook({image,segments,labels,added,scale,ref,mode,title
      }
    }
  }
+ // Place every estimate and unresolved record in one searchable register.
+ // Added plots stay separate because they may cover the same land.
+ const unique=[...estimates.slice(1),...review.slice(1).filter(r=>!indexed||r[1]==null)].sort((a,b)=>Number(!a[0])-Number(!b[0])||String(a[0]).localeCompare(String(b[0]),'en',{numeric:true}));
  const summary=[["Map",title],["Area basis",basis],["Metres² per pixel",factor||null],["Added plots",manual.length-1],["Sheet estimates",estimates.length-1],["Review rows",review.length-1],
  ["Scope","All added plots and the active base sheet. Added plots may overlap estimates. Do not sum the two lists."],
  ["Review","Blank areas are unresolved. Check duplicates, unknown numbers and open lines on the map."],
- ["Coverage",indexed?"Dhawai RS 07 Sheet 00 · Matching views count distinct map renders with this number inside the outline. Review repeats flagged plots. Interior pixels omit boundary ink.":wms?"Enclosed regions of at least 24 pixels checked. Unlabelled regions can include roads or other features.":"Only readable labels checked. Missing text or OCR can leave plots out."],
+ ["Coverage",vectors?"Visible PDF boundaries by layer. Unlabelled faces can include roads or other features. Check blank areas in Review.":indexed?"Dhawai RS 07 Sheet 00 · Matching views count distinct map renders with this number inside the outline. Review repeats flagged plots. Interior pixels omit boundary ink.":wms?"Enclosed regions of at least 24 pixels checked. Unlabelled regions can include roads or other features.":"Only readable labels checked. Missing text or OCR can leave plots out."],
  ["Use","Map estimates only. Verify the scale, plot numbers and boundaries before relying on areas."]];
- return [{name:"Sheet estimates",rows:estimates},{name:"Added plots",rows:manual},{name:"Review",rows:review},{name:"Summary",rows:summary}]
+ if(vectorWarning)summary.push(["Vector check",vectorWarning]);
+ summary.push(["All plots rows",unique.length],["Register","All plots combines estimates and review records. Added plots are separate. Do not add sheet totals together."]);
+ return [{name:"All plots",rows:[indexed?estimates[0]:columns,...unique]},{name:"Sheet estimates",rows:estimates},{name:"Added plots",rows:manual},{name:"Review",rows:review},{name:"Summary",rows:summary}]
 }

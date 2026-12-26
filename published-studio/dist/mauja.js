@@ -92,7 +92,7 @@ export function outlines(objects,w,h,parcels=false){
  return result.sort((a,b)=>b.size-a.size)
 }
 
-export async function sheetLines(page,config){
+export async function sheetLines(page,config,{includeText=false,signal}={}){
  const bm=page.bm,viewport=page.getViewport({scale:bm.scale}),canvas=document.createElement('canvas');
  // Rendering hooks collect source paths in the viewport transform. No
  // bitmap data is sampled or substituted in the printed document.
@@ -100,8 +100,11 @@ export async function sheetLines(page,config){
  const ctx=canvas.getContext('2d'),objects=[];
  ctx.bmEdits=renderer(bm.changes,objects);
  try{
-  await page.render({canvas,canvasContext:ctx,viewport,intent:'print',bmEditor:true,...config?{optionalContentConfigPromise:Promise.resolve(config)}:{}}).promise;
-  return objects.filter(o=>o.type==='line'&&!o.removed)
+  const task=page.render({canvas,canvasContext:ctx,viewport,intent:'print',bmEditor:true,...config?{optionalContentConfigPromise:Promise.resolve(config)}:{}});
+  const cancel=()=>task.cancel();
+  signal?.addEventListener('abort',cancel,{once:true});
+  try{await task.promise}finally{signal?.removeEventListener('abort',cancel)}
+  return objects.filter(o=>(includeText||o.type==='line')&&!o.removed)
  }finally{canvas.width=canvas.height=1}
 }
 

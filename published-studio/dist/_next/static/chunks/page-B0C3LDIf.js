@@ -120,18 +120,32 @@ const exportAreas=async()=>{
    if(signal.aborted)return;
    const wms=H==="image"&&!!(O?.biharIds||hasSheetPalette(V));
    let labels=H==="live"?[]:sheetReadings();
-   if(!labels.length&&!wms&&H!=="live"&&Lg()==="base"&&$.ocr.on){
+   let vectors=null,vectorWarning="";
+   const sourcePage=Si.current;
+   if(H==="pdf"&&sourcePage?.bm){
+     setBookState("Checking visible PDF boundaries…");
+     try{
+       const {areaVectors}=await import("/area-vectors.js");
+       vectors=await areaVectors(sourcePage,ea.current,Xi,signal)
+     }catch(err){if(signal.aborted)return;vectorWarning=err.message||"Using label detection."}
+     if(signal.aborted||activeSheet.current!==V||sourcePage!==Si.current)return
+   }
+   if(!vectors?.some(p=>p.value)&&!labels.length&&!wms&&H!=="live"&&Lg()==="base"&&$.ocr.on){
      setBookState("Reading plot numbers…");
      labels=await q_()||[]
    }
    if(signal.aborted||activeSheet.current!==V)return;
    const added=J.plots.filter(p=>p.points.length>=3||p.region).map(p=>({name:p.name,layer:p.layer,locked:p.locked,pixels:lg(p)}));
-   if(!added.length&&!labels.length&&!wms){setBookState("No plots found. Read plot numbers or add a plot first.");return}
+   if(vectors&&!vectors.some(p=>p.value)&&labels.length){
+     vectorWarning="No vector numbers. Used label detection to match the sheet.";vectors=null
+   }
+   if(!vectors&&!added.length&&!labels.length&&!wms){setBookState("No plots found. Read plot numbers or add a plot first.");return}
    const title=U||O?.mauza||"Map";
-   const sheets=await areaBook({image:V.getContext("2d").getImageData(0,0,V.width,V.height),segments:H==="pdf"?bi.current:null,labels,added,scale:verifiedScale,mode:G,ref:O?.mapReference,title,wms,WorkerClass:vr,signal,progress:(i,total)=>setBookState("Checking plots · "+i+" / "+total)});
+   const sheets=await areaBook({vectors,vectorWarning,image:vectors?V:V.getContext("2d").getImageData(0,0,V.width,V.height),segments:H==="pdf"?bi.current:null,labels,added,scale:verifiedScale,mode:G,ref:O?.mapReference,title,wms,WorkerClass:vr,signal,progress:(i,total)=>setBookState("Checking plots · "+i+" / "+total)});
    if(signal.aborted||activeSheet.current!==V)return;
    on(title.replace(/\.[^.]+$/,"")+"-all-areas.xlsx",Un(sheets),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-   setBookState(sheets[3].rows[2][1]? (sheets[0].rows.length-1)+" estimates · "+(sheets[1].rows.length-1)+" added · "+(sheets[2].rows.length-1)+" to review":"Set the scale to calculate areas. Blank areas exported.")
+   const amount=name=>sheets.find(s=>s.name===name).rows.length-1;
+   setBookState(amount("Sheet estimates")+" estimates · "+amount("Added plots")+" added · "+amount("Review")+" to review"+(!verifiedScale?" · Check scale":"")+(vectorWarning?" · Label fallback":""))
  }catch(err){if(!signal.aborted)setBookState("Excel export failed. "+err.message)}
  finally{bookJob.current=null;if(signal.aborted)setBookState("Export cancelled")}
 };
