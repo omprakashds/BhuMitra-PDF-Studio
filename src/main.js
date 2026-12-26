@@ -29,6 +29,7 @@ import {
   splitPolygonByLine,
   splitPolygonByRatio,
   splitPolygonIntoN,
+  splitPolygonByWeights,
   intersectPolygons,
   mergePolygonsHull,
   cornerAnglesDeg,
@@ -1279,24 +1280,26 @@ function findBestAutoDetectPlot(rawW, isTouch = false) {
   return best;
 }
 
-function runBatwaraSplit(plot, splitParts) {
+function runBatwaraSplit(plot, splitParts, labels = null) {
   if (!plot || !splitParts || splitParts.length < 2) return;
   pushUndo();
   const idx = state.plots.findIndex((p) => p.id === plot.id);
   if (idx === -1) return;
   const created = splitParts.map((pts, i) => ({
     id: `plot-${Date.now()}-${i}`,
-    name: `${plot.name}-${String.fromCharCode(65 + i)}`,
+    name: labels && labels[i] ? `${plot.name}-${labels[i]}` : `${plot.name}-${String.fromCharCode(65 + i)}`,
     pts,
     color: PLOT_COLORS[(idx + i) % PLOT_COLORS.length],
     locked: false,
     layer: plot.layer || '',
-    notes: '',
+    notes: labels && labels[i] ? `Shareholder: ${labels[i]}` : '',
+    status: 'split',
   }));
   state.plots.splice(idx, 1, ...created);
   state.selectedPlotId = created[0].id;
   state.batwaraPts = [];
   state.divisionPreview = null;
+  state.divisionLabels = null;
   persistProject();
   renderAll();
   showToast(`Split into ${created.map((c) => c.name).join(', ')}.`);
@@ -2068,7 +2071,8 @@ function renderSurveyTab() {
     $('divisionPiecesTable').innerHTML = state.divisionPreview
       .map((pts, i) => {
         const sqft = polygonAreaPx(pts) * ftPerPx * ftPerPx;
-        return `<tr><td>Piece ${i + 1}</td><td>${formatArea(sqft, state.units.areaUnit, state.units, state.lang)} · ${sqft.toFixed(0)} sq ft</td></tr>`;
+        const lbl = state.divisionLabels && state.divisionLabels[i] ? state.divisionLabels[i] : `Piece ${i + 1}`;
+        return `<tr><td>${lbl}</td><td>${formatArea(sqft, state.units.areaUnit, state.units, state.lang)} · ${sqft.toFixed(0)} sq ft</td></tr>`;
       })
       .join('');
   } else {
@@ -2688,29 +2692,56 @@ function bindEvents() {
   $('surveyDivideMethod').addEventListener('change', (e) => {
     $('surveyPartsWrap').hidden = e.target.value !== 'equal';
     $('surveyRatioWrap').hidden = e.target.value !== 'ratio';
+    $('surveySharesWrap').hidden = e.target.value !== 'shares';
   });
   $('previewDivisionBtn').addEventListener('click', () => {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
     if (!sel) return;
     const method = $('surveyDivideMethod').value;
+    const axis = $('surveyCutAxisSelect').value || 'auto';
+    state.divisionLabels = null;
     if (method === 'equal') {
       const n = Number($('surveyPartsInput').value) || 2;
-      state.divisionPreview = splitPolygonIntoN(sel.pts, n);
+      state.divisionPreview = splitPolygonIntoN(sel.pts, n, axis);
+    } else if (method === 'shares') {
+      const tokens = normalizeDigits($('surveySharesInput').value || '')
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const labels = [];
+      const weights = [];
+      tokens.forEach((tok, idx) => {
+        const parts = tok.split(':');
+        if (parts.length >= 2) {
+          const w = parseFloat(parts[1]);
+          if (w > 0) { labels.push(parts[0].trim() || `S${idx + 1}`); weights.push(w); }
+        } else {
+          const w = parseFloat(tok);
+          if (w > 0) { labels.push(`Share${idx + 1}`); weights.push(w); }
+        }
+      });
+      if (weights.length < 2) {
+        showToast('Enter at least 2 valid shares, e.g. Ram: 1, Shyam: 2');
+        return;
+      }
+      state.divisionLabels = labels;
+      state.divisionPreview = splitPolygonByWeights(sel.pts, weights, axis);
     } else {
       const ratio = (Number($('surveyRatioInput').value) || 50) / 100;
-      state.divisionPreview = splitPolygonByRatio(sel.pts, ratio);
+      state.divisionPreview = splitPolygonByRatio(sel.pts, ratio, axis);
     }
     renderSurveyTab();
     drawCanvas();
   });
   $('clearPreviewBtn').addEventListener('click', () => {
     state.divisionPreview = null;
+    state.divisionLabels = null;
     renderSurveyTab();
     drawCanvas();
   });
   $('commitDivisionBtn').addEventListener('click', () => {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);
-    if (sel && state.divisionPreview) runBatwaraSplit(sel, state.divisionPreview);
+    if (sel && state.divisionPreview) runBatwaraSplit(sel, state.divisionPreview, state.divisionLabels);
   });
   $('plotNotesInput').addEventListener('input', (e) => {
     const sel = state.plots.find((p) => p.id === state.selectedPlotId);

@@ -130,17 +130,18 @@ export function splitPolygonByLine(pts, a, b) {
   return null;
 }
 
-// Split a polygon vertically/horizontally to achieve target ratio (0 < ratio < 1) using binary search
-export function splitPolygonByRatio(pts, ratio = 0.5) {
+// Split a polygon vertically/horizontally to achieve target ratio (0 < ratio < 1) using binary search.
+// axis: 'auto' | 'horizontal' | 'vertical'
+export function splitPolygonByRatio(pts, ratio = 0.5, axis = 'auto') {
   const b = polygonBounds(pts);
   const total = polygonAreaPx(pts);
   if (total <= 1) return null;
-  const horizontal = b.h > b.w * 1.15;
-  const target = total * Math.max(0.05, Math.min(0.95, ratio));
+  const horizontal = axis === 'horizontal' ? true : axis === 'vertical' ? false : b.h > b.w * 1.15;
+  const target = total * Math.max(0.02, Math.min(0.98, ratio));
   let lo = horizontal ? b.minY : b.minX;
   let hi = horizontal ? b.maxY : b.maxX;
   let best = null;
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2;
     const p1 = horizontal ? { x: b.minX - 10, y: mid } : { x: mid, y: b.minY - 10 };
     const p2 = horizontal ? { x: b.maxX + 10, y: mid } : { x: mid, y: b.maxY + 10 };
@@ -285,17 +286,25 @@ export function triangulationAreaPx(pts, anchorIdx = 0) {
 }
 
 // Divide a polygon into N roughly equal-area pieces (up to 50 per Developer Handover)
-export function splitPolygonIntoN(pts, n = 2) {
+export function splitPolygonIntoN(pts, n = 2, axis = 'auto') {
   const parts = Math.max(2, Math.min(50, Math.round(n)));
-  if (parts === 2) return splitPolygonByRatio(pts, 0.5) || [pts];
+  return splitPolygonByWeights(pts, Array(parts).fill(1), axis);
+}
+
+// Divide a polygon into weighted shareholder shares (e.g. [1, 1, 2] or target areas) along chosen axis
+export function splitPolygonByWeights(pts, weights = [1, 1], axis = 'auto') {
+  const clean = (weights || []).map((w) => Number(w)).filter((w) => Number.isFinite(w) && w > 0).slice(0, 50);
+  if (clean.length < 2) return [pts];
   const result = [];
   let rem = pts;
-  for (let i = 0; i < parts - 1; i++) {
-    const ratio = 1 / (parts - i);
-    const sp = splitPolygonByRatio(rem, ratio);
+  let remWeight = clean.reduce((s, w) => s + w, 0);
+  for (let i = 0; i < clean.length - 1; i++) {
+    const ratio = clean[i] / remWeight;
+    const sp = splitPolygonByRatio(rem, ratio, axis);
     if (!sp) break;
     result.push(sp[0]);
     rem = sp[1];
+    remWeight -= clean[i];
   }
   if (rem && rem.length >= 3) result.push(rem);
   return result;

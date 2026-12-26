@@ -21,6 +21,7 @@ import {
   cornerAnglesDeg,
   triangulationAreaPx,
   splitPolygonIntoN,
+  splitPolygonByWeights,
 } from '../src/geometry.js';
 
 const square = [
@@ -154,4 +155,17 @@ test('splitPolygonIntoN divides a square into 3 equal-area pieces', () => {
   const total = parts.reduce((s, p) => s + polygonAreaPx(p), 0);
   assert.ok(Math.abs(total - 10000) < 10);
   parts.forEach((p) => assert.ok(Math.abs(polygonAreaPx(p) - 10000 / 3) < 200));
+});
+
+test('splitPolygonByWeights divides a square in 1:1:2 ratio along requested cut axis', () => {
+  const partsH = splitPolygonByWeights(square, [1, 1, 2], 'horizontal');
+  assert.equal(partsH.length, 3);
+  assert.ok(Math.abs(polygonAreaPx(partsH[0]) - 2500) < 50);
+  assert.ok(Math.abs(polygonAreaPx(partsH[1]) - 2500) < 50);
+  assert.ok(Math.abs(polygonAreaPx(partsH[2]) - 5000) < 50);
+
+  const partsV = splitPolygonByWeights(square, [3, 1], 'vertical');
+  assert.equal(partsV.length, 2);
+  assert.ok(Math.abs(polygonAreaPx(partsV[0]) - 7500) < 50);
+  assert.ok(Math.abs(polygonAreaPx(partsV[1]) - 2500) < 50);
 });
