@@ -43,13 +43,14 @@ export async function studio(opts){
  const d=el('dialog','');d.className='landStudio';
  d.innerHTML=`<style>
  .landStudio{box-sizing:border-box;width:min(910px,96vw);max-height:92dvh;overflow:auto;border:1px solid #d6dbe6;border-radius:18px;background:white;padding:20px;color:#22254a;font:15px/1.45 system-ui;margin:auto;box-shadow:0 20px 70px #16173633}
- .landStudio::backdrop{background:#11173477}.landStudio h2{font-size:22px;margin:0 auto 0 0}.landStudio p{margin:8px 0}.landStudio .lsrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.landStudio :is(button,input,select){padding:9px 11px;border:1px solid #cbd2e1;background:white;border-radius:8px;font:inherit;color:inherit;max-width:100%}.landStudio button{cursor:pointer;font-weight:600}.landStudio button:disabled{opacity:.48;cursor:default}.landStudio button:hover{border-color:#008372}.landStudio button.main{background:#007d6b;color:white}.landStudio input{flex:1;min-width:120px}.landStudio summary{cursor:pointer;font-weight:600}.landStudio .lsgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;text-align:center}.landStudio svg{display:block;width:100%;height:220px;background:#f7f9fc;border-radius:10px}.landStudio article,.landStudio details{padding:10px;background:#f1f4fa;border-radius:10px;margin:10px 0}.landStudio output{color:#a33216;white-space:pre-line}.landStudio footer{position:sticky;bottom:-20px;padding:10px 0;background:white;display:flex;justify-content:flex-end;gap:8px}.landStudio table{width:100%;text-align:left;font-size:14px}.landStudio td{padding:4px;border-bottom:1px solid #dde3ee}.landStudio pre{overflow:auto;max-height:230px;font-size:12px}
+ .landStudio::backdrop{background:#11173477}.landStudio h2{font-size:22px;margin:0 auto 0 0}.landStudio p{margin:8px 0}.landStudio .lsrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.landStudio :is(button,input,select){padding:9px 11px;border:1px solid #cbd2e1;background:white;border-radius:8px;font:inherit;color:inherit;max-width:100%}.landStudio button{cursor:pointer;font-weight:600}.landStudio button:disabled{opacity:.48;cursor:default}.landStudio button:hover{border-color:#008372}.landStudio button.main{background:#007d6b;color:white}.landStudio button.lspill{padding:6px 12px;border-radius:999px;font-size:13.5px;background:#f4f6fb;border-color:#cbd2e1;color:#22254a}.landStudio button.lspill.active{background:#e6f6f2;border-color:#007d6b;color:#005f52}.landStudio .lssum{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 8px}.landStudio .lssum-lbl{font-size:12.5px;color:#5a627a}.landStudio .lslist{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:240px;overflow:auto}.landStudio .lsitem{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:white;border:1px solid #dde3ee;border-radius:8px;padding:7px 10px}.landStudio .lsitem-meta{font-size:12.5px;color:#5a627a}.landStudio .lsitem-acts{display:flex;gap:6px;flex-wrap:wrap}.landStudio .lsitem-acts button{padding:5px 9px;font-size:13px}.landStudio input{flex:1;min-width:120px}.landStudio summary{cursor:pointer;font-weight:600}.landStudio .lsgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;text-align:center}.landStudio svg{display:block;width:100%;height:220px;background:#f7f9fc;border-radius:10px}.landStudio article,.landStudio details{padding:10px;background:#f1f4fa;border-radius:10px;margin:10px 0}.landStudio output{color:#a33216;white-space:pre-line}.landStudio footer{position:sticky;bottom:-20px;padding:10px 0;background:white;display:flex;justify-content:flex-end;gap:8px}.landStudio table{width:100%;text-align:left;font-size:14px}.landStudio td{padding:4px;border-bottom:1px solid #dde3ee}.landStudio pre{overflow:auto;max-height:230px;font-size:12px}
  </style><div class="lsrow"><h2>Plot Studio</h2><button id="close">Close</button></div>
  <p>Choose RS to copy its outline onto Blue. Your original PDF stays unchanged.</p>
  <details id="layers"><summary>Source layers</summary><div class="lsrow">Red RS <select id="RS"></select> Blue SS <select id="SS"></select></div></details>
  <div class="lsrow"><select aria-label="Survey" id="kind"><option>RS</option><option>SS</option></select><input id="ids" aria-label="Plot numbers" placeholder="Plot numbers, e.g. 5, 6, 7"><button class="main" id="hold">Retain unchanged</button><button id="mergeRS">Merge RS → 1 SS</button></div>
  <details><summary>More tools</summary><div class="lsrow"><button id="merge">Merge SS plots</button><button id="cover">Use RS outline</button><button id="draw">Draw closed Blue plot</button><button id="proposal">Review Excel outline</button></div></details>
- <section id="held"></section><section id="review"></section><output role="alert"></output>
+ <div class="lssum" id="statusBar"><span class="lssum-lbl">Saved in this map:</span><button type="button" class="lspill" id="toggleHeld" aria-expanded="false" aria-controls="held"></button><button type="button" class="lspill" id="toggleMerged" aria-expanded="false" aria-controls="merged"></button></div>
+ <section id="held" hidden></section><section id="merged" hidden></section><section id="review"></section><output role="alert"></output>
  <footer><button id="cancel">Cancel</button><button id="apply" class="main" disabled>Confirm and apply</button></footer>`;
  const $=k=>d.querySelector('#'+k),out=d.querySelector('output'),review=$('review');
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
@@ -112,20 +113,101 @@ export async function studio(opts){
   }
   arm(()=>next)
  });
- if(land.held.length){
-  $('held').append(el('b','Retained plots'));
-  const row=el('div','');row.className='lsrow';$('held').append(row);
-  for(const p of land.held){
-   const view=el('button',p.kind+' '+p.id+' · View');
-   view.onclick=run(()=>{review.append(el('b','Linked Green copy · '+p.kind+' '+p.id),picture(p.points,[],[p.label],true));table((p.links||[]).map(r=>({...r,to:r.ss,role:'Retain'})))});
-   const b=el('button','Release '+p.kind+' '+p.id);
-   if(p.kind==='RS'){
-    const use=el('button','Use RS '+p.id+' on Blue');use.onclick=run(()=>proposal(p.points,p,changes,true));row.append(use)
-   }
-   row.append(view,b);
-   b.onclick=run(()=>{review.append(el('article','Authorise editing of '+p.kind+' '+p.id+'?'),picture(p.points,[],[p.label],true));arm(()=>retain(changes,[p],true))})
-  }
+ const mergedList=land.green.filter(g=>!g.linked);
+ function syncSummaryBar(){
+  const th=$('toggleHeld'),tm=$('toggleMerged');
+  th.textContent='Retained ('+land.held.length+')';
+  tm.textContent='Merged ('+mergedList.length+')';
+  th.disabled=!land.held.length;
+  tm.disabled=!mergedList.length;
  }
+ function setDrawer(which){
+  const showHeld=which==='held'&&$('held').hidden;
+  const showMerged=which==='merged'&&$('merged').hidden;
+  $('held').hidden=!showHeld;
+  $('merged').hidden=!showMerged;
+  $('toggleHeld').classList.toggle('active',showHeld);
+  $('toggleMerged').classList.toggle('active',showMerged);
+  $('toggleHeld').setAttribute('aria-expanded',String(showHeld));
+  $('toggleMerged').setAttribute('aria-expanded',String(showMerged));
+ }
+ $('toggleHeld').onclick=()=>setDrawer('held');
+ $('toggleMerged').onclick=()=>setDrawer('merged');
+ function renderHeldDrawer(q=''){
+  const sec=$('held');sec.replaceChildren();
+  if(!land.held.length)return;
+  const head=el('div','');head.className='lsrow';
+  head.append(el('b','Retained plots ('+land.held.length+')'));
+  const hide=el('button','Hide');hide.type='button';hide.onclick=()=>setDrawer(null);
+  head.append(hide);sec.append(head);
+  let searchEl=null;
+  if(land.held.length>5){
+   searchEl=el('input','');searchEl.type='search';searchEl.placeholder='Filter retained plots…';searchEl.value=q;
+   searchEl.oninput=()=>{const cur=searchEl.selectionStart;renderHeldDrawer(searchEl.value);const next=sec.querySelector('input');if(next){next.focus();next.setSelectionRange(cur,cur)}};
+   sec.append(searchEl);
+  }
+  const list=el('div','');list.className='lslist';
+  const needle=q.trim().toLowerCase();
+  const items=needle?land.held.filter(p=>(p.kind+' '+p.id).toLowerCase().includes(needle)):land.held;
+  if(!items.length)list.append(el('p','No retained plots match "'+q+'".'));
+  for(const p of items){
+   const item=el('div','');item.className='lsitem';
+   const info=el('div','');info.append(el('b',p.kind+' '+p.id));
+   const aVal=opts.factor?(p.area*opts.factor).toFixed(4)+' dec':p.area.toFixed(1)+' px²';
+   const meta=el('div','Linked Green copy · '+aVal);meta.className='lsitem-meta';
+   info.append(meta);
+   const acts=el('div','');acts.className='lsitem-acts';
+   if(p.kind==='RS'){
+    const use=el('button','Use on Blue');use.onclick=run(()=>proposal(p.points,p,changes,true));acts.append(use);
+   }
+   const view=el('button','View');
+   view.onclick=run(()=>{review.append(el('b','Linked Green copy · '+p.kind+' '+p.id),picture(p.points,[],[p.label],true));table((p.links||[]).map(r=>({...r,to:r.ss,role:'Retain'})))});
+   const rel=el('button','Release');
+   rel.onclick=run(()=>{review.append(el('article','Authorise editing of '+p.kind+' '+p.id+'?'),picture(p.points,[],[p.label],true));arm(()=>retain(changes,[p],true))});
+   acts.append(view,rel);item.append(info,acts);list.append(item);
+  }
+  sec.append(list);
+ }
+ function renderMergedDrawer(q=''){
+  const sec=$('merged');sec.replaceChildren();
+  if(!mergedList.length)return;
+  const head=el('div','');head.className='lsrow';
+  head.append(el('b','Merged / applied plots ('+mergedList.length+')'));
+  const hide=el('button','Hide');hide.type='button';hide.onclick=()=>setDrawer(null);
+  head.append(hide);sec.append(head);
+  if(mergedList.length>5){
+   const searchEl=el('input','');searchEl.type='search';searchEl.placeholder='Filter merged plots…';searchEl.value=q;
+   searchEl.oninput=()=>{const cur=searchEl.selectionStart;renderMergedDrawer(searchEl.value);const next=sec.querySelector('input');if(next){next.focus();next.setSelectionRange(cur,cur)}};
+   sec.append(searchEl);
+  }
+  const list=el('div','');list.className='lslist';
+  const needle=q.trim().toLowerCase();
+  const items=needle?mergedList.filter(g=>(String(g.id)+' '+(g.parents||[]).join(' ')+' '+(g.rsPlots||[]).join(' ')).toLowerCase().includes(needle)):mergedList;
+  if(!items.length)list.append(el('p','No merged plots match "'+q+'".'));
+  for(const g of items){
+   const item=el('div','');item.className='lsitem';
+   const info=el('div','');
+   const from=g.rsPlots?.length?'RS '+g.rsPlots.join(', '):g.parents?.length?'SS '+g.parents.join(', '):'';
+   info.append(el('b',(g.kind||'SS')+' '+g.id));
+   const aPx=g.points?.length>=3?area(g.points):0;
+   const aVal=opts.factor?(aPx*opts.factor).toFixed(4)+' dec':aPx.toFixed(1)+' px²';
+   const when=g.when?new Date(g.when).toLocaleDateString([],{day:'numeric',month:'short'}):'';
+   const meta=el('div',[from?from+' → '+g.id:'',aVal,when].filter(Boolean).join(' · '));meta.className='lsitem-meta';
+   info.append(meta);
+   const acts=el('div','');acts.className='lsitem-acts';
+   const view=el('button','View');
+   view.onclick=run(()=>{
+    const lbl={...labelPoint(g.points),value:String(g.id)};
+    review.append(el('b','Merged / applied · '+(g.kind||'SS')+' '+g.id+(from?' (from '+from+')':'')),picture(g.points,[],[lbl],true,[],[],g.neighbours||[]));
+    table(g.links||[]);
+   });
+   acts.append(view);item.append(info,acts);list.append(item);
+  }
+  sec.append(list);
+ }
+ renderHeldDrawer();
+ renderMergedDrawer();
+ syncSummaryBar();
  function proposal(ps,parent,retained,trace=false,merged=null){
   const context={...opts,trace,changes:retained||changes};
 
@@ -219,6 +301,7 @@ export async function studio(opts){
    if(book?.table)rows=records(book.table,book.map).map(r=>({...r,original:book.source?.rows?.get(r.row),file:book.filename,source:book.source?.id}))
   }catch{readError='Saved Excel links unavailable. Reopen Excel Mapping before consolidating.'}
   for(const b of d.querySelectorAll('button'))b.disabled=false;
+  syncSummaryBar();
   reset()
  }
  if(!d.open)return;
