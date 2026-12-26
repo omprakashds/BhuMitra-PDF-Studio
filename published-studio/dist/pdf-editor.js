@@ -1,3 +1,4 @@
+import {neighbourRing} from './neighbours.js';
 import {snapshotPage} from './edit-recovery.js';
 import {touchesHeld,restore as restoreLand} from './plot-studio.js';
 import {applySide} from './shared-side.js';
@@ -1020,6 +1021,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!obj)return
   const changed=!same(selection,obj);
   if(changed)select(obj);
+  if(obj.type==='line'&&!held&&!obj.closed){
+   const adjacent=neighbourRing(changes,visible,obj,p);
+   if(adjacent){ring=adjacent;controls()}
+  }
   if(obj.type==='line'){
    edgeIndex=closestEdge(obj,p);
    const index=byPin?vertex:obj.points.findIndex((v,i)=>!obj.bends?.some(([a,b])=>a<i&&i<b)&&length(v,p)<=radius);

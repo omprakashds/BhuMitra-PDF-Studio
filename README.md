@@ -4,7 +4,7 @@
 
 BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-GitHub Pages runs the **v64 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+GitHub Pages runs the **v65 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
 ## Start with a map
 
@@ -28,6 +28,14 @@ Vector artwork stays sharp when enlarged. Scanned pages retain their source reso
 | Undo or redo | The top controls follow the active mode. **Map** affects plot edits, **PDF** affects layer edits and **Line** affects points in the current drawing. |
 
 **Align to red** suggests matching red edges only while the tool is open. Ordinary PDF drags remain free unless you deliberately enable a CAD constraint. Worked Plots shows 50 rows per page. Search and totals still use the full register.
+
+## Retain an RS plot and close its neighbours
+
+Choose **Edit PDF → Plot Studio → RS**, enter one plot number and choose **Retain unchanged**. In Excel Mapping, use **Retain RS** on the current row. Choose **Keep RS only** if you want to preserve the Red reference without changing Blue.
+
+When copying an RS outline onto Blue, review the highlighted neighbours and expand **Neighbour areas** to compare their areas. Shared edges follow the exact bends of the RS outline. One shared vector edge can belong to two closed plots. Short, unambiguous loose ends can be joined to the outline. Check any proposed label moves or new SS numbers. Original Excel rows are preserved.
+
+Choose **Confirm and apply** to save the reviewed changes together. **Cancel** leaves the map unchanged. PDF Undo restores the earlier linework and labels. If an outline would create a hole, an ambiguous split, a dangling line or a conflict with a retained SS, review the affected lines before proceeding. This check runs on new operations and does not silently rewrite past projects.
 
 ## Excel scale and Excel Mapping
 

@@ -82,7 +82,7 @@ function trim(o,zones,adjusted=false){
  return changed?runs(keep,o.closed):null
 }
 export {inspectJoins};
-export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repairs=[]){
+export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repairs=[],geometry=null){
  if(!group||!updates.length)throw Error('Select the blue SS layer and recalculate first.');
  if(bm.styles?.[group]?.lock)throw Error('Unlock the blue SS layer before applying.');
  const lines=objects.filter(o=>o.type==='line'&&!o.filled&&!o.removed&&o.group===group&&refs.types.get(o)==='blue');
@@ -113,9 +113,9 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
  for(const o of lines){
   const points=patchPoints.get(o)||o.points;
   const box=bounds(points),near=zones.filter(z=>touches(z.box,box));
-  if(!near.length)continue;
+  if(!near.length){geometry?.push(o);continue}
   const outside=trim({...o,points},near,points!==o.points);
-  if(!outside)continue;
+  if(!outside){geometry?.push(o);continue}
   count++;
   if(o.source){removed.add(o.key);delete next[o.key]}
   else{
@@ -126,6 +126,7 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
  }
  for(const {o,points:ps} of distinctRemnants(remnants)){
    const closed=ps.length>3&&length(ps[0],ps.at(-1))<eps;
+   geometry?.push({type:'line',points:closed?ps.slice(0,-1):ps,closed,remnant:!o.draw?.independent});
    const copy=createOffset({},o,closed?ps.slice(0,-1):ps,closed,'copy/'+crypto.randomUUID()).copies[0];
    copy.linked=!o.source||!!o.linked;
    const original=o.source&&changes.copies?.find(c=>c.key===o.key);
@@ -151,6 +152,7 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
    for(const ps of runs(segments,true)){
     const closed=length(ps[0],ps.at(-1))<eps;
     if(closed)ps.pop();
+    geometry?.push({type:"line",points:ps,closed});
     const copy=newStroke({},ps,closed,group,pen.ink,pen.width).copies[0];
     copy.rakba={rs:z.id,when:z.when};added.push(copy)
    }

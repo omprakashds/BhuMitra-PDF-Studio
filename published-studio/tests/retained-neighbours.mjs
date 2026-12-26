@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import {applyPlan,plan,source,retain,restore} from '../dist/plot-studio.js';
+import {segments} from '../dist/align.js';
+import {indexLayer} from '../dist/parcel-align.js';
+import {newStroke,drawnObjects} from '../dist/drawn-line.js';
+import {labelObject} from '../dist/map-labels.js';
+import {area,edges,validLoop} from '../dist/pdf-objects.js';
+import {audit} from '../dist/gis.js';
+const point=(x,y)=>({x,y}),rect=(x,y,w,h)=>[point(x,y),point(x+w,y),point(x+w,y+h),point(x,y+h)];
+const vp={width:600,height:600},names=new Map([['ss','Blue SS'],['rs','Red RS']]);
+function open(changes){
+ const objects=[...drawnObjects(changes),...changes.labels.map(l=>labelObject(l,1))];
+ const refs=segments(objects,names,{}),bm={scale:1,changes,styles:{}};
+ const blue=indexLayer(objects,refs,names,bm,vp,'ss','blue',new Set());
+ return {blue,opts:{objects,refs,names,bm,vp,trace:true,changes,factor:.01}}
+}
+function make(paths,ids){
+ let c={labels:ids.map(([text,x,y])=>({key:'label/'+text,group:'ss',text,x,y,angle:0,size:2,align:'center',color:'#2255bb'}))};
+ for(const ps of paths)c=newStroke(c,ps,ps.length>2,'ss','#2255bb',.18);
+ return open(c)
+}
+const test=(m,ring,rows=[])=>plan({...m.opts,excel:rows.length?{}:null},m.blue,ring,rows,{kind:'RS',id:'2',group:'rs',points:ring});
+const all=rect(10,10,200,100),first=rect(10,10,100,100);
+const grid=[first,rect(110,10,100,50),rect(110,60,100,50)];
+const labels=[['5',60,60],['6',170,35],['7',170,85]];
+const map=make(grid,labels),before=JSON.stringify(map.opts.changes);
+const bent=[point(10,10),point(120,10),point(140,60),point(120,110),point(10,110)];
+const p=test(map,bent,[{rs:'2',row:3,ss:'5',target:120},{rs:'3',row:4,ss:'6',target:50}]);
+assert.deepEqual(p.errors,[]);
+assert.equal(p.neighbours.length,2);
+assert(p.neighbours.every(n=>validLoop(n.points)&&n.before===5000&&n.after===4000));
+assert.equal(p.adjacentRows.find(r=>r.ss==='6').role,'Neighbour');
+assert(!p.links.some(r=>r.ss==='6'));
+assert.equal(JSON.stringify(map.opts.changes),before);
+const saved=applyPlan(map.opts,p),reopened=open(JSON.parse(JSON.stringify(saved)));
+assert.deepEqual(saved.land.green[0].points,bent);
+assert.deepEqual(['5','6','7'].map(n=>source(reopened.blue,n,'SS').area),[12000,4000,4000]);
+assert.equal(reopened.blue.cells.length,3);
+const check=audit(reopened.blue.cells.map(c=>c.points),all,true);
+assert.equal(check.gap+check.overlap+check.beyond,0);
+assert.equal(drawnObjects(saved).flatMap(o=>edges(o)).filter(([a,b])=>a.y===60&&b.y===60).length,1);
+assert.deepEqual(restore(saved,map.opts.changes),JSON.parse(before));
+assert.equal(JSON.stringify(map.opts.changes),before);
+const held=open(retain(map.opts.changes,[source(map.blue,'6','SS')]));
+assert.throws(()=>applyPlan(held.opts,test(held,bent)),/retained/);
+const shifted=test(map,rect(10,10,170,100));
+assert.deepEqual(shifted.errors,[]);
+assert.deepEqual(shifted.moves,[]);
+const moved=open(applyPlan(map.opts,shifted));
+assert.deepEqual(['5','6','7'].map(n=>source(moved.blue,n,'SS').area),[17000,1500,1500]);
+const smaller=test(map,rect(10,10,80,100),[{rs:'3',ss:'955',row:4,target:20}]);
+assert.deepEqual(smaller.errors,[]);
+assert.equal(smaller.neighbours.find(n=>n.created).id,'956');
+assert.equal(source(open(applyPlan(map.opts,smaller)).blue,'956','SS').area,2000);
+const divided=test(map,rect(40,10,40,100));
+assert(divided.errors.some(m=>m.includes('split')));
+assert.throws(()=>applyPlan(map.opts,divided));
+const hole=test(map,rect(45,45,30,30));
+assert(hole.errors.length);
+const loose=make([all,[point(110,10),point(110,110)],[point(120.2,60),point(210,60)]],labels);
+const joined=test(loose,rect(10,10,110,100));
+assert.deepEqual(joined.errors,[]);
+assert.equal(joined.staged.joins,1);
+const fixed=open(applyPlan(loose.opts,joined));
+assert.equal(source(fixed.blue,'6','SS').area,4500);
+assert.equal(source(fixed.blue,'7','SS').area,4500);
+console.log('Retained RS · bent shared sides, reopened SS, coverage, label relocation, missing IDs, locks, loose endpoints, split and hole review passed');
+import {neighbourRing} from '../dist/neighbours.js';
+const lower=reopened.blue.lines.find(o=>!o.closed&&o.points.some(p=>p.x===210&&p.y===110));
+assert.equal(area(neighbourRing(saved,reopened.blue.lines,lower,point(209.9,90))),4000);
+const dangling=make([first,[point(50,60),point(152,60)]],[labels[0]]);
+const stopped=test(dangling,first);
+assert(stopped.errors.some(m=>m.includes('loose end')));
+assert.throws(()=>applyPlan(dangling.opts,stopped));
+const locked=make(grid,labels);
+locked.opts.bm.styles.ss={lock:true};
+assert.throws(()=>applyPlan(locked.opts,test(locked,bent)),/Unlock/);
+console.log('Reopened neighbour selection, dangling stubs and layer lock passed');
+// Run the Excel retention dialog with real vector objects and simulated controls.
+import {studio} from '../dist/plot-studio-ui.js';
+class Element {
+ constructor(){this.style={};this.children=[];this.byId=new Map();this.textContent=''}
+ append(...children){this.children.push(...children)}
+ replaceChildren(){this.children=[]}
+ get lastChild(){return this.children.at(-1)}
+ get content(){return [this.textContent,...this.children.map(n=>n?.content??n)].join(' ')}
+ querySelector(k){if(!this.byId.has(k))this.byId.set(k,new Element());return this.byId.get(k)}
+ setAttribute(){}
+ add(option){this.value??=option.value}
+ click(){if(!this.disabled)return this.onclick?.()}
+ showModal(){this.open=true}
+ close(){this.open=false;this.onclose?.()}
+ remove(){}
+}
+globalThis.document={body:new Element(),createElement:()=>new Element(),createElementNS:()=>new Element()};
+globalThis.Option=class{constructor(text,value){this.value=value}};
+const red=newStroke(map.opts.changes,bent,true,'rs','#cc2222',.18);
+red.labels=[...red.labels,{...red.labels[0],group:'rs',key:'label/rs2',text:'2',color:'#cc2222'}];
+const context=open(red).opts,excel={rows:[{row:3,rs:'2',ss:'5',target:120},{row:4,rs:'3',ss:'6',target:50}]};
+let committed;
+const openDialog=async()=>{
+ await studio({...context,kind:'RS',action:'hold',ids:'2',excel,redGroup:'rs',blueGroup:'ss',scale:1,apply:async next=>{committed=next}});
+ return document.body.lastChild
+};
+const dialog=await openDialog();
+assert.equal(dialog.querySelector('output').textContent,'');
+assert.match(dialog.querySelector('#review').content,/2 closed SS neighbours/);
+assert.match(dialog.querySelector('#review').content,/Neighbour areas/);
+assert.equal(committed,undefined);
+dialog.querySelector('#cancel').click();
+assert.equal(committed,undefined);
+const second=await openDialog();
+await second.querySelector('#apply').click();
+assert.equal(committed.land.held[0].id,'2');
+assert.equal(committed.land.green.at(-1).neighbours.length,2);
+assert.deepEqual(committed.copies.filter(o=>o.draw?.group==='rs'),red.copies.filter(o=>o.draw?.group==='rs'));
+assert.equal(excel.rows[1].ss,'6');
+console.log('Excel retention preview, cancellation, confirmation and immutable Red passed');

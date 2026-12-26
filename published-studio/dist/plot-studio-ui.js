@@ -8,8 +8,8 @@ import {factor,records} from './rakba-import.js';
 import {database} from './rakba-save.js';
 import {journal} from './rakba-session.js';
 const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
-function picture(ring,lines,labels,after,trim=[],parents=[]){
- const b=bounds(ring),pad=Math.max(b.width,b.height)*.15;
+function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[]){
+ const b=bounds([...ring,...neighbours.flatMap(n=>n.points)]),pad=Math.max(b.width,b.height)*.15;
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox',[b.x-pad,b.y-pad,b.width+2*pad,b.height+2*pad].join(' '));
  function add(tag,attrs){
@@ -28,6 +28,10 @@ function picture(ring,lines,labels,after,trim=[],parents=[]){
   path(parent.points,'#c63740',1.6,true).setAttribute('stroke-dasharray','5 3');
   const q=labelPoint(parent.points);
   add('text',{x:q.x,y:q.y-pad*.33,'text-anchor':'middle','font-size':pad*.26,fill:'#ae233b',stroke:'white','stroke-width':pad*.06,'paint-order':'stroke'}).textContent='RS '+parent.id
+ }
+ if(after)for(const n of neighbours){
+  const shape=path(n.points,'#335dc1',1.8,true);
+  shape.setAttribute('fill','#4169ce14')
  }
  path(ring,after?'#00806e':'#313064',2.6,true).setAttribute('stroke-dasharray',after?'none':'5 4');
  for(const l of labels)add('text',{x:l.x,y:l.y,'text-anchor':'middle','dominant-baseline':'middle','font-size':pad*.32,fill:'#17254c',stroke:'white','stroke-width':pad*.06,'paint-order':'stroke'}).textContent=l.value;
@@ -126,13 +130,27 @@ export async function studio(opts){
   const context={...opts,trace,changes:retained||changes};
 
   const blue=get('SS'),p=merged||plan(context,blue,ps,rows,parent);
-  if(readError&&(merged||!p.keepLabel))p.errors.push(readError);
-  if((merged||!p.keepLabel)&&!excel&&opts.savedGroup&&opts.savedGroup!==blue.group)p.errors.push('Check the worksheet layer in Excel Mapping first.');
+  if(readError&&(merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated)))p.errors.push(readError);
+  if((merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated))&&!excel&&opts.savedGroup&&opts.savedGroup!==blue.group)p.errors.push('Check the worksheet layer in Excel Mapping first.');
   if(blue.locked)p.errors.push('Unlock the Blue layer to apply this change.');
-  const labels=blue.labels.filter(l=>p.ids.includes(l.value));
+  const neighbours=p.neighbours;
+  const labels=blue.labels.filter(l=>p.ids.includes(l.value)||neighbours.some(n=>n.from===l.value));
+  const resultLabels=[...(p.keepLabel?labels.filter(l=>l.value===p.id):[{...labelPoint(ps),value:p.id}]),
+   ...neighbours.map(n=>({...n.position,value:n.id}))];
   if(merged)review.append(el('article','RS '+parent.id+' → '+(p.ids.length?'SS ':'New SS ')+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')+' · Red originals stay unchanged'));
   else if(trace)review.append(el('article','Copy RS '+parent.id+' to Blue · Keep SS '+p.id+(p.keepLabel?' · No renumbering':' · '+p.moves.length+' tail changes')));
-  maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots),picture(ps,p.after,p.keepLabel?labels:[{...labelPoint(ps),value:p.id}],true));
+  maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots,neighbours),picture(ps,p.after,resultLabels,true,[],[],neighbours));
+  if(neighbours.length){
+   review.append(el('article',neighbours.length+' closed SS neighbour'+(neighbours.length===1?'':'s')+(p.staged.joins?' · '+p.staged.joins+' short joins':'')+' · Blue outlines share the retained edge'));
+   const summary=el('details','');
+   summary.append(el('summary','Neighbour areas · '+(opts.factor?'decimal':'px² · set scale for decimal')));
+   const value=a=>a==null?'Open':(a*(opts.factor||1)).toFixed(opts.factor?5:2);
+   for(const n of neighbours){
+    summary.append(el('p','SS '+n.from+' · '+value(n.before)+' → '+value(n.after)));
+    if(n.created||n.relocated)review.append(el('p',n.created?'New SS '+n.id+' for land remaining from SS '+n.from+'. Confirm this number before applying.':'SS '+n.id+' stays with its remaining land. Its label will move outside the RS outline.'))
+   }
+   review.append(summary)
+  }
   if(!trace)review.append(el('article','SS '+p.ids.join(', ')+' → SS '+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')));
   if(p.affected.length&&!p.keepLabel)review.append(el('p','Covered SS '+p.affected.map(h=>h.id).join(', ')+' stay linked in Plot Studio.'));
   for(const n of p.ids.slice(1)){
@@ -141,12 +159,12 @@ export async function studio(opts){
   }
   const details=el('details','');
   details.append(el('summary','Boundary checks and Excel rows'+(p.notes.length?' · check outside edges':'')));
-  details.append(el('p','Blue strokes trimmed inside · '+p.trimmed.length+'. Outside segments stay in place.'));
+  details.append(el('p','Blue strokes trimmed inside · '+p.trimmed.length+'. Shared boundaries are drawn once.'));
   if(p.nearby.length)details.append(el('p','Adjacent SS · '+p.nearby.join(', ')));
   for(const msg of p.notes)details.append(el('p',msg));
-  if(p.links.length){
+  if(p.links.length||p.adjacentRows.length){
    if(p.target&&!merged)details.append(el('p','Excel target · '+p.target.toFixed(5)+' dec'));
-   table(p.links);details.append(review.lastChild);
+   table([...p.links,...p.adjacentRows.filter(r=>!p.links.some(l=>l.row===r.row))]);details.append(review.lastChild);
    if(p.links.some(l=>l.role==='Unmatched'))details.append(el('p','Unmatched rows stay open for review.'));
    details.open=!!merged||(!p.keepLabel&&!!excel)||p.moves.length>0
   }

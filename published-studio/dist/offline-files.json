@@ -88,6 +88,7 @@
  "/plot-id.js",
  "/plot-jump.js",
  "/plot-studio-ui.js",
+ "/neighbours.js",
  "/plot-studio.js",
  "/plot-tools.js",
  "/plot-union.js",

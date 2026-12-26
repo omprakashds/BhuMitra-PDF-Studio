@@ -6,6 +6,7 @@ import {audit} from './gis.js';
 import {union} from './plot-union.js';
 import {blueEdit,previewTrim} from './rakba-blue.js';
 import {bounds} from './print-boundary.js';
+import {reconstruct} from './neighbours.js';
 import {outlines} from './mauja.js';
 const eq=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
 const xy=ps=>ps.map(({x,y})=>({x,y}));
@@ -113,7 +114,7 @@ export function mergeRS(opts,blue,plots,rows=[]){
  if(!covered.length&&(!/^\d+$/.test(newId)||!Number.isSafeInteger(+newId)||blue.labels.some(l=>+l.value===+newId)))fail('SS '+newId+' is already elsewhere or invalid. Check the Excel number.');
  if(covered.length&&targetID&&targetID!==covered[0])problems.push('Excel specifies SS '+targetID+' but the lowest covered number is '+covered[0]+'. Check the plot identities first.');
  const parent={kind:'RS',id:rs.join(', '),points:ring,rsPlots:plots.map(({id,group,points})=>({id,group,points}))};
- const p=plan({...opts,newId,excel:null,trace:true},blue,ring,[],parent);
+ const p=plan({...opts,newId,allRows:rows,excel:null,trace:true},blue,ring,[],parent);
  const previous=state(opts.changes).green.filter(g=>!g.linked&&g.group===blue.group);
  if(previous.some(g=>g.rsPlots?.some(q=>q.group===plots[0].group&&rs.includes(q.id))||g.id===p.id))problems.push('This result is already in the working map. Undo the previous merge before replacing it.');
  const linked=rows.filter(r=>rs.includes(r.rs)||p.ids.includes(number(r))||number(r)===p.id||p.moves.some(m=>m.from===number(r)));
@@ -138,8 +139,23 @@ export function mergeRS(opts,blue,plots,rows=[]){
 export function plan(opts,blue,ring,rows=[],parent){
  if(!validLoop(ring))fail('Close a simple boundary without crossings.');
  const land=state(opts.changes),covered=blue.labels.filter(l=>inside(ring,l));
+ // A label covered by the RS outline can still belong to land outside it.
+ // Keep the lowest number on RS and reposition other surviving SS labels.
+ const relocate=new Set();
+ if(parent?.kind==='RS'&&covered.length>1){
+  const first=covered.slice().sort((a,b)=>+a.value-+b.value)[0];
+  for(const l of covered){
+   if(l===first)continue;
+   const cell=blue.cells.find(c=>inside(c.points,l));
+   if(cell&&audit([cell.points],ring,true,true).beyond>Math.max(1e-5,area(cell.points)*1e-9))relocate.add(l)
+  }
+ }
  const protectedIds=new Set([...land.held.filter(h=>h.kind==='SS').map(h=>h.id),...land.green.flatMap(g=>g.linked?[]:[g.id,...g.moves.map(m=>m.to)])]);
- const {ids,id,moves,errors}=!covered.length&&parent?.rsPlots&&opts.newId?{ids:[],id:opts.newId,moves:[],errors:[]}:numbering(blue.labels,covered,protectedIds);
+ const {ids,id,moves,errors}=!covered.length&&parent?.rsPlots&&opts.newId?{ids:[],id:opts.newId,moves:[],errors:[]}:numbering(blue.labels,covered.filter(l=>!relocate.has(l)),protectedIds);
+ for(const l of relocate){
+  if(protectedIds.has(l.value)||!l.keys?.length||l.keys.some(k=>opts.bm.styles?.[k.split('/')[1]]?.lock))
+   errors.push('Check the protected label SS '+l.value+' before moving it.')
+ }
  const trace=!!opts.trace&&parent?.kind==='RS'&&eq(xy(parent.points),xy(ring));
  const keepLabel=trace&&ids.length===1;
  const notes=[],coverage=trace?notes:errors;
@@ -165,6 +181,24 @@ export function plan(opts,blue,ring,rows=[],parent){
   if(kept){trimmed.push(ps);after.push(...kept.map(xy))}else after.push(ps)
  }
  // Reconstruct only the local faces, including every affected neighbour's outer sides.
+ let staged;
+ if(parent?.kind==='RS'&&!blue.locked){
+  try{
+   staged=reconstruct(opts,blue,ring,cells,opts.allRows||rows,id,errors,notes,relocate);
+   if(staged.neighbours.filter(n=>n.relocated).length!==relocate.size)errors.push("Check displaced SS labels before applying.");
+   for(const n of staged.neighbours)nearby.add(n.id);
+   if(nearby.size){
+    const boxes=staged.neighbours.map(n=>bounds(n.points));
+    for(const o of blue.lines){
+     const b=bounds(o.points);
+     if(near(box,b)||!boxes.some(a=>near(a,b)))continue;
+     before.push(xy(o.closed?[...o.points,o.points[0]]:o.points))
+    }
+   }
+   if(staged.neighbours.some(n=>moves.some(m=>m.from===n.from||m.to===n.from)))
+    errors.push('A remaining neighbour is also being renumbered. Review its identity.');
+  }catch(e){errors.push('Neighbour review · '+e.message)}
+ }else{
  const rem=[];
  for(const c of cells){
   const labels=blue.labels.filter(l=>inside(c.points,l)&&!covered.includes(l));
@@ -180,6 +214,9 @@ export function plan(opts,blue,ring,rows=[],parent){
   const ls=blue.labels.filter(l=>!covered.includes(l)&&inside(c.points,l));
   if(ls.length!==1)coverage.push('A remaining neighbour has '+ls.length+' labels. Adjust the outline or merge complete plots.')
  }
+ }
+ // Keep adjacent rows visible without marking their RS owners as consolidated.
+ const adjacentRows=(opts.allRows||rows).filter(r=>staged?.neighbours.some(n=>n.from===r.ss&&!n.created)).map(r=>({...r,role:'Neighbour',to:r.ss}));
  const links=rows.filter(r=>ids.includes(r.ss)||moves.some(m=>m.from===r.ss)||parent&&r.rs===parent.id).map(r=>({...r,to:ids.includes(r.ss)?id:moves.find(m=>m.from===r.ss)?.to||r.ss||null,role:ids.includes(r.ss)?'Consolidate':moves.some(m=>m.from===r.ss)?'Renumber':r.ss?'Keep':'Unmatched'}));
  if(trace)for(const l of links){
   if(!l.ss||l.inferred){l.role='Unmatched';l.to=null}
@@ -202,17 +239,21 @@ export function plan(opts,blue,ring,rows=[],parent){
  }
  if(!keepLabel&&(!inside(ring,labelPoint(ring))||on(labelPoint(ring),ring)))errors.push('No safe label position. Adjust the outline.');
  if(!keepLabel&&sources.some(p=>p.label.keys?.some(k=>opts.changes.labels?.some(l=>l.key===k&&l.surplusProject)))&& !rows.length)errors.push('Open Excel Mapping to verify linked surplus plots.');
+ if(blue.locked)errors.push('Unlock the Blue layer to apply this change.');
  const affected=land.held.filter(h=>h.kind==='SS'&&ids.includes(h.id));
- return {trace,keepLabel,notes:[...new Set(notes)],ring:xy(ring),group:blue.group,id,ids,moves,errors:[...new Set(errors)],sources,tails,before,after,trimmed,nearby:[...nearby],links,target,actual,parent,affected,discrepancy}
+ return {trace,adjacentRows,relocate:[...relocate],staged,neighbours:staged?.neighbours||[],keepLabel,notes:[...new Set(notes)],ring:xy(ring),group:blue.group,id,ids,moves,errors:[...new Set(errors)],sources,tails,before,after:staged?.after||after,trimmed,nearby:[...nearby],links,target,actual,parent,affected,discrepancy}
 }
 export function applyPlan(opts,p){
  if(p.targets?.length>1&&!p.targetChosen)fail('Choose how Excel records the combined Rakba.');
  if(p.discrepancy&&!p.reviewed)fail('Review the measured area against Excel first.');
  if(p.errors.length)fail(p.errors[0]);
- const {ring,group,id,moves,sources,tails}=p,when=new Date().toISOString();
- const {next}=blueEdit(opts,group,[{id:'Studio '+id,when,ring,parts:[ring],rows:[]}]);
- if(!p.keepLabel){
- const hide=new Set([...sources,...tails].flatMap(x=>x.label.keys));
+ const {ring,group,id,moves,sources,tails}=p,when=p.staged?.when||new Date().toISOString();
+ if(p.staged&&p.staged.original!==opts.changes)fail("The map changed. Review the RS outline again.");
+ if(opts.bm.styles?.[group]?.lock)fail("Unlock the Blue layer first.");
+ const {next}=p.staged?{next:{...p.staged.next}}:blueEdit(opts,group,[{id:'Studio '+id,when,ring,parts:[ring],rows:[]}]);
+ if(!p.keepLabel||p.relocate.length||p.neighbours.some(n=>n.created)){
+ const hide=p.keepLabel?new Set():new Set([...sources,...tails].flatMap(x=>x.label.keys));
+ for(const l of p.relocate)for(const key of l.keys)hide.add(key);
  next.labels=(next.labels||[]).filter(l=>!hide.has(l.key));
  for(const key of hide)if(!opts.changes.labels?.some(l=>l.key===key))next[key]={x:0,y:0,text:''};
  const add=(text,point,ps)=>{
@@ -220,10 +261,11 @@ export function applyPlan(opts,p){
   const size=Math.min(8,1.65*inset/((opts.bm.scale||1)*(opts.page?.userUnit||1)*Math.hypot(.66*text.length,1.1)));
   next.labels.push({key:'label/'+crypto.randomUUID(),x:point.x,y:point.y,text,group,size,angle:0,color:'#2255bb',align:'center'})
  };
- add(id,labelPoint(ring),ring);
+ if(!p.keepLabel)add(id,labelPoint(ring),ring);
+ for(const n of p.neighbours)if(n.created||n.relocated)add(n.id,n.position,n.points);
  for(const m of moves){const t=tails.find(t=>t.id===m.from);add(m.to,t.label,t.points)}
  }
- const land=state(opts.changes),result={id,group,kind:'SS',points:ring,moves,parents:p.ids,rsPlots:p.parent?.rsPlots,target:p.target,links:p.links,when};
+ const land=state(opts.changes),result={id,group,kind:'SS',points:ring,neighbours:p.neighbours,adjacentRows:p.adjacentRows,moves,parents:p.ids,rsPlots:p.parent?.rsPlots,target:p.target,links:p.links,when};
  land.green=[...land.green,result];
  return {...next,land}
 }
