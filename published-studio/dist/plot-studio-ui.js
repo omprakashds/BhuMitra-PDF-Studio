@@ -1,0 +1,216 @@
+import {state,source,retain,mergeRing,mergeRS,plan,applyPlan} from './plot-studio.js';
+import {numbers,indexLayer} from './parcel-align.js';
+import {area} from './pdf-objects.js';
+import {inside} from './pdf-offset.js';
+import {bounds} from './print-boundary.js';
+import {labelPoint} from './rakba-geometry.js';
+import {factor,records} from './rakba-import.js';
+import {database} from './rakba-save.js';
+import {journal} from './rakba-session.js';
+const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
+function picture(ring,lines,labels,after,trim=[],parents=[]){
+ const b=bounds(ring),pad=Math.max(b.width,b.height)*.15;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox',[b.x-pad,b.y-pad,b.width+2*pad,b.height+2*pad].join(' '));
+ function add(tag,attrs){
+  const n=document.createElementNS(svg.namespaceURI,tag);
+  for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
+  svg.append(n);return n
+ }
+ const path=(ps,color,w,closed=false)=>add(closed?'polygon':'polyline',{points:ps.map(p=>p.x+','+p.y).join(' '),stroke:color,'stroke-width':w,'vector-effect':'non-scaling-stroke',fill:closed&&after?'#00997d18':'none'});
+ for(const ps of lines)path(ps,'#265abc',1.7);
+ if(trim.length){
+  const id='trim'+crypto.randomUUID();
+  const clip=add('clipPath',{id});clip.append(path(ring,'none',0,true));
+  for(const ps of trim)path(ps,'#d55a12',3).setAttribute('clip-path','url(#'+id+')')
+ }
+ for(const parent of parents){
+  path(parent.points,'#c63740',1.6,true).setAttribute('stroke-dasharray','5 3');
+  const q=labelPoint(parent.points);
+  add('text',{x:q.x,y:q.y-pad*.33,'text-anchor':'middle','font-size':pad*.26,fill:'#ae233b',stroke:'white','stroke-width':pad*.06,'paint-order':'stroke'}).textContent='RS '+parent.id
+ }
+ path(ring,after?'#00806e':'#313064',2.6,true).setAttribute('stroke-dasharray',after?'none':'5 4');
+ for(const l of labels)add('text',{x:l.x,y:l.y,'text-anchor':'middle','dominant-baseline':'middle','font-size':pad*.32,fill:'#17254c',stroke:'white','stroke-width':pad*.06,'paint-order':'stroke'}).textContent=l.value;
+ return svg
+}
+export async function studio(opts){
+ const {objects,refs,names,bm,vp,changes,ring,excel}=opts,land=state(changes);
+ opts.factor=factor(opts.scale);
+ const d=el('dialog','');d.className='landStudio';
+ d.innerHTML=`<style>
+ .landStudio{box-sizing:border-box;width:min(910px,96vw);max-height:92dvh;overflow:auto;border:1px solid #d6dbe6;border-radius:18px;background:white;padding:20px;color:#22254a;font:15px/1.45 system-ui;margin:auto;box-shadow:0 20px 70px #16173633}
+ .landStudio::backdrop{background:#11173477}.landStudio h2{font-size:22px;margin:0 auto 0 0}.landStudio p{margin:8px 0}.landStudio .lsrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.landStudio :is(button,input,select){padding:9px 11px;border:1px solid #cbd2e1;background:white;border-radius:8px;font:inherit;color:inherit;max-width:100%}.landStudio button{cursor:pointer;font-weight:600}.landStudio button:disabled{opacity:.48;cursor:default}.landStudio button:hover{border-color:#008372}.landStudio button.main{background:#007d6b;color:white}.landStudio input{flex:1;min-width:120px}.landStudio summary{cursor:pointer;font-weight:600}.landStudio .lsgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;text-align:center}.landStudio svg{display:block;width:100%;height:220px;background:#f7f9fc;border-radius:10px}.landStudio article,.landStudio details{padding:10px;background:#f1f4fa;border-radius:10px;margin:10px 0}.landStudio output{color:#a33216;white-space:pre-line}.landStudio footer{position:sticky;bottom:-20px;padding:10px 0;background:white;display:flex;justify-content:flex-end;gap:8px}.landStudio table{width:100%;text-align:left;font-size:14px}.landStudio td{padding:4px;border-bottom:1px solid #dde3ee}.landStudio pre{overflow:auto;max-height:230px;font-size:12px}
+ </style><div class="lsrow"><h2>Plot Studio</h2><button id="close">Close</button></div>
+ <p>Choose RS to copy its outline onto Blue. Your original PDF stays unchanged.</p>
+ <details id="layers"><summary>Source layers</summary><div class="lsrow">Red RS <select id="RS"></select> Blue SS <select id="SS"></select></div></details>
+ <div class="lsrow"><select aria-label="Survey" id="kind"><option>RS</option><option>SS</option></select><input id="ids" aria-label="Plot numbers" placeholder="Plot numbers, e.g. 5, 6, 7"><button class="main" id="hold">Retain unchanged</button><button id="mergeRS">Merge RS → 1 SS</button></div>
+ <details><summary>More tools</summary><div class="lsrow"><button id="merge">Merge SS plots</button><button id="cover">Use RS outline</button><button id="draw">Draw closed Blue plot</button><button id="proposal">Review Excel outline</button></div></details>
+ <section id="held"></section><section id="review"></section><output role="alert"></output>
+ <footer><button id="cancel">Cancel</button><button id="apply" class="main" disabled>Confirm and apply</button></footer>`;
+ const $=k=>d.querySelector('#'+k),out=d.querySelector('output'),review=$('review');
+ document.body.append(d);d.onclose=()=>d.remove();d.showModal();
+ let pending=null,rows=excel?.rows||[],cache=new Map(),readError='';
+ const reset=()=>{review.replaceChildren();pending=null;$('apply').disabled=true;out.textContent=''};
+ const run=fn=>()=>{reset();try{fn()}catch(e){out.textContent=e.message}};
+ $('close').onclick=$('cancel').onclick=()=>d.close();
+ for(const k of ['RS','SS']){
+  const list=[...new Set(refs[k==='RS'?'red':'blue'].map(e=>e.o.group))];
+  for(const g of list)$(k).add(new Option(names.get(g)||g,g));
+  const g=k==='SS'?opts.blueGroup:opts.redGroup;if(list.includes(g))$(k).value=g;
+  $(k).onchange=reset
+ }
+ $('ids').oninput=reset;$('kind').onchange=reset;
+ const get=k=>{
+  const group=$(k).value;
+  if(excel&&group!==(k==='SS'?opts.blueGroup:opts.redGroup))throw Error('Change layers in Excel Mapping and recalculate first.');
+  if(!group)throw Error('Show the '+k+' vector layer in the editor first.');
+  if(!cache.has(k+group))cache.set(k+group,indexLayer(objects,refs,names,bm,vp,group,k==='SS'?'blue':'red',new Set()));
+  return cache.get(k+group)
+ };
+ const selected=k=>{
+  const ids=numbers($('ids').value);
+  if(!ids.length)throw Error('Enter one or more '+k+' numbers.');
+  return ids.map(id=>({...source(get(k),id,k),links:rows.filter(r=>(k==='RS'?r.rs:r.ss)===id)}))
+ };
+ const arm=fn=>{pending=fn;$('apply').disabled=false};
+ function maps(before,after){
+  const grid=el('div','');grid.className='lsgrid';
+  for(const [title,svg] of [['Before · orange lines replaced',before],['After · Green result on Blue',after]]){
+   const card=el('div',title);card.append(svg);grid.append(card)
+  }
+  review.append(grid)
+ }
+ function table(items){
+  if(!items.length)return;
+  const wrap=el('div','');wrap.style.overflow='auto';
+  const t=el('table','');const row=(values,k)=>{const tr=el('tr','');values.forEach(v=>tr.append(el(k,v??'—')));t.append(tr)};
+  row(['Excel row','RS','SS','Rakba (dec)','Working SS','Action'],'th');
+  for(const r of items)row([r.row,r.rs,r.ss||'—',r.target,r.to??'—',r.role],'td');
+  wrap.append(t);review.append(wrap)
+ }
+ $('hold').onclick=run(()=>{
+  const ps=selected($('kind').value);
+  if(ps.length===1&&ps[0].kind==='RS'&&$('SS').value){
+   const h=land.held.find(p=>p.kind==='RS'&&p.id===ps[0].id&&p.group===ps[0].group);
+   const next=h?changes:retain(changes,ps);
+   if(!h){
+    const only=el('button','Keep RS only · leave Blue as is');
+    only.onclick=run(()=>{review.append(el('article','Retain RS '+ps[0].id+' unchanged. Blue stays as it is.'));arm(()=>next)});
+    review.append(only)
+   }
+   proposal((h||ps[0]).points,h||ps[0],next,true);return
+  }
+  const next=retain(changes,ps);
+  review.append(el('article','Retain unchanged · '+ps.map(p=>p.kind+' '+p.id).join(', ')+' · exact linked Green copies. Automatic adjustments will skip these plots.'));
+  for(const p of ps){
+   review.append(el('b',p.kind+' '+p.id),picture(p.points,[],[p.label],true));
+   table(p.links.map(r=>({...r,to:r.ss,role:'Retain'})))
+  }
+  arm(()=>next)
+ });
+ if(land.held.length){
+  $('held').append(el('b','Retained plots'));
+  const row=el('div','');row.className='lsrow';$('held').append(row);
+  for(const p of land.held){
+   const view=el('button',p.kind+' '+p.id+' · View');
+   view.onclick=run(()=>{review.append(el('b','Linked Green copy · '+p.kind+' '+p.id),picture(p.points,[],[p.label],true));table((p.links||[]).map(r=>({...r,to:r.ss,role:'Retain'})))});
+   const b=el('button','Release '+p.kind+' '+p.id);
+   if(p.kind==='RS'){
+    const use=el('button','Use RS '+p.id+' on Blue');use.onclick=run(()=>proposal(p.points,p,changes,true));row.append(use)
+   }
+   row.append(view,b);
+   b.onclick=run(()=>{review.append(el('article','Authorise editing of '+p.kind+' '+p.id+'?'),picture(p.points,[],[p.label],true));arm(()=>retain(changes,[p],true))})
+  }
+ }
+ function proposal(ps,parent,retained,trace=false,merged=null){
+  const context={...opts,trace,changes:retained||changes};
+
+  const blue=get('SS'),p=merged||plan(context,blue,ps,rows,parent);
+  if(readError&&(merged||!p.keepLabel))p.errors.push(readError);
+  if((merged||!p.keepLabel)&&!excel&&opts.savedGroup&&opts.savedGroup!==blue.group)p.errors.push('Check the worksheet layer in Excel Mapping first.');
+  if(blue.locked)p.errors.push('Unlock the Blue layer to apply this change.');
+  const labels=blue.labels.filter(l=>p.ids.includes(l.value));
+  if(merged)review.append(el('article','RS '+parent.id+' → '+(p.ids.length?'SS ':'New SS ')+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')+' · Red originals stay unchanged'));
+  else if(trace)review.append(el('article','Copy RS '+parent.id+' to Blue · Keep SS '+p.id+(p.keepLabel?' · No renumbering':' · '+p.moves.length+' tail changes')));
+  maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots),picture(ps,p.after,p.keepLabel?labels:[{...labelPoint(ps),value:p.id}],true));
+  if(!trace)review.append(el('article','SS '+p.ids.join(', ')+' → SS '+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')));
+  if(p.affected.length&&!p.keepLabel)review.append(el('p','Covered SS '+p.affected.map(h=>h.id).join(', ')+' stay linked in Plot Studio.'));
+  for(const n of p.ids.slice(1)){
+   const m=p.moves.find(m=>m.to===n);
+   review.append(el('p','SS '+n+' joins '+p.id+' · '+(m?'tail SS '+m.from+' → '+n:'number leaves the end of the sequence')))
+  }
+  const details=el('details','');
+  details.append(el('summary','Boundary checks and Excel rows'+(p.notes.length?' · check outside edges':'')));
+  details.append(el('p','Blue strokes trimmed inside · '+p.trimmed.length+'. Outside segments stay in place.'));
+  if(p.nearby.length)details.append(el('p','Adjacent SS · '+p.nearby.join(', ')));
+  for(const msg of p.notes)details.append(el('p',msg));
+  if(p.links.length){
+   if(p.target&&!merged)details.append(el('p','Excel target · '+p.target.toFixed(5)+' dec'));
+   table(p.links);details.append(review.lastChild);
+   if(p.links.some(l=>l.role==='Unmatched'))details.append(el('p','Unmatched rows stay open for review.'));
+   details.open=!!merged||(!p.keepLabel&&!!excel)||p.moves.length>0
+  }
+  review.append(details);
+  if(merged&&p.targets?.length){
+   const note=el('p','');review.append(note);
+   const show=()=>{note.textContent='Excel target · '+p.target.toFixed(5)+' dec'+(p.actual?' · Difference '+(p.actual-p.target).toFixed(5)+' dec':'')};
+   if(p.targets.length===1)show();
+   else if(!p.errors.length){
+    const select=el('select','');select.setAttribute('aria-label','How is SS Rakba entered?');
+    select.add(new Option('Choose how Excel lists SS Rakba',''));
+    select.add(new Option('Each row is a share · '+p.targets[0]+' dec','0'));
+    select.add(new Option('Same total repeated · '+p.targets[1]+' dec','1'));
+    const confirm=el('label',''),check=el('input','');check.type='checkbox';confirm.hidden=true;confirm.append(check,' Accept measured area and preserve Excel values');
+    const sync=()=>{pending=null;$('apply').disabled=true;p.reviewed=check.checked;if(p.targetChosen&&(!p.discrepancy||p.reviewed))arm(()=>applyPlan(context,p))};
+    check.onchange=sync;
+    select.onchange=()=>{
+     p.targetChosen=select.value!=='';check.checked=false;confirm.hidden=true;note.textContent='';
+     if(p.targetChosen){p.target=p.targets[+select.value];const delta=p.actual-p.target;p.discrepancy=Math.abs(delta)>.01?delta:0;confirm.hidden=!p.discrepancy;show()}
+     sync()
+    };
+    review.append(select,confirm);return
+   }
+  }
+  if(p.errors.length)out.textContent='Manual review required\n'+p.errors.join('\n');
+  else if(p.discrepancy){
+   const line=el('article','Manual review · measured minus Excel '+p.discrepancy.toFixed(5)+' dec. '),check=el('input',''),label=el('label','');
+   check.type='checkbox';check.onchange=()=>{p.reviewed=check.checked;$('apply').disabled=!check.checked;pending=check.checked?()=>applyPlan(context,p):null};
+   label.append(check,' I verified the boundary and accept the area difference. Keep the Excel values.');line.append(label);review.append(line)
+  }else arm(()=>applyPlan(context,p))
+ }
+ $('mergeRS').onclick=run(()=>{
+  if($('kind').value!=='RS')throw Error('Choose RS and enter the adjacent Red numbers.');
+  const p=mergeRS(opts,get('SS'),selected('RS'),rows);
+  proposal(p.ring,p.parent,changes,true,p)
+ });
+ $('merge').onclick=run(()=>{if($('kind').value!=='SS')throw Error('Choose SS and enter the adjacent Blue numbers.');const plots=selected('SS');proposal(mergeRing(plots))});
+ $('cover').onclick=run(()=>{if($('kind').value!=='RS')throw Error('Choose RS and enter one Red plot number.');const ps=selected('RS');if(ps.length!==1)throw Error('Enter one RS number for the outline.');proposal(ps[0].points,ps[0],changes,true)});
+ $('proposal').hidden=!excel?.ring;$('proposal').onclick=run(()=>proposal(excel.ring,{kind:'RS',id:excel.rs,points:excel.ring}));
+ $('draw').hidden=!!excel;$('draw').onclick=()=>{if($('SS').value){d.close();opts.draw($('SS').value)}else out.textContent='Show a Blue layer first.'};
+ $('apply').onclick=async()=>{
+  if(!pending)return;
+  $('apply').disabled=true;
+  try{const next=pending();await opts.apply(next);d.close()}catch(e){out.textContent=e.message;$('apply').disabled=false}
+ };
+ if(!excel){
+  $('review').textContent='Checking saved Excel relationships…';
+  for(const b of d.querySelectorAll('button:not(#close):not(#cancel)'))b.disabled=true;
+  try{
+   const book=await journal(await database(),bm.key).load();
+   if(book?.table)opts.savedGroup=book.ss;
+   if(book?.table)rows=records(book.table,book.map).map(r=>({...r,original:book.source?.rows?.get(r.row),file:book.filename,source:book.source?.id}))
+  }catch{readError='Saved Excel links unavailable. Reopen Excel Mapping before consolidating.'}
+  for(const b of d.querySelectorAll('button'))b.disabled=false;
+  reset()
+ }
+ if(!d.open)return;
+ if(excel){$('RS').disabled=true;$('SS').disabled=true}
+ $('kind').value=opts.kind||'RS';$('ids').value=opts.ids||'';
+ if(ring){
+  for(const k of ['merge','cover','hold','draw'])$(k).hidden=true;
+  $('ids').parentElement.hidden=true;
+  $('SS').disabled=true;$('RS').disabled=true;
+  run(()=>proposal(ring))()
+ }
+ else if(opts.action)$(opts.action).click()
+}

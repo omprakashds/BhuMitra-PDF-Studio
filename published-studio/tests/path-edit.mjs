@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import {bend,span,connected,offsetPath,deletion,bendGroup} from '../dist/path-edit.js';
+import {area,edges,length,projectPoint} from '../dist/pdf-objects.js';
+import {rectangle} from '../dist/print-boundary.js';
+const p=(x,y)=>({x,y}),line=(...points)=>({points,type:'line',group:'blue'}),rect=(a,b)=>({...line(...rectangle(a,b)),closed:true});
+const a=line(p(0,0),p(10,0)),b=line(p(10,10),p(10,0)),c=line(p(10,10),p(20,10)),fork=line(p(10,10),p(10,20));
+const chain=connected(b,[a,b,c]);
+assert.equal(chain.points.length,4);
+assert.equal(connected(a,[a,b,c,fork]).points.length,3);
+assert.equal(connected(a,[a,{...b,group:'red'}]).points.length,2);
+assert.deepEqual(offsetPath(connected(a,[a,b,c]),2,1),[p(0,2),p(8,2),p(8,12),p(20,12)]);
+assert.deepEqual(deletion(a,1,[a,b]).path.points,[p(0,0),p(10,10)]);
+assert.throws(()=>deletion(b,0,[b,c,fork]));
+const box=rect(p(0,0),p(100,160));
+const outer=edges(box).map(([a,b])=>line(a,b));
+assert(connected(outer[0],outer).closed);
+const curved=bend(box,0,p(50,20));
+assert.equal(span(curved,2).mid.y,20);
+assert.deepEqual(bend(curved,1,null).points,box.points);
+assert.equal(deletion(box,1,[box]).path.points.length,3);
+const last=bend(box,3,p(-7,80));
+assert.deepEqual(bend(last,4,null).points,box.points);
+for(const s of [1,-1]){
+ const shifted=offsetPath(curved,4,s);
+ assert(s===1?area(shifted)<area(curved.points):area(shifted)>area(curved.points));
+ for(const v of shifted){
+  const dist=Math.min(...edges(curved).map(([a,b])=>length(v,projectPoint(v,a,b))));
+  if(s===1||v.x>0&&v.x<100)assert(Math.abs(dist-4)<.002,dist);else assert(Math.abs(v.x+4)<1e-6||Math.abs(v.x-104)<1e-6)
+ }
+}
+assert.throws(()=>offsetPath(box,55,1));
+const adjacent=rect(p(0,-100),p(100,0));
+const group=bendGroup(box,0,curved,[box,adjacent]);
+assert.equal(group.length,2);
+assert(Math.abs(area(group[1][1].points)+area(curved.points)-26000)<1e-6);
+console.log('Connected offsets, miter trimming, shared bends, point removal and straightening passed')
+const bends=[],offset=offsetPath(curved,4,1,bends);
+assert.equal(bends.length,1);
+assert.equal(bend({points:offset,bends,closed:true},0,null).points.length,4);
+const reduced=deletion({...curved,type:'line'},0,[]).path;
+assert.equal(reduced.points.length,3);
+assert.throws(()=>deletion({...bend(reduced,0,p(70,60)),type:'line'},0,[]));
+import {renderer} from '../dist/pdf-objects.js';
+import {replacePaths} from '../dist/linework.js';
+import {permitPdf} from '../dist/gis.js';
+import {write} from '../dist/vector.js';
+import lib from '../dist/writer.js';
+const m={a:1,b:0,c:0,d:1,e:0,f:0,inverse(){return this}};
+const objs=[],src=[0,0,0,1,100,0,1,100,160,1,0,160,4];
+renderer({},objs).path(3,{ctx:{getTransform:()=>m}},src,false);
+const edits=replacePaths({},objs,[curved],()=> 'test');
+const locked={limits:{map:rectangle(p(-10,-10),p(100,170))}};
+assert(permitPdf(locked,{},edits,objs));
+assert(!permitPdf({limits:{map:box.points}}, {},edits,objs));
+objs[0].removed=true;
+objs.push({...edits.copies[0],type:'line',group:'base',m});
+assert(permitPdf(locked,edits,{},objs));
+const doc=await lib.PDFDocument.create(),page=doc.addPage([200,200]);
+page.node.set(lib.PDFName.of('Contents'),doc.context.register(doc.context.flateStream('1 0 0 RG 0 0 m 100 0 l 100 160 l 0 160 l h S')));
+const pdf={pageNumber:1,userUnit:1,bm:{scale:1},getViewport:()=>({convertToViewportPoint:(x,y)=>[x,y],convertToPdfPoint:(x,y)=>[x,y]})};
+const data=await write(await doc.save(),pdf,'all',edits,objs,[]);
+const file=await lib.PDFDocument.load(data),raw=Buffer.from(lib.decodePDFRawStream(file.getPage(0).node.Contents()).decode()).toString();
+assert.match(raw,/50 20 l/);assert.doesNotMatch(raw,/0 0 m 100 0 l/);
+console.log('Vector curve export, mauja perimeter preservation and undo passed')
+import {grips,gripAt,splitAt,sharedRemoval} from '../dist/path-edit.js';
+const segment=line(p(10,10),p(110,10));
+const once=splitAt(segment,0,p(40,40));
+assert.deepEqual(once.points,[p(10,10),p(40,40),p(110,10)]);
+assert.deepEqual(once.bends,[]);
+assert.deepEqual(grips(once,1).map(g=>g.mid),[p(25,25),p(75,25)]);
+assert.equal(gripAt(once,p(75,25),10,1).start,1);
+assert.equal(gripAt(once,p(40,40),10,1),undefined);
+assert.deepEqual(deletion(once,1,[]).path.points,segment.points);
+const twice=splitAt(once,1,p(86,44));
+const third=splitAt(twice,0,p(20,31));
+assert.equal(grips(third,3).length,4);
+assert.deepEqual(third.points,[p(10,10),p(20,31),p(40,40),p(86,44),p(110,10)]);
+assert.equal(grips(splitAt(box,3,p(-10,80)),1).length,5);
+const splitBox=splitAt(box,0,p(42,18));
+const joined=bendGroup(box,0,splitBox,[box,adjacent]).map(([o,s])=>({...o,...s,linked:true}));
+assert.equal(joined.length,2);
+assert.equal(area(joined[0].points)+area(joined[1].points),26000);
+const restored=sharedRemoval(joined[0],1,joined);
+assert.deepEqual(restored[0][1].points,box.points);
+assert.deepEqual(restored[1][1].points,adjacent.points);
+const newEdits=replacePaths({},[objs[0]],[splitBox],()=> 'split');
+const splitData=await write(await doc.save(),pdf,'all',newEdits,[objs[0],{...newEdits.copies[0],type:'line',group:'base',m}],[]);
+const splitFile=await lib.PDFDocument.load(splitData);
+const commands=Buffer.from(lib.decodePDFRawStream(splitFile.getPage(0).node.Contents()).decode()).toString();
+assert.match(commands,/0 0 m 42 18 l 100 0 l/);
+assert.doesNotMatch(commands,/ c /);
+console.log('Recursive midpoint splits, shared corner removal and straight vector export passed')
