@@ -628,3 +628,27 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .pdf-dock:not(.drawing-line)>section:nth-child(-n+2){flex-wrap:wrap;overflow:visible}
  .scale-notice{top:auto;bottom:68px;left:50%;transform:translateX(-50%)}
 }
+
+/* Mobile UI polish (studio-v82): eliminate horizontal scrollbars, enlarge touch targets, prevent status truncation, hide redundant close button */
+@media screen and (max-width:900px), screen and (max-height:520px) and (pointer:coarse){
+ .site-shell .map-toolbar{flex-wrap:wrap;overflow:visible;gap:4px;padding:4px}
+ .site-shell .map-toolbar>.history-strip{position:static;z-index:auto}
+ .site-shell .map-toolbar>.tool-group{flex-wrap:wrap;gap:4px}
+ .site-shell .map-toolbar .tool-group .zoom-box input{width:56px}
+ .site-shell .map-actions>p{max-height:none;flex-wrap:wrap;align-items:center;font-size:12px;line-height:1.35;padding:2px 0;row-gap:2px}
+ .site-shell .map-actions .toggles{flex-wrap:wrap;overflow:visible;justify-content:flex-start;gap:4px 8px;padding:4px 0}
+ .site-shell .map-actions .toggles>:first-child{margin-left:0}
+ .site-shell .map-actions .toggles :is(label,button){min-height:36px;padding:4px 6px;display:inline-flex;align-items:center}
+ .site-shell .map-actions .toggles :is(select,input[type=color]){min-height:36px;height:36px}
+ .site-shell .map-actions .toggles input[type=checkbox]{width:20px;height:20px;flex:none}
+ .site-shell .map-actions .toggles .zoom-speed input[type=range]{min-height:36px;height:36px;width:96px}
+ .site-shell .control-panel .swatch{width:36px;height:36px;min-width:36px;min-height:36px}
+ .site-shell .control-panel .sheet-ctl{gap:6px}
+ .site-shell .control-panel .sheet-ctl input[type=range]{min-height:36px;height:36px}
+ .site-shell .control-panel :is(select,summary){min-height:38px}
+ .site-shell .control-panel .scale-section details>summary{display:flex;align-items:center;min-height:38px}
+ .site-shell .control-panel input[type=checkbox]{width:20px;height:20px;flex:none}
+ .site-shell .control-panel label:has(>input[type=checkbox]){min-height:38px;display:flex;align-items:center;gap:8px}
+ .site-shell .worked>header button[aria-label="Close Worked Plots"]{display:none}
+ .scale-notice{top:auto;bottom:calc(var(--nav,54px) + 12px);left:50%;transform:translateX(-50%);width:min(94vw,400px)}
+}
