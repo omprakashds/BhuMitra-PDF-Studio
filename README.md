@@ -4,7 +4,7 @@
 
 BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-GitHub Pages runs the **v89 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+GitHub Pages runs the **v90 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
 ## Start with a map
 
@@ -46,7 +46,7 @@ Choose **Confirm and apply** to save the reviewed changes together. **Cancel** l
 
 ## Plot areas in Excel
 
-Open **Setup → Exports & backup → All plot areas**. The **All plots** sheet includes estimates and records needing review. Visible vector layers are checked separately. Blank areas require review, including closed outlines without a readable number. These may include roads or other features. For scanned sheets, coverage depends on detected labels. **Added plots** lists worked geometry separately because it can overlap the base sheet. Do not sum across tabs.
+Open **Setup → Exports & backup → All plot areas**. Each sheet has three columns — **Plot Number**, **Rakba (Decimal)** and **Remarks**. The **All plots** sheet includes estimates and records needing review. Visible vector layers are checked separately. Blank areas require review, including closed outlines without a readable number. These may include roads or other features. For scanned sheets, coverage depends on detected labels. **Added plots** lists worked geometry separately because it can overlap the base sheet. Do not sum across tabs.
 
 ## Excel scale and Excel Mapping
 

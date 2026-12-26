@@ -32,3 +32,15 @@ const full=vectorEntries(grid,names,{},400,400);
 assert.equal(full.length,857);
 assert(full.every(p=>p.pixels===100&&!p.issue));
 console.log('857 parcels, separate layers, missing and ambiguous labels, failed detector and uncalibrated export passed');
+
+for(const report of [data,unset,scan]){
+ for(const sheet of report){
+  assert.deepEqual(sheet.rows[0],['Plot Number','Rakba (Decimal)','Remarks']);
+  assert(sheet.rows.every(r=>r.length===3));
+ }
+}
+assert.deepEqual(data[2].rows[1],['Manual',2.96526,'']);
+assert.deepEqual(data[1].rows.slice(1).map(r=>r[2]).sort(),['Blue','Red']);
+const clean=await areaBook({...opts,vectors:[{value:'007',pixels:40.468564224}],labels:[]});
+assert.deepEqual(clean[0].rows[1],['007',1,'']);
+assert(data[3].rows.slice(1).every(r=>r[2]));
