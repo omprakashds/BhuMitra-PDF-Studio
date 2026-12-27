@@ -82,3 +82,31 @@ const viable=viableMatches([{points:[p(10,80),p(110,80)]},hit],h=>aligned({},pat
 assert.equal(viable.options.length,1);
 assert.deepEqual(viable.options[0].preview.next,next);
 console.log('Corner and edge snap, stable target selection, ambiguity, continuous sides and invalid match fallback passed');
+
+// Ordinary drags run outside the explicit alignment tool. Exercise that
+// branch of the editor with real red targets and a movable blue rectangle.
+{
+ const {readFileSync}=await import('node:fs');
+ const {redPoint}=await import('../dist/align.js');
+ const {nodeId}=await import('../dist/pdf-objects.js');
+ const editor=readFileSync('dist/pdf-editor.js','utf8');
+ const start=editor.indexOf('  const lastSnap=drag.snap');
+ const end=editor.indexOf("}else if(drag.moves&&selection.type==='text'",start);
+ assert(start>0&&end>start);
+ const run=Function('selection','refs','drag','e','nearby','redPoint','nodeId','alignment','auto',`
+  const aligning=false,zoom=1,ortho=false,live=()=>({scale:1}),hint=()=>{},gis={areas(){}};
+  const point=p=>drag.moves.get(nodeId(p)),q=point(drag.pts[0]);
+  const $=k=>({checked:auto,value:k==='snap'?'Off':''});
+  ${editor.slice(start,end)}}
+  return !!(drag.snap||drag.redPoint)
+ `);
+ for(const pts of [pair,pair.slice(0,1)]){
+  for(const [auto,altKey,expected] of [[true,false,true],[false,false,false],[true,true,false]]){
+   const moves=new Map(pts.map(v=>[nodeId(v),p(v.x,17)]));
+   const drag={moves,pts,motion:{fit:moves=>({moves}),lines:[]}};
+   assert.equal(run(paths[1],{red,types},drag,{altKey,pointerType:'mouse'},nearby,redPoint,nodeId,
+    (source,hit)=>aligned({},paths,types,source,hit.points,vp),auto),expected);
+   assert.equal(drag.moves.get(nodeId(pts[0])).y,expected?15:17);
+  }
+ }
+}

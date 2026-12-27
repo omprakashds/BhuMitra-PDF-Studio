@@ -36,7 +36,7 @@ Use **View options** for labels, pointer and overview settings. In **Align to re
 | Divide a plot | Select a plot and open **Batwara** from the map tools. Review the proposed pieces before applying. |
 | Undo or redo | The top controls follow the active mode. **Map** affects plot edits, **PDF** affects layer edits and **Line** affects points in the current drawing. |
 
-**Align to red** suggests matching red edges only while the tool is open. Ordinary PDF drags remain free unless you deliberately enable a CAD constraint. Worked Plots shows 50 rows per page. Search and totals still use the full register.
+**Blue-to-red snapping** is on by default. In **PDF select**, select a blue boundary and drag a corner or an edge near a red line. Release to apply the preview. Hold **Alt** to move freely, or uncheck **Align to red → Auto-align** and choose **Done** to disable snapping. Explicit CAD constraints take priority for corners. Worked Plots shows 50 rows per page. Search and totals still use the full register.
 
 ## Measure during PDF edits
 

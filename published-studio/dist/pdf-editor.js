@@ -34,7 +34,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><button data-id="cad">Modify</button><button data-id="more" aria-expanded="false" aria-controls="pdf-more" title="Line tools and advanced settings">More ▾</button><button data-id="save" title="Close editor" aria-label="Close editor">×</button><strong data-id="area">Reading PDF…</strong></section>
  <section data-id="drawBar" hidden><b data-id="lineLayer"></b><button class="apply" data-id="finishLine">Finish line</button><button class="apply" data-id="closeLine">Close boundary</button><button data-id="cancelLine">Cancel</button></section>
  <section data-id="penBar" hidden><b data-id="penTool">Draw</b><select data-id="penMode" aria-label="Line style"><option value="match">Match layer</option><option value="own">Independent</option></select><label>Ink <input type="color" data-id="lineInk"></label><label>Width <input type="number" min="0.01" max="10" step="any" data-id="lineWidth"> mm</label><small data-id="fallback" hidden>Default width · no stroke sampled</small></section>
- <section data-id="alignBar" hidden><label class="auto-red" title="Suggest nearby red boundaries when selecting a blue line."><input data-id="autoRed" type="checkbox" checked> Auto-align</label><b data-id="alignStep" aria-live="polite"></b><button data-id="applyRed" class="apply" title="Apply and pick the next blue line (Enter)">Apply &amp; next</button><button data-id="nextRed" title="Preview the next nearby red line">Next match</button><button data-id="pickBlue">Change blue</button><button data-id="cancelRed">Done</button></section>
+ <section data-id="alignBar" hidden><label class="auto-red" title="Snap blue corners and edges during PDF drags and suggest matches in Align to red."><input data-id="autoRed" type="checkbox" checked> Auto-align</label><b data-id="alignStep" aria-live="polite"></b><button data-id="applyRed" class="apply" title="Apply and pick the next blue line (Enter)">Apply &amp; next</button><button data-id="nextRed" title="Preview the next nearby red line">Next match</button><button data-id="pickBlue">Change blue</button><button data-id="cancelRed">Done</button></section>
  <section data-id="work" hidden>
  <label data-id="manual"><input type="checkbox" data-id="guide"> Pick cutting boundary</label>
  <span data-id="batch" hidden><label>East <input data-id="dx" type="number" step="any" value="0"></label><label>North <input data-id="dy" type="number" step="any" value="0"></label><small data-id="shiftUnit">ft</small><button>Move</button><button>Copy</button><button>Delete</button></span><button data-id="again">Reselect</button>
@@ -655,14 +655,17 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   try{localStorage.setItem(autoKey,$('autoRed').checked?'on':'off')}catch{}
   if(aligning&&blueEdge)setBlue(blueEdge);
   else if(aligning)waiting();
-  else hint($('autoRed').checked?'Auto-align on. Pick a blue line to see red matches.':'Auto-align off. Choose Align to red and pick both lines manually.')
+  else hint($('autoRed').checked?'Auto-align on. Drag blue corners or edges near red to snap.':'Auto-align off. Choose Align to red and pick both lines manually.')
  };
  $('nextRed').onclick=()=>{
   if(!suggestions.length)return;
   which=(which+1)%suggestions.length;previewRed(suggestions[which]);$('nextRed').blur()
  };
  $('pickBlue').onclick=()=>waiting();
- $('cancelRed').onclick=()=>{stopAlign();select(null)};
+ $('cancelRed').onclick=()=>{
+  stopAlign();select(null);
+  hint($('autoRed').checked?'Auto-align on · Blue corners and edges snap to red.':'Auto-align off · Drag freely.')
+ };
  $('applyRed').onclick=()=>{
   if(!choice||!blueEdge||busy)return;
   const {next}=choice;
@@ -1158,7 +1161,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(drag.pts&&(length(here,drag.at)>2||drag.moves))drag.moves=new Map(drag.pts.map(p=>[nodeId(p),drag.pts.length===1&&selection.type==='line'?q:{x:p.x+q.x-drag.p.x,y:p.y+q.y-drag.p.y}]));
   const lastSnap=drag.snap,previous=drag.redPoint;
   drag.snap=drag.redPoint=null;
-  if(drag.moves&&drag.pts?.length===2&&selection.type==='line'&&refs.types.get(selection)==='blue'&&aligning&&$('autoRed').checked&&!e.altKey){
+  // Align to red consumes its own gestures as taps or pans. Normal PDF
+  // drags share the saved Auto-align preference without entering that tool.
+  const snapBlue=drag.moves&&selection.type==='line'&&refs.types.get(selection)==='blue'&&$('autoRed').checked&&!e.altKey;
+  if(snapBlue&&drag.pts?.length===2){
    const hit=nearby(drag.pts.map(point),refs.red,(e.pointerType==='touch'?18:12)/zoom,lastSnap);
    if(hit&&!hit.ambiguous){
     const [a,b]=drag.pts,source={o:selection,a,b};
@@ -1173,7 +1179,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    drag.motion??=motion({selection,visible,types:refs.types,pts:drag.pts,ring,bm,vp});
    const exact=drag.pts.length===1&&!!$('length').value.trim();
    let step;
-   if(drag.pts.length===1&&!exact&&!ortho&&$('snap').value==='Off'&&refs.types.get(selection)==='blue'&&aligning&&$('autoRed').checked&&!e.altKey){
+   if(drag.pts.length===1&&!exact&&!ortho&&$('snap').value==='Off'&&snapBlue){
     const hit=redPoint(q,refs.red,(e.pointerType==='touch'?16:10)/zoom,previous);
     if(hit&&!hit.ambiguous){
      const trial=drag.motion.fit(new Map([[nodeId(drag.pts[0]),hit.point]]),true);
