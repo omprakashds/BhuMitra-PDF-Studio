@@ -38,7 +38,7 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
  if(repairs.some(r=>r.blocked))errors.push('A loose Blue end has no safe join. Check it before applying.');
  const joins=repairs.filter(r=>!r.blocked),geometry=[];
  const when=new Date().toISOString();
- const {next}=blueEdit(opts,blue.group,[{id:'Studio '+id,when,ring,parts:[ring],rows:[]}],joins,geometry);
+ const {next,junctions}=blueEdit(opts,blue.group,[{id:'Studio '+id,when,ring,parts:[ring],rows:[]}],joins,geometry);
  const boxes=[bounds(ring),...cells.map(c=>c.box)];
  const local=geometry.filter(o=>{const b=bounds(o.points);return boxes.some(box=>near(box,b))});
  const faces=outlines(local,Infinity,Infinity,true).map(f=>({...f,box:bounds(f.points),pt:labelPoint(f.points)}));
@@ -140,20 +140,22 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
  if(!cells.length&&!neighbours.length)errors.push('No closed Blue neighbours could be verified. Check the source linework.');
  if(neighbours.length&&audit(neighbours.map(f=>f.points),null,true,true).excess>tol)errors.push('Rebuilt neighbours overlap. Review the Blue boundaries.');
  if(joins.length)notes.push(joins.length+' short Blue ends joined to the RS boundary.');
- return {next,original:opts.changes,when,neighbours,joins:joins.length,after:local.map(o=>simple(o.closed?[...o.points,o.points[0]]:o.points))};
+ return {next,junctions,original:opts.changes,when,neighbours,joins:joins.length,after:local.map(o=>simple(o.closed?[...o.points,o.points[0]]:o.points))};
 }
 
 // A PDF path may form part of several parcels. Resolve the clicked edge on
 // the current linework rather than returning a stale saved polygon or the
 // smallest ring at the first segment of an unrelated part of the path.
 export function neighbourRing(changes,visible,line,p){
- if(line?.type!=='line'||line.closed||!changes.land?.green?.length)return null;
+ if(line?.type!=='line'||!changes.land?.green?.length)return null;
  let best=Infinity,hit;
  for(const [a,b] of edges(line)){
   const q=projectPoint(p,a,b),d=length(q,p);
   if(d<best){best=d;hit=q}
  }
  if(!hit)return null;
+ // Select the parcel on the tapped side of a shared closed outline.
+ if(line.closed&&(inside(line.points,p)||best<1e-7))return null;
  const nearby=[];
  for(const g of changes.land.green){
   if(g.group!==line.group)continue;
@@ -162,7 +164,7 @@ export function neighbourRing(changes,visible,line,p){
  if(!nearby.length)return null;
  const local=visible.filter(o=>o.type==='line'&&!o.filled&&o.group===line.group&&nearby.some(b=>near(b,bounds(o.points))));
  const faces=outlines(local,Infinity,Infinity,true).filter(f=>on(f.points,hit));
- return faces.find(f=>pointIn(f.points,p))?.points??(faces.length===1?faces[0].points:null)
+ return faces.find(f=>pointIn(f.points,p))?.points??(!line.closed&&faces.length===1?faces[0].points:null)
 }
 
 // A slight mismatch can leave an unlabelled collar or several wedges of the
@@ -208,7 +210,7 @@ export function refit(opts,blue,ring,id){
   }
  }
  geometry.length=0;
- const {next}=blueEdit(opts,blue.group,[{...zone,bridges},{ring:old.points,parts:[]}],[],geometry);
+ const {next,junctions}=blueEdit(opts,blue.group,[{...zone,bridges},{ring:old.points,parts:[]}],[],geometry);
  const local=geometry.filter(o=>cells.some(c=>near(c.box,bounds(o.points))));
  const faces=outlines(local,Infinity,Infinity,true);
  const result=[],neighbours=[];
@@ -240,6 +242,6 @@ export function refit(opts,blue,ring,id){
    }
   }
  }
- return {next,original:opts.changes,when,neighbours,joins:bridges.length,replaced:old.points,
+ return {next,junctions,original:opts.changes,when,neighbours,joins:bridges.length,replaced:old.points,
   after:local.map(o=>simple(o.closed?[...o.points,o.points[0]]:o.points))}
 }

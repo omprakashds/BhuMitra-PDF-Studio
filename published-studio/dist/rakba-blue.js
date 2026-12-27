@@ -81,6 +81,35 @@ function trim(o,zones,adjusted=false){
  }
  return changed?runs(keep,o.closed):null
 }
+// A cut divider can end midway along a long, otherwise untouched PDF
+// stroke. Persist that T in the vector path too, not just the face graph.
+function nodeEnds(untouched,remnants,held,replace,geometry){
+ const tips=[];
+ for(const {points,o} of remnants){
+  if(o.draw?.independent||length(points[0],points.at(-1))<eps)continue;
+  for(const p of [points[0],points.at(-1)])tips.push({a:p,b:p})
+ }
+ const box=tips.length?bounds(tips.map(t=>t.a)):null;
+ for(const o of untouched){
+  if(!box||o.bends?.length||o.draw?.independent||o.source&&!o.linked||
+     !touches(bounds(o.points),box)){geometry?.push(o);continue}
+  const ps=[];
+  for(const [a,b] of edges(o)){
+   ps.push(a);
+   const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+   const cuts=localLines(tips,mid,length(a,b)/2+eps).map(t=>t.a)
+    .filter(p=>on(p,a,b)&&length(b,p)>eps&&length(a,p)>eps)
+    .sort((p,q)=>length(a,p)-length(a,q));
+   for(const p of cuts){
+    if(length(ps.at(-1),p)<=eps||held.some(h=>loop(h.points).some(([u,v])=>on(p,u,v))))continue;
+    ps.push(p)
+   }
+  }
+  if(!o.closed)ps.push(o.points.at(-1));
+  if(ps.length===o.points.length){geometry?.push(o);continue}
+  replace(o,o.closed?[ps.concat(ps[0])]:[ps])
+ }
+}
 export {inspectJoins};
 export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repairs=[],geometry=null){
  if(!group||!updates.length)throw Error('Select the blue SS layer and recalculate first.');
@@ -108,14 +137,9 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
   if(!patchPoints.has(o))patchPoints.set(o,o.points.slice());
   patchPoints.get(o)[index]=target
  }
- const remnants=[];
+ const remnants=[],untouched=[];
  let count=0;
- for(const o of lines){
-  const points=patchPoints.get(o)||o.points;
-  const box=bounds(points),near=zones.filter(z=>touches(z.box,box));
-  if(!near.length){geometry?.push(o);continue}
-  const outside=trim({...o,points},near,points!==o.points);
-  if(!outside){geometry?.push(o);continue}
+ function replace(o,outside){
   count++;
   if(o.source){removed.add(o.key);delete next[o.key]}
   else{
@@ -124,6 +148,15 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
   }
   for(const points of outside)remnants.push({o,points})
  }
+ for(const o of lines){
+  const points=patchPoints.get(o)||o.points;
+  const box=bounds(points),near=zones.filter(z=>touches(z.box,box));
+  if(!near.length){untouched.push(o);continue}
+  const outside=trim({...o,points},near,points!==o.points);
+  if(!outside){untouched.push(o);continue}
+  replace(o,outside)
+ }
+ nodeEnds(untouched,remnants,(changes.land?.held||[]).filter(h=>h.group===group),replace,geometry);
  for(const {o,points:ps} of distinctRemnants(remnants)){
    const closed=ps.length>3&&length(ps[0],ps.at(-1))<eps;
    geometry?.push({type:'line',points:closed?ps.slice(0,-1):ps,closed,remnant:!o.draw?.independent});
@@ -166,7 +199,11 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
  }
  if(!seen.size)throw Error('No closed divisions to apply.');
  next.copies=[...(changes.copies||[]).filter(c=>!removed.has(c.key)),...added];
- return {next,count}
+ const junctions=new Map();
+ for(const z of zones)if(z.parts.length)for(const {x,y} of z.joints){
+  junctions.set(Math.round(x*1e6)+':'+Math.round(y*1e6),{x,y})
+ }
+ return {next,count,junctions:[...junctions.values()]}
 }
 
 export function previewTrim(o,ring){

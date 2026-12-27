@@ -8,7 +8,7 @@ import {factor,records} from './rakba-import.js';
 import {database} from './rakba-save.js';
 import {journal} from './rakba-session.js';
 const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
-function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[]){
+function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[],junctions=[]){
  const b=bounds([...ring,...neighbours.flatMap(n=>n.points)]),pad=Math.max(b.width,b.height)*.15;
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox',[b.x-pad,b.y-pad,b.width+2*pad,b.height+2*pad].join(' '));
@@ -34,6 +34,7 @@ function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[]){
   shape.setAttribute('fill','#4169ce14')
  }
  path(ring,after?'#00806e':'#313064',2.6,true).setAttribute('stroke-dasharray',after?'none':'5 4');
+ for(const p of junctions)add('circle',{cx:p.x,cy:p.y,r:pad*.105,fill:'#005c50',stroke:'white','stroke-width':pad*.035});
  for(const l of labels)add('text',{x:l.x,y:l.y,'text-anchor':'middle','dominant-baseline':'middle','font-size':pad*.32,fill:'#17254c',stroke:'white','stroke-width':pad*.06,'paint-order':'stroke'}).textContent=l.value;
  return svg
 }
@@ -224,7 +225,9 @@ export async function studio(opts){
    ...neighbours.map(n=>({...n.position,value:n.id}))];
   if(merged)review.append(el('article','RS '+parent.id+' → '+(p.ids.length?'SS ':'New SS ')+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')+' · Red originals stay unchanged'));
   else if(trace)review.append(el('article','Copy RS '+parent.id+' to Blue'+(p.ids.length?' · Keep SS ':' · New SS ')+p.id+(p.keepLabel?' · No renumbering':' · '+p.moves.length+' tail changes')));
-  maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots,neighbours),picture(ps,p.after,resultLabels,true,[],[],neighbours));
+  maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots,neighbours),picture(ps,p.after,resultLabels,true,[],[],neighbours,p.staged?.junctions));
+  const count=p.staged?.junctions?.length;
+  if(count)review.append(el('small','● '+count+' shared junction'+(count===1?'':'s')+' on the new outline'));
   if(neighbours.length){
    review.append(el('article',neighbours.length+' closed SS neighbour'+(neighbours.length===1?'':'s')+(p.staged.joins?' · '+p.staged.joins+' short joins':'')+' · Blue outlines share the retained edge'));
    const summary=el('details','');

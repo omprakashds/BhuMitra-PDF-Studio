@@ -185,3 +185,39 @@ const combined=open(applyPlan(operator.opts,incomplete,true));
 assert.equal(source(combined.blue,'5','SS').area,15000);
 assert.equal(partialRows[0].target,20);
 assert.equal(JSON.stringify(map.opts.changes),before);
+// Each end of the shortened divider must be a real editable node,
+// including the far end on a single long, originally unsplit stroke.
+const network=make([
+ [point(10,10),point(210,10)],[point(210,10),point(210,110)],
+ [point(210,110),point(10,110)],[point(10,110),point(10,10)],
+ [point(110,10),point(110,110)],[point(110,60),point(210,60)]
+],labels);
+const netOpts={...network.opts,operator:true},outline=rect(10,10,110,100);
+const originalNet=JSON.stringify(network.opts.changes);
+for(const proposal of [
+ test({...network,opts:netOpts},outline),
+ mergeRS(netOpts,network.blue,[10,65].map((x,i)=>({id:String(i+1),kind:'RS',group:'rs',points:rect(x,10,55,100)})))
+]){
+ assert.deepEqual(proposal.errors,[]);
+ assert.equal(proposal.staged.junctions.filter(p=>p.x===120&&p.y===60).length,1);
+ const next=applyPlan(netOpts,proposal,true),again=open(JSON.parse(JSON.stringify(next)));
+ const lines=again.blue.lines;
+ for(const x of [120,210]){
+  const hits=lines.filter(o=>o.points.some(p=>p.x===x&&p.y===60));
+  assert.equal(hits.length,2);
+  assert.equal(hits.flatMap(o=>edges(o)).filter(pair=>pair.some(p=>p.x===x&&p.y===60)).length,3)
+ }
+ const closed=lines.find(o=>o.closed&&o.points.some(p=>p.x===120&&p.y===60));
+ assert.equal(area(neighbourRing(next,lines,closed,point(120.1,40))),4500);
+ assert.equal(neighbourRing(next,lines,closed,point(119.9,40)),null);
+ assert.deepEqual(['5','6','7'].map(n=>source(again.blue,n,'SS').area),[11000,4500,4500]);
+ assert.equal(JSON.stringify(network.opts.changes),originalNet);
+ assert.deepEqual(restore(next,netOpts.changes),netOpts.changes);
+}
+console.log('Retention and merge persist both T junctions, closed neighbours, side selection and undo');
+// A rounding gap may be invisible to face extraction but still miss a vertex.
+const tiny=make([all,[point(110,10),point(110,110)],[point(120.0000005,60),point(210,60)]],labels);
+const repaired=test(tiny,outline);
+assert.deepEqual(repaired.errors,[]);
+const snapped=open(applyPlan(tiny.opts,repaired));
+assert.equal(snapped.blue.lines.filter(o=>o.points.some(p=>p.x===120&&p.y===60)).length,2);

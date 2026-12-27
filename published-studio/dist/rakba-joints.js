@@ -40,7 +40,7 @@ export function inspectJoins({objects,refs,bm,page},group,ring){
   for(const [index,p,q] of [[i,a,b],[i+1,b,a]]){
    if(index!==0&&index!==o.points.length-1)continue;
    if(p.x<box.x-tol||p.x>box.x+box.width+tol||p.y<box.y-tol||p.y>box.y+box.height+tol)continue;
-   if(inside(ring,p)||sides.some(s=>touches(p,s)))continue;
+   if(inside(ring,p)||sides.some(s=>length(p,projectPoint(p,s.a,s.b))<1e-7))continue;
    const nearby=localLines(lines,p,tol);
    if(nearby.some(l=>l!==e&&touches(p,l)))continue;
    const size=length(p,q);
@@ -53,7 +53,7 @@ export function inspectJoins({objects,refs,bm,page},group,ring){
     const hit=intersection(start,end,s.a,s.b);
     if(!hit)continue;
     const target=projectPoint(hit,s.a,s.b),d=length(p,target);
-    if(d<eps||d>limit+eps)continue;
+    if(d<1e-7||d>limit+eps)continue;
     const sine=Math.abs(cross(vector,diff(s.b,s.a)))/(size*length(s.a,s.b));
     hits.push({target,sine,trim:hit.t<.5})
    }

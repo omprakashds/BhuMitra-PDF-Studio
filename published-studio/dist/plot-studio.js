@@ -281,8 +281,8 @@ export function plan(opts,blue,ring,rows=[],parent){
    if(!opts.operator)errors.push('Neighbour review · '+e.message);
    else{
     const when=new Date().toISOString();
-    const {next}=blueEdit(opts,blue.group,[{id:'Studio '+id,when,ring,parts:[ring],rows:[]}]);
-    staged={next,original:opts.changes,when,neighbours:[],joins:0,after};
+    const {next,junctions}=blueEdit(opts,blue.group,[{id:'Studio '+id,when,ring,parts:[ring],rows:[]}]);
+    staged={next,junctions,original:opts.changes,when,neighbours:[],joins:0,after};
     relocate.clear();
     warnings.push('Blue outline only. Neighbours could not be verified · '+e.message)
    }

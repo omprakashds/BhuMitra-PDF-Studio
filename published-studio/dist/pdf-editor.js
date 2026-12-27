@@ -1197,9 +1197,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!obj)return
   const changed=!same(selection,obj);
   if(changed)select(obj);
-  if(obj.type==='line'&&!held&&!obj.closed&&!pieces.length){
+  if(obj.type==='line'&&!held&&!pieces.length&&!tool()&&!offset){
    const adjacent=neighbourRing(changes,visible,obj,p);
-   if(adjacent){ring=adjacent;controls();draw()}
+   if(adjacent||obj.closed&&ring!==obj.points){ring=adjacent||obj.points;controls();draw()}
   }
   if(changed){beginPan(e,at);return}
   if(obj.type==='line'){
