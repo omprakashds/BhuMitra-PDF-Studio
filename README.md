@@ -1,15 +1,15 @@
 # BhuMitra PDF Studio
 
-[**Open BhuMitra PDF Studio on GitHub Pages**](https://omprakashds.github.io/BhuMitra-PDF-Studio/) · [Original hosted Studio](https://bhumitra-pdf-studio.cladbarracuda32.chatgpt.site/)
+[**Open BhuMitra PDF Studio on GitHub Pages**](https://omprakashds.github.io/BhuMitra-PDF-Studio/) 
 
 BhuMitra is a browser-based land survey editor with English and हिन्दी controls. Use it to edit layered PDFs, measure plot area (Rakba), divide land with Batwara, compare RS and SS boundaries, and print selected layers to scale.
 
-GitHub Pages runs the **v90 public edition** from [published-studio/dist](published-studio/dist/). The public edition omits the bundled cadastral sheets, survey directory and pre-indexed plot outlines. This build uses local maps only. GPS, georeferencing, satellite imagery and the online map library are excluded. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
+GitHub Pages runs the **v90 public edition** from [published-studio/dist](published-studio/dist/). This build uses local maps only. PDF layers and additional image or PDF sheets remain available. It uses a fallback font. You can open your own maps or try the included two-layer A0 example.
 
 ## Start with a map
 
-1. In **Setup**, open a PDF or choose **Try a two-layer A0 example**. Use **Layers & sheets → Manage PDF layers** to check visibility and locks.
-2. In **Map scale**, verify the scale before measuring. Use **Known area** for a reference plot, **Calibrate** for a known distance, or **Custom** for a scale ratio. Presets are under **Other**. An assumed scale can give inaccurate areas.
+1. In **Setup**, open a Layered PDF or choose **Try a two-layer A0 example**. Use **Layers & sheets → Manage PDF layers** to check visibility and locks.
+2. In **Map scale**, verify the scale before measuring. Use **Known area** for a reference plot, **Calibrate** for a known distance, or **Custom** for a scale ratio. Presets are under **Other**. An assumed scale can give inaccurate areas.if you have area Statement use Excel Scale for better scale accuracy.
 3. Use **Draw** or **Auto-detect** to trace a plot. For existing vector lines and labels, choose **Edit PDF → PDF select**. Select a closed boundary and use **Add to Plots** to put it in the register.
 4. **Pan** moves the view. Choose **Select** to edit a worked plot or toggle **PDF select** in the PDF toolbar to pick PDF objects. Tap **Lock** on a selected plot to protect its shared edges. Use **Setup → Boundary lock** to limit editing to a plot or the whole Mauja.
 5. Open **Worked Plots** to search and review plots. New entries appear first by default. Use **Khesra ↑** or **Khesra ↓** to sort plot numbers across all pages. Subdivisions follow numeric order, e.g. 12/2 before 12/10. **↑ Latest** clears search and restores newest-first order. Expand **Mauja progress** for the total, remaining land and boundary measurement. Tap the plot name to locate it. Use the pencil to edit its details, the padlock to lock or unlock it, or the bin to delete after confirmation. On the normal map, the pencil enables corner editing and the check mark returns to Pan. **Set Mauja Area** accepts decimal or km² and shows worked area, remaining area and completion.
