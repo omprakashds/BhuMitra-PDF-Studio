@@ -753,7 +753,7 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .site-shell .compact-dock [data-id=alignBar] [data-id=cancelRed]{margin-left:auto}
 .site-shell .compact-dock [data-id=alignBar] :is([data-id=pickBlue],[data-id=applyRed]):disabled{display:none}
 .site-shell .compact-dock:is(.drawing-line,:has(>section:is([data-id=alignBar],[data-id=work],[data-id=offsetBar],[data-id=labels]):not([hidden])))>section:nth-child(-n+2){display:none!important}
-.site-shell .compact-dock.survey-active>section:nth-child(-n+2)>:not([data-id=select],[data-id=save],label){display:none!important}
+.site-shell .compact-dock.survey-active>section:nth-child(-n+2)>:not([data-id=select],[data-id=save],.layer-picker){display:none!important}
 .site-shell .compact-dock .precision{flex-basis:100%}
 .compact-dock .precision summary{padding:7px 4px;cursor:pointer;font-weight:600;color:var(--indigo)}
 .compact-dock .precision>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -764,8 +764,6 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .site-shell .compact-dock #pdf-more{order:2}
 }
 @container map (max-width:575px){
- .site-shell .compact-dock:not(:has([data-id=more][aria-expanded=true]))>section:first-child>label{display:none}
- .site-shell .compact-dock>section:first-child>label{order:1}
  .site-shell .pdf-dock.compact-dock{gap:3px;padding:4px;font-size:12px}
  .site-shell .compact-dock button{font-size:12px;padding:4px 6px}
  .site-shell .compact-dock [data-id=save]{min-width:32px}
@@ -832,4 +830,16 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .map-panel:has(.compact-dock)>.map-toolbar{grid-column:2;grid-row:1;align-self:stretch}
  .map-panel>.compact-dock{grid-column:1;grid-row:1;min-width:0}
  .map-panel:has(.compact-dock)>:is(.map-body,.map-actions,.map-footer){grid-column:1/-1}
+}
+
+/* Keep layer management and the active editing layer together, outside More. */
+.compact-dock .layer-picker{display:flex;align-items:stretch;min-width:0}
+.site-shell .compact-dock .layer-picker button{min-width:60px;border-radius:7px 0 0 7px;border-right:0}
+.site-shell .compact-dock .layer-picker select{min-width:0;border-radius:0 7px 7px;font-weight:600}
+@container map (max-width:575px){
+ .site-shell .compact-dock .layer-picker{order:-2;flex:1 1 calc(100% - 46px)}
+ .site-shell .compact-dock .layer-picker select{flex:1;max-width:none}
+ .site-shell .compact-dock [data-id=save]{order:-1}
+ .site-shell .compact-dock:not(.survey-active)>section:nth-child(-n+2)>button:not([data-id=save]){flex-grow:1}
+ .site-shell .compact-dock.survey-active .layer-picker{flex-basis:45%}
 }

@@ -21,7 +21,7 @@ Vector artwork stays sharp when enlarged. Scanned pages retain their source reso
 
 Tap the magnifying glass to search by plot number. Submit to return to the map, or press Escape to close search. The last number stays in the field.
 
-**Edit PDF** makes room for the map by closing the side panels. Reopen **Setup** or **Worked Plots** as needed. On phones the PDF toolbar is above the bottom navigation. In a narrow workspace, open **More** for the layer picker, RS → SS, Plot Studio and Excel Mapping. Choose the expand icon to hide the panel navigation and tap it again to restore it.
+**Edit PDF** makes room for the map by closing the side panels. Reopen **Setup** or **Worked Plots** as needed. On phones the PDF toolbar is above the bottom navigation. Choose the active layer directly beside **Layers**. Tap **Layers** for visibility, locking, opacity and print settings. In a narrow workspace, open **More** for RS → SS, Plot Studio and Excel Mapping. Choose the expand icon to hide the panel navigation and tap it again to restore it.
 
 Use **View options** for labels, pointer and overview settings. In **Align to red**, tap a blue edge, review its match, then apply or choose **Done** to exit. Turn off **Auto-align** to pick the red reference manually.
 

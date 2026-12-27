@@ -33,3 +33,9 @@ for(const file of ['pdf-editor.js','label-tools.js']){
  }
 }
 assert.ok(ids.has('align')&&ids.has('labelAlign'));
+
+// The active layer and the manager must be available before opening More.
+const dock=readFileSync('dist/pdf-editor.js','utf8');
+const primary=dock.slice(dock.indexOf('dialog.innerHTML='),dock.indexOf('</section>'));
+assert.match(primary,/class="layer-picker".*data-id="manage".*data-id="layer"/);
+assert.match(dock,/\$\('manage'\)\.onclick=.*dialog\.manageLayers\(\)/);
