@@ -64,7 +64,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const bar=document.querySelector('.map-toolbar .pdf-history');
  bar.innerHTML='<strong>PDF</strong><button type="button" disabled data-id="undo">↶</button><button type="button" disabled data-id="redo">↷</button>';
  const ctx=view.getContext('2d'),$=id=>id==='undo'||id==='redo'?bar.querySelector('[data-id="'+id+'"]'):dialog.querySelector('[data-id="'+id+'"]')||drawer.querySelector('[data-id="'+id+'"]');
- let closed=false,scale=live().scale,raf=0,last='',native=live().mode==='pan'&&!live().batwara,ortho=false;
+ let closed=false,scale=live().scale,raf=0,last='',native=live().mode==='pan'&&!live().batwara,ortho=false,railBtns=[];
  let sketch=null,pdfTargets=[],plotTargets=[],priorPlots=null,marker=null,renderedConfig=live().config;
  let pieces=[],cutLines=[],chosen=0,surveyToken=null;
  const meter=makeMeter(dialog,live,i=>{
@@ -170,7 +170,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   {id:'studio',slot:'batwara',label:'Plot Studio',title:'Open Plot Studio',svg:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/>'},
   {id:'xlsMap',slot:'batwara',label:'Excel Mapping',title:'Open Excel Mapping',svg:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>'}
  ];
- const railBtns=railDefs.map(def=>{
+ railBtns=railDefs.map(def=>{
   const b=document.createElement('button');
   b.type='button';b.className='bm-pdf-rail-btn';b.dataset.pdfRail=def.id;b.title=def.title;
   b.setAttribute('aria-label',def.label);
