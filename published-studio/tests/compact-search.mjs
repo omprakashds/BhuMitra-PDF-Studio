@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const page=readFileSync('dist/_next/static/chunks/page-B0C3LDIf.js','utf8');
+const start=page.indexOf('function closeSearch(form)');
+assert.ok(start>0);
+const handlers=Function(page.slice(start)+'\nreturn compactSearch;')();
+assert.equal(page.match(/\.\.\.compactSearch/g).length,2);
+const states=new Set();
+const input={value:'602',focus(){this.focused=true},select(){},blur(){this.focused=false}};
+const button={focus(){},setAttribute(k,v){this[k]=v},closest(){return this}};
+const currentTarget={classList:{contains:k=>states.has(k),add:k=>states.add(k),remove:k=>states.delete(k)},
+ querySelector:k=>k==='button'?button:input,contains:t=>t===input||t===button};
+const event={target:button,currentTarget,preventDefault(){this.prevented=true},stopPropagation(){}};
+handlers.onClickCapture(event);
+assert.ok(event.prevented && input.focused && states.has('expanded'));
+handlers.onBlur({...event,relatedTarget:button});
+assert.ok(states.has('expanded'));
+event.prevented=false;
+handlers.onClickCapture(event);
+assert.ok(!event.prevented);
+handlers.onSubmitCapture(event);
+assert.ok(!states.has('expanded')&&!input.focused);
+handlers.onClickCapture(event);
+handlers.onKeyDown({...event,key:'Escape'});
+assert.equal(button['aria-expanded'],'false');
+assert.equal(input.value,'602');
+const ids=new Set();
+for(const file of ['pdf-editor.js','label-tools.js']){
+ const source=readFileSync('dist/'+file,'utf8');
+ for(const [,id] of source.matchAll(/<\w+[^>]*?data-id="(\w+)"/g)){
+  assert.ok(!ids.has(id),'Repeated PDF tool ID '+id);
+  ids.add(id);
+ }
+}
+assert.ok(ids.has('align')&&ids.has('labelAlign'));

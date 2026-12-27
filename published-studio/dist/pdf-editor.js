@@ -26,12 +26,12 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const stage=document.querySelector('.map-stage'),body=stage?.closest('.map-body');
  if(!page?.bm||!body)return;
  const dialog=document.createElement('div');
- dialog.className='pdf-dock';
+ dialog.className='pdf-dock compact-dock';
  dialog.setAttribute('role','region');dialog.setAttribute('aria-label','Edit PDF layer');
  dialog.innerHTML=`
- <section><button data-id="select">PDF select</button><button data-id="drawLine" aria-pressed="false">Draw line</button><button data-id="newLabel" aria-pressed="false">+ Text</button><label>Layer <select data-id="layer"></select></label>
- <select data-id="workTool" aria-label="Line tools"><option value="">Line tools</option><option>Trim</option><option>Extend</option><option>Break</option><option>Join</option><option>Repair gaps</option><option>Explode</option><option>Window</option><option>Delete</option></select><button data-id="offset" aria-pressed="false">Offset</button><button data-id="reset">Reset object</button></section>
- <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><button data-id="cad">Modify</button><button data-id="more" aria-expanded="false" aria-controls="pdf-more" title="Pick filter, plots and CAD settings">More ▾</button><button data-id="save">Close editor</button><strong data-id="area">Reading PDF…</strong></section>
+ <section><button data-id="select" title="PDF select">PDF select</button><button data-id="drawLine" aria-pressed="false" title="Draw line">Draw line</button><button data-id="newLabel" aria-pressed="false">+ Text</button><label>Layer <select data-id="layer" aria-label="Editing layer"></select></label>
+ <button data-id="reset">Reset object</button></section>
+ <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><button data-id="cad">Modify</button><button data-id="more" aria-expanded="false" aria-controls="pdf-more" title="Layers, line tools and advanced settings">More ▾</button><button data-id="save" title="Close editor" aria-label="Close editor">×</button><strong data-id="area">Reading PDF…</strong></section>
  <section data-id="drawBar" hidden><b data-id="lineLayer"></b><button class="apply" data-id="finishLine">Finish line</button><button class="apply" data-id="closeLine">Close boundary</button><button data-id="cancelLine">Cancel</button></section>
  <section data-id="penBar" hidden><b data-id="penTool">Draw</b><select data-id="penMode" aria-label="Line style"><option value="match">Match layer</option><option value="own">Independent</option></select><label>Ink <input type="color" data-id="lineInk"></label><label>Width <input type="number" min="0.01" max="10" step="any" data-id="lineWidth"> mm</label><small data-id="fallback" hidden>Default width · no stroke sampled</small></section>
  <section data-id="alignBar" hidden><label class="auto-red" title="Suggest nearby red boundaries when selecting a blue line."><input data-id="autoRed" type="checkbox" checked> Auto-align</label><b data-id="alignStep" aria-live="polite"></b><button data-id="applyRed" class="apply" title="Apply and pick the next blue line (Enter)">Apply &amp; next</button><button data-id="nextRed" title="Preview the next nearby red line">Next match</button><button data-id="pickBlue">Change blue</button><button data-id="cancelRed">Done</button></section>
@@ -48,10 +48,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <label><input type="checkbox" data-id="repeat">Repeat</label><button class="apply" data-id="copy">Create copy</button><button data-id="done">Done</button></section>
  ${labelBar}
  <section data-id="entry" hidden><label>Text <input maxlength="300" data-id="text"></label><button class="apply" data-id="replace">Update text</button></section>
- <section class="cad-tools" id="pdf-more" data-id="extras" hidden><label>Pick <select data-id="mode"><option value="any">Lines & text</option><option value="line">Lines</option><option value="text">Text</option><option value="pan">Pan</option></select></label><button data-id="plots">Plots</button><b>CAD</b><button data-id="ortho" aria-pressed="false" title="Horizontal or vertical on the sheet">Ortho</button><label>CAD snap <select data-id="snap"><option>Off</option><option>Endpoint</option><option>Midpoint</option><option value="Both">End + mid</option><option>Intersection</option><option>Nearest</option><option>Perpendicular</option><option>Extension</option><option>Polar 15°</option><option>Polar 30°</option><option>Polar 45°</option><option>Polar 60°</option></select></label>
+ <section class="cad-tools" id="pdf-more" data-id="extras" hidden><label>Pick <select data-id="mode"><option value="any">Lines & text</option><option value="line">Lines</option><option value="text">Text</option><option value="pan">Pan</option></select></label><button data-id="plots">Plots</button><select data-id="workTool" aria-label="Line tools"><option value="">Line tools</option><option>Trim</option><option>Extend</option><option>Break</option><option>Join</option><option>Repair gaps</option><option>Explode</option><option>Window</option><option>Delete</option></select><button data-id="offset" aria-pressed="false">Offset</button><details class="precision"><summary>Advanced · CAD</summary><div><button data-id="ortho" aria-pressed="false" title="Horizontal or vertical on the sheet">Ortho</button><label>CAD snap <select data-id="snap"><option>Off</option><option>Endpoint</option><option>Midpoint</option><option value="Both">End + mid</option><option>Intersection</option><option>Nearest</option><option>Perpendicular</option><option>Extension</option><option>Polar 15°</option><option>Polar 30°</option><option>Polar 45°</option><option>Polar 60°</option></select></label>
  <label>Length <input data-id="length" aria-label="Exact length" placeholder="Free" inputmode="decimal" size="6"></label>
  <select data-id="units" aria-label="Exact length unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
- <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></section>
+ <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></div></details></section>
  <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button></div>
  <span data-id="hint" role="status"></span>`;
  const view=document.createElement('canvas');view.className='studio-selection';
@@ -77,6 +77,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }
  }
  function survey(){
+  showExtras(false);
   stopLine();
   stopAlign();
 
@@ -88,6 +89,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   select(null);updateMode()
  }
  function resume(off=false){
+  showExtras(false);
   stopLine();
   stopAlign();
   labels.stop();
@@ -101,6 +103,12 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('more').textContent=open?'More ▴':'More ▾'
  }
  $('more').onclick=()=>showExtras($('extras').hidden);
+ dialog.addEventListener('click',e=>{
+  if(e.target.closest('button[data-id]')?.matches('[data-id=drawLine],[data-id=newLabel],[data-id=studio],[data-id=rsSS],[data-id=xlsMap],[data-id=plots]'))showExtras(false)
+ });
+ dialog.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('extras').hidden){e.stopPropagation();showExtras(false);$('more').focus()}
+ });
  dialog.resume=resume;
  $('select').onclick=()=>{
   const enable=!native||!dialog.pickActive||!!sketch||!!tool()||aligning||offset;
@@ -181,6 +189,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function clearWork(exit=false){
   guide=proposal=box=null;batch=[];
   if(exit)$('workTool').value='';
+  $('again').textContent=tool()?tool()+' · Reselect':'Reselect';
   $('work').hidden=!tool();
   $('manual').hidden=!['Trim','Extend'].includes(tool());
   $('batch').hidden=tool()!=='Window';
@@ -188,6 +197,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('apply').disabled=true
  }
  function startWork(){
+  showExtras(false);
   stopAlign();
 
   labels.stop();
@@ -411,7 +421,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    preview={pts,closed,bends};$('copy').disabled=busy
   }catch(err){hint(err.message)}
  }
- $('offset').onclick=()=>toggleOffset(!offset);
+ $('offset').onclick=()=>{showExtras(false);toggleOffset(!offset)};
  $('done').onclick=()=>toggleOffset(false);
  $('repick').onclick=()=>select(null);
  $('kind').onchange=()=>{sign=1;draw()};
@@ -429,7 +439,11 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   commit(next)
  };
  const same=(a,b)=>a&&b&&a.key===b.key&&a.index===b.index;
- const hint=t=>$('hint').textContent=t;
+ const hint=t=>{
+  const status=$('hint');
+  // The active tool already shows these instructions.
+  status.textContent=/^(Pan only|Select a PDF object|Use the map tools|Pick a PDF line|Tap a blue edge\. Drag anywhere)/.test(t)?'':t;
+ };
  const locked=()=>!!bm.styles?.[$('layer').value]?.lock;
  dialog.manageLayers=()=>{
   const rows=new Map(names);

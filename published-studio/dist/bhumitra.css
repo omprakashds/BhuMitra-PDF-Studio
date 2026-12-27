@@ -693,3 +693,143 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .worked>header select.wp-sort{margin-left:auto;font-size:13px;font-weight:600;padding:6px 3px;min-height:36px;max-width:118px}
 .worked>header .wp-latest{margin-left:0}
 @media(max-width:780px){.worked>header select.wp-sort{font-size:16px;max-width:124px}}
+
+/* Compact map workspace */
+@media(min-width:901px) and (min-height:521px){
+ .site-shell .topbar{height:44px;min-height:44px;padding:0 12px;gap:10px}
+ .site-shell .brand{font-size:17px;letter-spacing:-.35px}
+ .site-shell .brand:before{width:28px;height:28px}
+ .site-shell .workbench{--workbench-h:calc(100dvh - 56px);gap:6px;padding:6px}
+ .site-shell .workbench.map-wide{padding:0;--workbench-h:calc(100dvh - 44px);grid-template-columns:minmax(0,1fr)!important}
+ .workbench.map-wide :is(.result-panel,.control-panel){display:none!important}
+ .site-shell .map-actions .mobile-opts-btn.phone-only{display:inline-flex!important;align-items:center;justify-content:center;width:auto;min-height:28px;margin:2px;padding:3px 8px;background:#f3f6fa;border:1px solid var(--line);border-radius:6px;color:var(--indigo);font-size:12px}
+ .site-shell .map-panel .map-actions .toggles:not(.is-open){display:none!important}
+ .site-shell .map-panel .map-actions .toggles.is-open{display:flex!important;flex-wrap:wrap}
+ .site-shell .map-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:2px 6px}
+ .site-shell .map-actions>p{flex:1 1 55%;font-size:12px;margin:0}
+ .site-shell .map-actions>:not(p,.mobile-opts-btn){flex-basis:100%}
+}
+.site-shell .setup-group>summary{display:flex;align-items:center;gap:6px;padding:9px 10px}
+.setup-group>summary small{margin-left:auto;max-width:54%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.control-panel .setup-group .cp-section{width:auto;padding:8px;margin:0;border:0}
+.control-panel .setup-group h3:not(:has(small)){display:none}
+.control-panel .setup-group h3>span:first-child{display:none}
+.control-panel .setup-group[open]>summary{background:#edf7f4;color:#006953}
+.site-shell .map-panel{container:map / inline-size}
+.site-shell .map-panel .map-toolbar{padding:3px 6px;gap:4px;align-items:center;overflow:visible;position:relative;justify-content:space-between}
+.site-shell .map-panel .map-toolbar .tool-group{gap:3px;justify-content:center}
+.site-shell .map-panel .map-toolbar :is(.zoom-slider,.rotate-slider,.focus-btn span,.focus-btn:disabled){display:none!important}
+.site-shell .map-panel .map-toolbar .map-expand{font:22px/1 system-ui;display:inline-grid;place-items:center;color:var(--indigo)}
+.site-shell .map-panel .map-toolbar .map-expand[aria-pressed=true]{background:#e2f6f0;color:#046954}
+.site-shell :is(.topbar .bar-find,.map-panel .map-toolbar .tool-find):not(.expanded)>:not(button){display:none!important}
+.site-shell :is(.topbar .bar-find,.map-panel .map-toolbar .tool-find):not(.expanded){flex:none;min-width:0;width:auto;margin:0;border:none;padding:0;overflow:hidden}
+.site-shell .map-panel .map-toolbar .tool-find button{width:36px;height:34px;border-radius:7px}
+.site-shell .map-panel .map-toolbar .tool-find.expanded{position:absolute;right:4px;z-index:15;box-shadow:0 2px 12px #141b4126;border:1px solid var(--accent);height:38px}
+.site-shell .map-panel .map-toolbar .tool-find.expanded input{width:min(185px,40vw)}
+.site-shell .topbar .bar-find.expanded{position:absolute;z-index:22;left:6px;right:6px;width:auto;max-width:none;background:white}
+@container map (max-width:640px){
+ .site-shell .map-toolbar .tool-group button.desk-only{display:none!important}
+ .site-shell .map-toolbar .history-strip strong{display:none}
+}
+@container map (max-width:420px){
+ .site-shell .map-panel .map-toolbar .tool-group .zoom-box{display:none}
+ .site-shell .map-panel .map-toolbar .history-strip strong{display:none}
+ .site-shell .map-panel .map-toolbar .tool-group button{min-width:38px;padding:3px}
+}
+/* One primary row. Only active operations take the place of the row. */
+.site-shell .pdf-dock.compact-dock{display:flex;align-items:center;flex-wrap:wrap;padding:4px 6px;gap:4px;background:#f4f6fc;max-height:38dvh;overflow:auto;scrollbar-width:thin}
+.site-shell .compact-dock>section:nth-child(-n+2){display:contents;margin:0}
+.site-shell .compact-dock>section:not(:nth-child(-n+2)):not([hidden]){width:100%;flex-wrap:wrap;overflow:visible;white-space:normal;gap:5px;align-items:center}
+.site-shell .compact-dock [hidden],.site-shell .compact-dock [role=status]:empty{display:none!important}
+.site-shell .compact-dock [role=status]:not(:empty){flex-basis:100%;white-space:normal;max-height:4em;overflow:auto;line-height:1.35}
+.site-shell .compact-dock button{padding:4px 8px;font-size:12.5px}
+.site-shell .compact-dock [data-id=layer]{max-width:130px}
+.site-shell .compact-dock [data-id=save]{margin-left:auto;font-size:20px;line-height:1;min-width:32px;background:transparent}
+.site-shell .compact-dock [data-id=area]{order:2}
+.site-shell .compact-dock [role=status]{order:4}
+.site-shell .compact-dock :is([data-id=more],[data-id=align]){order:0}
+.site-shell .compact-dock [data-id=align]{color:#23469b;border-color:#c7d6f3}
+.site-shell .compact-dock [data-id=alignBar]{background:#e9efff;padding:3px 6px;border-radius:8px}
+.site-shell .compact-dock [data-id=alignBar] [data-id=cancelRed]{margin-left:auto}
+.site-shell .compact-dock [data-id=alignBar] :is([data-id=pickBlue],[data-id=applyRed]):disabled{display:none}
+.site-shell .compact-dock:is(.drawing-line,:has(>section:is([data-id=alignBar],[data-id=work],[data-id=offsetBar],[data-id=labels]):not([hidden])))>section:nth-child(-n+2){display:none!important}
+.site-shell .compact-dock.survey-active>section:nth-child(-n+2)>:not([data-id=select],[data-id=save],label){display:none!important}
+.site-shell .compact-dock .precision{flex-basis:100%}
+.compact-dock .precision summary{padding:7px 4px;cursor:pointer;font-weight:600;color:var(--indigo)}
+.compact-dock .precision>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.site-shell .compact-dock [data-id=penBar]:has([data-id=penMode] option[value=match]:checked) label{display:none}
+@container map (max-width:890px){
+ .site-shell .compact-dock:not(:has([data-id=more][aria-expanded=true])) :is([data-id=rsSS],[data-id=studio],[data-id=xlsMap]){display:none!important}
+ .site-shell .compact-dock :is([data-id=rsSS],[data-id=studio],[data-id=xlsMap]){order:1}
+ .site-shell .compact-dock #pdf-more{order:2}
+}
+@container map (max-width:575px){
+ .site-shell .compact-dock:not(:has([data-id=more][aria-expanded=true]))>section:first-child>label{display:none}
+ .site-shell .compact-dock>section:first-child>label{order:1}
+ .site-shell .pdf-dock.compact-dock{gap:3px;padding:4px;font-size:12px}
+ .site-shell .compact-dock button{font-size:12px;padding:4px 6px}
+ .site-shell .compact-dock [data-id=save]{min-width:32px}
+}
+@media(max-width:900px),(max-height:520px) and (pointer:coarse){
+ .site-shell .topbar .bar-find:not(.expanded){margin-left:auto;background:#fff;border-radius:10px;min-height:40px}
+ .site-shell .topbar .bar-find:not(.expanded) button{width:42px;height:40px}
+ .site-shell .workbench.map-wide{--workbench-h:calc(100dvh - var(--header) - var(--bottom));padding-left:var(--left)}
+ .site-shell:has(.workbench.map-wide) .mobile-nav{display:none}
+ .site-shell .map-panel .compact-dock{order:1;border-top:1px solid var(--line);border-bottom:0;padding-bottom:5px}
+ .site-shell .map-panel .compact-dock :is(button,select){min-height:40px}
+ .site-shell .map-panel .compact-dock input:not([type=checkbox]){font-size:16px}
+ .site-shell .map-panel .map-actions .mobile-opts-btn{min-height:30px;font-size:12px;margin:0}
+ .site-shell .map-panel .compact-dock [data-id=labels]{max-height:none}
+}
+/* Small screens keep room for touch targets and the active tool. */
+.site-shell .setup-group.scale-group h3{font-size:0;margin:0}
+.site-shell .setup-group.scale-group h3 small{font-size:12px}
+.site-shell .setup-group.scale-group h3 small:not(.scale-unconfirmed){display:none}
+.site-shell .map-panel .compact-dock.drawing-line :is([data-id=drawBar],[data-id=penBar]):not([hidden]){width:auto;max-width:100%}
+.site-shell .map-panel .compact-dock [data-id=alignBar] b{font-weight:650}
+.map-panel:has(.compact-dock [data-id=alignBar]:not([hidden])) .tool-strip{display:none!important}
+@media(min-width:901px) and (min-height:521px){
+ .site-shell:has(.map-wide) .topbar{display:none}
+ .site-shell .workbench.map-wide{--workbench-h:100dvh}
+ .site-shell .map-panel .map-toolbar .tool-group .rotate-btn{display:inline-flex!important;gap:3px;align-items:center}
+ .site-shell .map-panel .map-toolbar .tool-group .desk-only{display:none!important}
+}
+@media(max-width:900px),(max-height:520px) and (pointer:coarse){
+ .site-shell .map-panel .map-toolbar .tool-group{flex:0 1 auto;min-width:0;max-width:100%;padding:0;margin:0;border:0;overflow:visible;flex-wrap:wrap}
+ .site-shell .map-panel .map-toolbar .tool-group .rotate-btn span{display:none}
+ .site-shell .map-panel .map-toolbar .tool-group .rotate-btn{gap:0;justify-content:center}
+ .site-shell .map-panel .map-toolbar .tool-group .map-expand{padding:0}
+ .site-shell .map-panel .map-toolbar{flex-wrap:wrap}
+ .site-shell .map-panel .compact-dock [data-id=labels]:not([hidden]){overflow:visible}
+}
+@container map (max-width:365px){
+ .site-shell .map-panel .map-toolbar .tool-group button:not(.finish){width:38px;min-width:38px}
+ .site-shell .map-panel .map-toolbar .history-strip button{width:39px}
+ .site-shell .map-panel .compact-dock button{padding:4px;font-size:11.5px}
+ .site-shell .map-panel .compact-dock [data-id=more]{font-size:0;min-width:32px}
+ .site-shell .map-panel .compact-dock [data-id=more]:after{content:"•••";font-size:13px}
+ .site-shell .map-panel .compact-dock [data-id=save]{font-size:19px}
+}
+@container map (max-width:370px){
+ .site-shell .map-panel .compact-dock [data-id=select]{font-size:0}
+ .site-shell .map-panel .compact-dock [data-id=select]:after{content:"PDF";font-size:12px}
+}
+@media(max-width:900px),(max-height:520px) and (pointer:coarse){
+ .site-shell .map-panel .map-toolbar .tool-group{padding-right:4px}
+}
+@container map (max-width:520px){
+ .site-shell .map-panel .map-toolbar .focus-btn{display:none!important}
+ .site-shell .map-panel .map-toolbar:has(.finish,.wp-map-actions) .rotate-btn{display:none!important}
+}
+@container map (max-width:380px){
+ .site-shell .map-panel .map-toolbar:has(.finish,.wp-map-actions) .zoom-step{display:none!important}
+}
+/* Share a single tool row when both side panels are collapsed. */
+@media(min-width:1320px) and (min-height:521px){
+ .site-shell .workbench:is(.map-wide,.no-left.no-right) .map-panel:has(.compact-dock):not(:has(.finish,.wp-map-actions,.update-banner)){
+  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto auto
+ }
+ .map-panel:has(.compact-dock)>.map-toolbar{grid-column:2;grid-row:1;align-self:stretch}
+ .map-panel>.compact-dock{grid-column:1;grid-row:1;min-width:0}
+ .map-panel:has(.compact-dock)>:is(.map-body,.map-actions,.map-footer){grid-column:1/-1}
+}

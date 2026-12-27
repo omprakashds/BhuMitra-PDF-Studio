@@ -8,21 +8,29 @@ GitHub Pages runs the **v90 public edition** from [published-studio/dist](publis
 
 ## Start with a map
 
-1. In **Setup**, open a PDF or choose **Try a two-layer A0 example**. Use **Map sheets → Manage PDF layers** to check visibility and locks.
+1. In **Setup**, open a PDF or choose **Try a two-layer A0 example**. Use **Layers & sheets → Manage PDF layers** to check visibility and locks.
 2. In **Map scale**, verify the scale before measuring. Use **Known area** for a reference plot, **Calibrate** for a known distance, or **Custom** for a scale ratio. Presets are under **Other**. An assumed scale can give inaccurate areas.
 3. Use **Draw** or **Auto-detect** to trace a plot. For existing vector lines and labels, choose **Edit PDF → PDF select**. Select a closed boundary and use **Add to Plots** to put it in the register.
-4. **Pan** moves the view. Choose **Select** to edit a worked plot or toggle **PDF select** to pick PDF objects. Tap **Lock** on a selected plot to protect its shared edges. Use **Setup → Boundary lock** to limit editing to a plot or the whole Mauja.
+4. **Pan** moves the view. Choose **Select** to edit a worked plot or toggle **PDF select** in the PDF toolbar to pick PDF objects. Tap **Lock** on a selected plot to protect its shared edges. Use **Setup → Boundary lock** to limit editing to a plot or the whole Mauja.
 5. Open **Worked Plots** to search and review plots. New entries appear first by default. Use **Khesra ↑** or **Khesra ↓** to sort plot numbers across all pages. Subdivisions follow numeric order, e.g. 12/2 before 12/10. **↑ Latest** clears search and restores newest-first order. Expand **Mauja progress** for the total, remaining land and boundary measurement. Tap the plot name to locate it. Use the pencil to edit its details, the padlock to lock or unlock it, or the bin to delete after confirmation. On the normal map, the pencil enables corner editing and the check mark returns to Pan. **Set Mauja Area** accepts decimal or km² and shows worked area, remaining area and completion.
 6. Choose **Vector PDF** to export one or more layers. For a dense area, select a print boundary and a scale such as **1:1000** or **1:4000**. Choose A0 if needed and print at actual size. Check a known distance on the print.
 
 Vector artwork stays sharp when enlarged. Scanned pages retain their source resolution. Check detected outlines and OCR labels against the original sheet before relying on measurements.
+
+## Map workspace
+
+Tap the magnifying glass to search by plot number. Submit to return to the map, or press Escape to close search. The last number stays in the field.
+
+**Edit PDF** makes room for the map by closing the side panels. Reopen **Setup** or **Worked Plots** as needed. On phones the PDF toolbar is above the bottom navigation. In a narrow workspace, open **More** for the layer picker, RS → SS, Plot Studio and Excel Mapping. Choose the expand icon to hide the panel navigation and tap it again to restore it.
+
+Use **View options** for labels, pointer and overview settings. In **Align to red**, tap a blue edge, review its match, then apply or choose **Done** to exit. Turn off **Auto-align** to pick the red reference manually.
 
 ## Editing and survey tools
 
 | Task | Where to find it |
 | --- | --- |
 | Adjust a boundary | In **Edit PDF**, drag a corner to move it or a midpoint to create two straight segments. **Delete point** reconnects the adjacent vertices. |
-| Edit linework | Use **Draw line**, **Line tools** or **Offset**. Open **More** for Ortho, snapping, exact length and the selection filter. |
+| Edit linework | Use **Draw line** or open **More** for **Line tools**, **Offset** and the selection filter. Expand **Advanced · CAD** for Ortho, snapping and exact length. |
 | Compare surveys | Use **RS → SS** to compare older Red boundaries with current Blue plots. Open **Align to red** to reveal **Auto-align**. |
 | Retain or merge plots | In **Plot Studio**, review the selected outlines and proposed numbering before confirming. |
 | Divide a plot | Select a plot and open **Batwara** from the map tools. Review the proposed pieces before applying. |

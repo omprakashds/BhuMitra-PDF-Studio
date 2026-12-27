@@ -12,7 +12,7 @@ export const labelBar=`<section data-id="labels" hidden>
 <label>Size <input type="number" data-id="fontSize" min="1" max="300" step="0.5" value="10"> pt</label>
 <label>Angle <input type="number" data-id="angle" min="-360" max="360" value="0">°</label>
 <label>Ink <input type="color" data-id="ink" value="#161616"></label>
-<select data-id="align" aria-label="Align label"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select>
+<select data-id="labelAlign" aria-label="Align label"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select>
 <label><input type="checkbox" data-id="bold">Bold</label>
 <button data-id="centre">Centre in plot</button><button data-id="removeLabel">Delete text</button>
 </section>`;
@@ -51,7 +51,7 @@ export function makeLabels({$,vp,scale,hint,draw,add,remove}){
   $('removeLabel').hidden=!existing;$('numLabel').hidden=!!existing;$('centre').hidden=!plot;
   if(existing){
    anchor=existing;text.value=o.text;
-   $('angle').value=o.angle;$('fontSize').value=o.size;$('ink').value=o.color;$('bold').checked=o.bold;$('align').value=o.align
+   $('angle').value=o.angle;$('fontSize').value=o.size;$('ink').value=o.color;$('bold').checked=o.bold;$('labelAlign').value=o.align
   }else{
    const name=$('layer').selectedOptions[0]?.textContent||'';
    $('ink').value=/red/i.test(name)?'#d11b24':/blue/i.test(name)?'#1537bc':'#161616'
@@ -63,7 +63,7 @@ export function makeLabels({$,vp,scale,hint,draw,add,remove}){
  function read(p){
   const size=Number($('fontSize').value),angle=Number($('angle').value);
   if(!(size>=1&&size<=300&&Number.isFinite(angle)&&Math.abs(angle)<=360))throw Error('Use 1–300 pt and an angle from −360° to 360°.');
-  const l={x:p.x,y:p.y,size,angle,color:$('ink').value,bold:$('bold').checked,align:$('align').value,
+  const l={x:p.x,y:p.y,size,angle,color:$('ink').value,bold:$('bold').checked,align:$('labelAlign').value,
    text:text.value.trim(),group:existing?.group||$('layer').value||'base'};
   const {points}=geometry(l,scale);
   if(points.some(q=>q.x<0||q.y<0||q.x>vp.width||q.y>vp.height))throw Error('The text extends beyond the page. Move it inward or reduce its size.');
@@ -90,7 +90,7 @@ export function makeLabels({$,vp,scale,hint,draw,add,remove}){
  $('centre').onclick=()=>{
   if(!plot)return;
   const p=centreOf(plot);
-  if(p){$('align').value='center';position(p)}else hint('Choose a point inside this plot.')
+  if(p){$('labelAlign').value='center';position(p)}else hint('Choose a point inside this plot.')
  };
  $('submitLabel').onclick=place;
  $('removeLabel').onclick=()=>{if(existing){const id=existing.key;stop();remove(id)}};
