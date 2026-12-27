@@ -142,3 +142,50 @@ const capped=batwara(split,f,'Closest blue')[0];
 assert(Math.abs(capped.stats[0].actual-3.99)<1e-7);
 assert(capped.ok);
 console.log('Closest parallel blue divider respects 0.99 cap');
+
+// A local edit must agree with a clean run, retaining the actual live
+// review objects for unrelated groups, including manual choices.
+{
+ const layer={labels:[],cells:[]},table=[example[0]];
+ const size=1000,cache={},choices={},prior=new Map();
+ for(let i=1;i<=size;i++){
+  const x=i*100;
+  layer.labels.push({value:String(i),x:x+50,y:50});
+  layer.cells.push({points:q.map(p=>({x:p.x+x,y:p.y})),box:{x,y:0,width:100,height:100}});
+  table.push([i,10,i,10])
+ }
+ const scale=Math.sqrt(40.468564224/1000);
+ const run=(memo=cache)=>match(read(table),layer,layer,scale,choices,prior,memo);
+ const initial=run();
+ initial[5].checked=new Set([0]);initial[5].approved=true;
+ table[602][3]=9;
+ const start=performance.now(),next=run();
+ console.log('1000 RS local match in ms',Math.round(performance.now()-start));
+ assert.equal(next.filter((g,i)=>initial[i]!==g).length,1);
+ assert.equal(next[601].total,9);
+ assert.equal(next[5],initial[5]);
+ assert(next[5].approved&&next[5].checked.has(0));
+ delete next[5].checked;delete next[5].approved;
+ assert.deepEqual(next,run(null));
+ table[602][2]=603;
+ const conflict=run();
+ assert.equal(conflict.filter((g,i)=>next[i]!==g).length,2);
+ assert.deepEqual(conflict,run(null));
+ table[602][2]=602;table[602][0]=601;
+ const moved=run();
+ assert.deepEqual(moved,run(null));
+ assert.equal(moved.find(g=>g.id==='601').rows.length,2);
+ assert.equal(moved[5],next[5]);
+}
+{
+ const sheet=[example[0],[1,10,'',10],[2,10,2,5],['','','',5]];
+ const cache={},choices={};
+ const run=()=>match(read(sheet),layer,layer,.2,choices,new Map(),cache);
+ const first=run();
+ assert(first[0].rows[0].inferred);
+ sheet[2][2]=1;sheet[2][1]=12;
+ const second=run();
+ assert.notEqual(second[0],first[0]);
+ assert.equal(second[1].rows[1].parent,12);
+ assert.deepEqual(second,match(read(sheet),layer,layer,.2,choices));
+}

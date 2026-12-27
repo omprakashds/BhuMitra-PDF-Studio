@@ -6,7 +6,7 @@ import {legacyOverlay} from './rakba-workspace.js';
 import {blueEdit,inspectJoins} from './rakba-blue.js';
 import {batwara,deviation} from './rakba-batwara.js';
 import {autoMap,loadTable,records,match,example,headings,factor} from './rakba-import.js';
-import {indexLayer} from './parcel-align.js';
+import {indexLayer,readLabels} from './parcel-align.js';
 import {shareSizes} from './rakba-balance.js';
 import {generate,check} from './rakba-geometry.js';
 import {preview} from './rakba-map.js';
@@ -87,6 +87,8 @@ export function excelMapping(opts){
  const trusted=opts.scale>0&&!state.unverified;
  if(trusted&&state.sourceRatio>0)$('ratio').placeholder='Current · '+dec(state.sourceRatio);
  let scale=trusted?opts.scale:0,f=factor(scale),groups=[],rows=[],active,table,map,filename,source,red,blue,choices={},history=[],db,project,meta,working=false;
+ let matchCache={},indexedObjects,ratioText;
+ const labelKeys=new Map();
  const say=s=>{$('msg').textContent=s};
  const columns=headings.map((title,i)=>{
   const label=el('label',title),select=el('select','');label.append(select);$('columns').append(label);return select
@@ -152,13 +154,18 @@ export function excelMapping(opts){
   const list=$('list'),b=list.querySelector('[aria-pressed=true]');
   if(b)b.scrollIntoView({block:'nearest'})
  }
- async function process(rowNumber,saved){
+ async function process(rowNumber,saved,edit=false){
+  const local=edit&&ready&&blueGroup===$('ss').value&&JSON.parse(project)[2]===$('rs').value&&
+   ratioText===$('ratio').value&&same(map,columns.map(c=>+c.value));
+  const oldRows=local?new Map(groups.map(g=>[g,[]])):null;
+  if(local)for(const x of rows)oldRows.get(x.g).push(x);
+  else matchCache={};
   if(ready&&!saved&&blueGroup===$('ss').value&&JSON.parse(project)[2]===$('rs').value){
    saved={drafts:drafts(groups),plot:rowKey(active),mode:$('mode').value,filter:$('filter').value,query:$('query').value,scroll:$('list').scrollTop}
   }
   clearTimeout(timer);ready=false;
   if(!table)throw Error('Choose Excel or CSV first.');
-  $('results').hidden=true;
+  if(!local)$('results').hidden=true;
   map=columns.map(c=>+c.value);
   if(new Set(map).size!==4||map.some((n,i)=>n<0&&i!==2)){$('setup').open=true;throw Error('Choose the RS number and both Rakba columns and press Recalculate.')}
   const input=records(table,map),rs=$('rs').value,ss=$('ss').value;
@@ -166,10 +173,12 @@ export function excelMapping(opts){
   const ratio=+$('ratio').value;
   if($('ratio').value&&!(ratio>=1&&Number.isFinite(ratio)))throw Error('Check the scale denominator.');
   scale=ratio?ratio*.0254/(72*bm.scale*(page.userUnit||1)):trusted?opts.scale:saved?.scale||0;f=factor(scale);
-  say('Matching plot numbers and outlines…');await pause();
+  ratioText=$('ratio').value;
+  say(local?'Updating RS '+active.g.id+' and linked plots…':'Matching plot numbers and outlines…');
+  $('bar').removeAttribute('value');await pause();
   blueGroup=ss;
   project=JSON.stringify([bm.key,page.pageNumber,rs,ss,vp.width,vp.height]);
-  db??=await database();history=await loadHistory(db,project);
+  db??=await database();if(!local)history=await loadHistory(db,project);
   meta={project,filename,source:source.id,imported:source.time,mapping:map.map(i=>i===-1?'Auto-match':table[0][i]),scale,operator:'Local operator',rsLayer:names.get(rs),ssLayer:names.get(ss)};
   const manualRows=new Set(table.filter(t=>t.manualMatch).map(t=>t.number));
   for(const r of input)r.manualMatch=manualRows.has(r.row);
@@ -182,17 +191,35 @@ export function excelMapping(opts){
    const h=prior.get(r.rs);prior.set(r.rs,{...h,rows:h.rows.map(x=>({...x,surplus:false}))})
   }
   const objects=opts.objects.filter(o=>!(o.added&&o.group===ss&&o.surplusProject===project&&prior.get(o.surplusRS)?.rows.some(r=>r.ss===o.text&&(r.surplus||r.unlabelled&&input.some(x=>x.rs===o.surplusRS&&x.row===r.row&&x.ss!==r.ss&&same(x.raw,r.raw))))));
-  const layer=(group,t,k)=>indexLayer(objects,opts.refs,names,bm,vp,group,t,new Set(input.map(r=>r[k])));
-  red=layer(rs,'red','rs');blue=layer(ss,'blue','ss');
+  // A row correction cannot change the PDF paths. Refresh label filtering
+  // only when an identifier or the set of hidden surplus labels changes.
+  const layer=(group,t,k,current)=>{
+   const wanted=new Set(input.map(r=>r[k]));
+   const old=labelKeys.get(t);
+   labelKeys.set(t,wanted);
+   if(!local||t==='blue'&&indexedObjects!==opts.objects)return indexLayer(objects,opts.refs,names,bm,vp,group,t,wanted);
+   if(old?.size===wanted.size&&[...wanted].every(id=>old.has(id))&&
+      (t==='red'||!opts.objects.some(o=>o.surplusProject===project)))return current;
+   const labels=readLabels(objects,names,group,t,wanted);
+   return same(current.labels,labels)?current:{...current,labels}
+  };
+  red=layer(rs,'red','rs',red);blue=layer(ss,'blue','ss',blue);
+  indexedObjects=opts.objects;
   const mergeGroups=rsGroups(input);
-  groups=match(input,red,blue,scale,choices,prior);
-  rows=[];$('bar').max=groups.length;
-  let last=0,skipped=0;
-  for(const [i,g] of groups.entries()){
+  groups=match(input,red,blue,scale,choices,prior,matchCache);
+  const pending=local?groups.filter(g=>!oldRows.has(g)):groups;
+  rows=[];$('bar').max=Math.max(1,pending.length);
+  let last=performance.now(),skipped=0,done=0;
+  for(const g of groups){
    if(!d.open)return;
-   if(!i||performance.now()-last>75){
-    $('bar').value=i;say('Checking RS '+(i+1)+' of '+groups.length);await pause();last=performance.now()
+   if(oldRows?.has(g)){
+    for(const x of oldRows.get(g))rows.push(x);
+    continue
    }
+   if(performance.now()-last>75){
+    $('bar').value=done;say('Checking RS '+(done+1)+' of '+pending.length);await pause();last=performance.now()
+   }
+   done++;
    g.factor=f;g.versions=history.filter(h=>h.id===g.id);
    g.locks=new Set();g.undo=[];g.redo=[];g.checked=new Set();
    for(const r of g.rows)r.original=source.rows.get(r.row);
@@ -237,8 +264,9 @@ export function excelMapping(opts){
   $('setup').open=!f||!matched;d.classList.add('xm-loaded');
   say(!f?'Confirm the map scale above, then Recalculate.':!red.labels.length?'No readable RS plot numbers. Check the label layer.':!matched?'No RS outlines matched. Check the red layer and RS Plot column, then Recalculate.':matched+' of '+groups.length+' RS outlines matched. Areas in decimal.');
   if(saved&&f&&matched)say('Resumed '+filename+' · RS '+active.g.id+' · SS '+(active.r.ss||'?')+(skipped?' · '+skipped+' changed groups need a fresh review.':''));
+  if(local)say('Recalculated '+done+' of '+groups.length+' RS groups · '+(groups.length-done)+' unchanged'+(skipped?' · '+skipped+' need review':''));
   ready=true;dirtyBook=true;
-  render();$('list').scrollTop=saved?.scroll||0;reveal();checkpoint()
+  render(local);$('list').scrollTop=saved?.scroll||0;reveal();checkpoint()
  }
  const discard=()=>!ready||(blueGroup===$('ss').value&&JSON.parse(project)[2]===$('rs').value)||!drafts(groups).size||confirm('Changing map layers resets unfinished reviews. Continue?');
  $('file').onchange=()=>task(async()=>{
@@ -259,8 +287,9 @@ export function excelMapping(opts){
    const n=Math.max(...table.map(t=>t.length));
    table[0][n]='SS Plot';columns[2].add(new Option('SS Plot',n));columns[2].value=n;map[2]=n
   }
+  if(fields[2].value.trim()!==r.raw[2]||fields[0].value.trim()!==r.raw[0])delete choices['ss:'+r.row];
   fields.forEach((field,i)=>{if(map[i]>=0)row[map[i]]=field.value.trim()});
-  choices={};return process(r.row)
+  return process(r.row,null,true)
  });
  async function openLand(action,kind){
   if(!active||working)return;
@@ -300,14 +329,28 @@ export function excelMapping(opts){
   active.g.skipJoins=!$('join').checked;
   active.g.checked.clear();render()
  };
- function render(){
-  schedule();const list=$('list'),pos=list.scrollTop,items=shown();list.replaceChildren();
+ const buttons=new WeakMap();
+ function render(reuse=false){
+  schedule();const list=$('list'),pos=list.scrollTop,items=shown();
+  if(reuse!==true||!list.children.length)list.replaceChildren();
   if(!items.includes(active))active=items[0];stats();
+  let cursor=list.firstChild;
   for(const e of items){
-   const {g,i,r}=e,b=el('button','RS '+(r.rs||'?')+' → SS '+(r.ss||'?')+(r.working?' → '+r.working:''));
+   let b=reuse===true&&buttons.get(e);
+   if(!b){
+   const {g,i,r}=e;
+   b=el('button','RS '+(r.rs||'?')+' → SS '+(r.ss||'?')+(r.working?' → '+r.working:''));
    b.append(el('small',(dec(r.target))+' dec · '+(r.surplus||r.unlabelled?'New SS · ':r.inferred?'By Rakba · ':r.neighbor?'Neighbour · ':'')+(g.checked.has(i)&&!g.approved?'Checked':status(g,i))));
-   b.setAttribute('aria-pressed',String(e===active));b.onclick=()=>{active=e;render()};list.append(b)
+   b.onclick=()=>{active=e;render()};buttons.set(e,b)
+   }
+   if(b.getAttribute('aria-pressed')!==String(e===active))b.setAttribute('aria-pressed',String(e===active));
+   if(b!==cursor&&b.parentNode===list){
+    while(cursor&&cursor!==b){const next=cursor.nextSibling;cursor.remove();cursor=next}
+   }
+   if(b!==cursor)list.insertBefore(b,cursor);
+   cursor=b.nextSibling
   }
+  while(cursor){const next=cursor.nextSibling;cursor.remove();cursor=next}
   list.scrollTop=pos;
   if(!items.length)list.textContent='No matching plots';
   for(const k of ['.xm-center','.xm-right'])d.querySelector(k).hidden=!active;
@@ -339,7 +382,7 @@ export function excelMapping(opts){
      table[0][n]='SS Plot';columns[2].add(new Option('SS Plot',n));columns[2].value=n;map[2]=n
     }
     const entry=table.find(t=>t.number===r.row);entry[map[2]]=pick.value;entry.manualMatch=true;
-    choices={};return process(r.row)
+    delete choices['ss:'+r.row];return process(r.row,null,true)
    });
    $('options').append(pick)
   }
@@ -347,7 +390,7 @@ export function excelMapping(opts){
    if(!opts?.length||(opts.length<2&&!(opts===g.options&&g.errors.includes('Choose RS outline'))))continue;
    const s=el('select','');s.add(new Option('Choose '+k.slice(0,2).toUpperCase()+' outline',-1));
    opts.forEach((o,j)=>{const c=o.c||o;s.add(new Option('At '+Math.round(c.box.x)+', '+Math.round(c.box.y)+(f?' · '+dec(area(c.points)*f)+' dec':''),j))});
-   s.value=choices[k]??-1;s.onchange=()=>task(()=>{if(!discard())return render();choices[k]=+s.value;return process(r.row)});$('options').append(s)
+   s.value=choices[k]??-1;s.onchange=()=>task(()=>{if(!discard())return render();choices[k]=+s.value;return process(r.row,null,true)});$('options').append(s)
   }
   const deficit=r.parent-g.available;
   $('shortfall').hidden=!g.ring||!f||!(deficit>.005);

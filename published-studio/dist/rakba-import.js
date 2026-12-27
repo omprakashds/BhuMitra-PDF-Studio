@@ -69,13 +69,58 @@ function contains(c,p){
  const b=c.box;
  return p.x>=b.x&&p.y>=b.y&&p.x<=b.x+b.width&&p.y<=b.y+b.height&&inside(c.points,p)
 }
-export function match(records,red,blue,scale,choices={},prior=new Map()){
+// Cache the local match BEFORE cross-RS validation and provisional numbers.
+// Recheck ownership and reservations across the worksheet on each correction.
+const copyMatch=g=>({...g,errors:[...g.errors],warnings:[...g.warnings],
+ rows:g.rows.map(r=>({...r,errors:[...r.errors]}))});
+const touchesBox=(a,b)=>a&&a.x<=b.x+b.width&&b.x<=a.x+a.width&&a.y<=b.y+b.height&&b.y<=a.y+a.height;
+export function match(records,red,blue,scale,choices={},prior=new Map(),cache=null){
+ const previous=cache?.red===red&&cache.scale===scale?cache.entries:null;
+ const entries=new Map(),pairs=previous?cache.pairs:new WeakMap();
+ const changed=new Set(),boxes=[];
+ if(previous&&cache.blue!==blue){
+  const old=cache.blue;
+  if(old.cells!==blue.cells){
+   // Re-rendering a PDF replaces even numerically identical point arrays.
+   const key=c=>JSON.stringify(c.points.map(p=>[p.x,p.y]));
+   const oldKeys=new Set(old.cells.map(key)),newKeys=new Set(blue.cells.map(key));
+   for(const c of old.cells)if(!newKeys.has(key(c)))boxes.push(c.box);
+   for(const c of blue.cells)if(!oldKeys.has(key(c)))boxes.push(c.box)
+  }
+  const byId=ls=>{
+   const m=new Map();
+   for(const l of ls){if(!m.has(l.value))m.set(l.value,[]);m.get(l.value).push(l)}
+   return m
+  };
+  const a=byId(old.labels),b=byId(blue.labels);
+  for(const v of new Set([...a.keys(),...b.keys()]))if(JSON.stringify(a.get(v))!==JSON.stringify(b.get(v))){
+   changed.add(v);
+   for(const l of [...a.get(v)||[],...b.get(v)||[]]){
+    boxes.push({x:l.x,y:l.y,width:0,height:0});
+    for(const layer of [old,blue])for(const c of layer.cells)if(contains(c,l))boxes.push(c.box)
+   }
+  }
+ }
+ const parents=new Map();
+ if(cache)for(const r of records)if(r.ss){
+  if(!parents.has(r.ss))parents.set(r.ss,new Set());
+  parents.get(r.ss).add(r.rs)
+ }
  const groups=new Map(),f=factor(scale),reserved=new Set(records.map(r=>r.ss).filter(Boolean));
  for(const r of records){
   if(!groups.has(r.rs))groups.set(r.rs,{id:r.rs,rows:[],errors:[],warnings:[]});
   groups.get(r.rs).rows.push({...r,errors:[...r.errors]})
  }
  for(const g of groups.values()){
+  const last=previous?.get(g.id);
+  const signature=cache&&JSON.stringify([g.rows,choices['rs:'+g.id],g.rows.map(r=>[choices['ss:'+r.row],Array.from(parents.get(r.ss)||[])])]);
+  if(last&&last.signature===signature&&!boxes.some(b=>touchesBox(last.base.box,b))&&
+     !g.rows.some(r=>changed.has(r.ss))&&last.local.every(v=>!changed.has(v)&&reserved.has(v)===cache.reserved.has(v))){
+   entries.set(g.id,{...last});
+   groups.set(g.id,copyMatch(last.base));
+   continue
+  }
+  const local=[];
   const labels=red.labels.filter(l=>l.value===g.id);
   g.options=red.cells.filter(c=>labels.some(l=>contains(c,l)));
   const cell=g.options.length===1&&labels.length===1?g.options[0]:g.options[choices['rs:'+g.id]];
@@ -89,6 +134,7 @@ export function match(records,red,blue,scale,choices={},prior=new Map()){
    g.ring=cell.points;g.box=cell.box;
    if(red.labels.some(p=>p.value!==g.id&&contains(cell,p)))g.errors.push('Multiple RS labels inside boundary');
    const insideBlue=blue.labels.filter(p=>contains(cell,p));
+   if(cache)for(const l of insideBlue)local.push(l.value);
    // A repeated number can represent a second share of a single blue parcel.
    // Keep the first occurrence and resolve just the extra row before validation.
    const repeated=g.rows.filter(r=>r.errors.includes('Duplicate RS–SS pair'));
@@ -123,7 +169,8 @@ export function match(records,red,blue,scale,choices={},prior=new Map()){
 
    if(r.old&&blue.labels.some(l=>l!==r.label&&contains(pick.c,l)))g.warnings.push('Check shared blue outline');
   }
-  g.errors=[...new Set(g.errors)];g.warnings=[...new Set(g.warnings)]
+  g.errors=[...new Set(g.errors)];g.warnings=[...new Set(g.warnings)];
+  if(cache)entries.set(g.id,{signature,local,base:copyMatch(g)})
  }
  const owners=new Map();
  for(const g of groups.values())for(const r of g.rows)if(r.ss){
@@ -141,12 +188,24 @@ export function match(records,red,blue,scale,choices={},prior=new Map()){
    const h=ordered[j],b=h.box;
    if(b.x>=a.x+a.width)break;
    if(a.y>=b.y+b.height||b.y>=a.y+a.height)continue;
-   if(overlaps(g.ring,h.ring)){
+   let comparisons=pairs.get(g.ring);
+   if(!comparisons){comparisons=new WeakMap();pairs.set(g.ring,comparisons)}
+   if(!comparisons.has(h.ring))comparisons.set(h.ring,overlaps(g.ring,h.ring));
+   if(comparisons.get(h.ring)){
     g.errors.push('Overlaps RS '+h.id);
     h.errors.push('Overlaps RS '+g.id)
    }
   }
  }
  balance([...groups.values()],blue,choices,prior);
+ if(cache){
+  for(const [id,g] of groups){
+   const entry=entries.get(id);
+   const checks=JSON.stringify([g.errors,g.warnings,g.rows.map(r=>r.ss),prior.get(id)?.when]);
+   if(entry.checks===checks)groups.set(id,entry.result);
+   else Object.assign(entry,{checks,result:g})
+  }
+  Object.assign(cache,{red,blue,scale,reserved,entries,pairs})
+ }
  return [...groups.values()]
 }
