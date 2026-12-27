@@ -29,9 +29,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  dialog.className='pdf-dock compact-dock';
  dialog.setAttribute('role','region');dialog.setAttribute('aria-label','Edit PDF layer');
  dialog.innerHTML=`
- <section><button data-id="select" title="PDF select">PDF select</button><button data-id="drawLine" aria-pressed="false" title="Draw line">Draw line</button><button data-id="newLabel" aria-label="Add text" aria-pressed="false">+ Text</button>
+ <section><button data-id="select" title="Auto Select">Auto Select</button><button data-id="drawLine" aria-pressed="false" title="Draw line">Draw line</button><button data-id="newLabel" aria-label="Add text" aria-pressed="false">+ Text</button>
  <button data-id="reset">Reset object</button></section>
- <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-label="Align to red" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><div class="layer-picker" role="group" aria-label="PDF layers"><button type="button" data-id="manage" aria-haspopup="dialog" title="Manage PDF layers">Layer</button><label class="layer-choice"><i aria-hidden="true"></i><select data-id="layer" aria-label="Editing layer"></select></label></div><button data-id="more" aria-label="More" aria-expanded="false" aria-controls="pdf-more" title="Line tools and advanced settings">More ▾</button><button data-id="save" title="Close editor" aria-label="Close editor">×</button><strong data-id="area">Reading PDF…</strong></section>
+ <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-label="Align to red" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><div class="layer-picker" role="group" aria-label="PDF layers"><button type="button" data-id="manage" aria-haspopup="dialog" title="Manage PDF layers">Layers</button><label class="layer-choice"><i aria-hidden="true"></i><select data-id="layer" aria-label="Editing layer"></select></label></div><button data-id="more" aria-label="More" aria-expanded="false" aria-controls="pdf-more" title="Line tools and advanced settings">More ▾</button><button data-id="save" title="Close editor" aria-label="Close editor">×</button><strong data-id="area">Reading PDF…</strong></section>
  <section data-id="drawBar" hidden><b data-id="lineLayer"></b><button class="apply" data-id="finishLine">Finish line</button><button class="apply" data-id="closeLine">Close boundary</button><button data-id="cancelLine">Cancel</button></section>
  <section data-id="penBar" hidden><b data-id="penTool">Draw</b><select data-id="penMode" aria-label="Line style"><option value="match">Match layer</option><option value="own">Independent</option></select><label>Ink <input type="color" data-id="lineInk"></label><label>Width <input type="number" min="0.01" max="10" step="any" data-id="lineWidth"> mm</label><small data-id="fallback" hidden>Default width · no stroke sampled</small></section>
  <section data-id="alignBar" hidden><label class="auto-red" title="Snap blue corners and edges during PDF drags and suggest matches in Align to red."><input data-id="autoRed" type="checkbox" checked> Auto-align</label><b data-id="alignStep" aria-live="polite"></b><button data-id="applyRed" class="apply" title="Apply and pick the next blue line (Enter)">Apply &amp; next</button><button data-id="nextRed" title="Preview the next nearby red line">Next match</button><button data-id="pickBlue">Change blue</button><button data-id="cancelRed">Done</button></section>
@@ -54,10 +54,16 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></div></details></section>
  <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button></div>
  <span data-id="hint" role="status"></span>`;
+ const drawer=document.createElement('div');
+ drawer.className='bm-pdf-drawer';
+ drawer.setAttribute('role','region');drawer.setAttribute('aria-label','PDF tool details');
+ for(const id of ['drawBar','penBar','alignBar','work','offsetBar','labels','entry']){
+  const sec=dialog.querySelector('[data-id="'+id+'"]');if(sec)drawer.append(sec)
+ }
  const view=document.createElement('canvas');view.className='studio-selection';
  const bar=document.querySelector('.map-toolbar .pdf-history');
  bar.innerHTML='<strong>PDF</strong><button type="button" disabled data-id="undo">↶</button><button type="button" disabled data-id="redo">↷</button>';
- const ctx=view.getContext('2d'),$=id=>(id==='undo'||id==='redo'?bar:dialog).querySelector('[data-id="'+id+'"]');
+ const ctx=view.getContext('2d'),$=id=>id==='undo'||id==='redo'?bar.querySelector('[data-id="'+id+'"]'):dialog.querySelector('[data-id="'+id+'"]')||drawer.querySelector('[data-id="'+id+'"]');
  let closed=false,scale=live().scale,raf=0,last='',native=live().mode==='pan'&&!live().batwara,ortho=false;
  let sketch=null,pdfTargets=[],plotTargets=[],priorPlots=null,marker=null,renderedConfig=live().config;
  let pieces=[],cutLines=[],chosen=0,surveyToken=null;
@@ -83,6 +89,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   dialog.classList.toggle('survey-active',!native);
   body.classList.toggle('pdf-picking',native);
   $('select').setAttribute('aria-pressed',String(native&&!!dialog.pickActive));
+  if(typeof syncRail==='function')syncRail();
   if(!native){
    $('area').textContent='';
    hint('Use the map tools. Choose Edit PDF to work on the source layer again.')
@@ -127,7 +134,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   dialog.pickActive=enable;
   if($('mode').value==='pan'){$('mode').value='any';filter()}
   resume();
-  hint(enable?'Pick a PDF line, label or boundary. Tap PDF select again to pan.':'Pan only. Choose PDF select before editing.')
+  hint(enable?'Pick a PDF line, label or boundary. Tap Auto Select again to pan.':'Pan only. Choose Auto Select before editing.')
  };
  $('ortho').onclick=()=>{ortho=!ortho;$('ortho').setAttribute('aria-pressed',String(ortho));hint(ortho?'Ortho on · Draw along the horizontal or vertical sheet axis.':'Ortho off')};
  $('free').onclick=()=>{$('length').value='';marker=null;draw();hint('Free length')};
@@ -153,7 +160,66 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  setCad(target);updateMode();
 
  const format=a=>live().format(a);
- body.before(dialog);stage.append(view);body.classList.add('editing-pdf');
+ body.before(dialog);body.after(drawer);stage.append(view);body.classList.add('editing-pdf');
+ const strip=body.querySelector('.tool-strip');
+ const railDefs=[
+  {id:'drawLine',slot:'move',label:'Draw line',title:'Draw line (opens options below)',svg:'<path d="M4 20 20 4"/><circle cx="4" cy="20" r="2.1"/><circle cx="20" cy="4" r="2.1"/>'},
+  {id:'select',slot:'move',label:'Auto Select',title:'Auto Select PDF lines, labels or boundaries',svg:'<path d="m5 3 13 8-6 1.5L9.5 19Z"/>'},
+  {id:'align',slot:'batwara',label:'Align to red',title:'Align blue lines to red (opens options below)',svg:'<path d="M4 6h10M4 18h10M16 4v16M10 12h6m-2.5-2.5L16 12l-2.5 2.5"/>'},
+  {id:'newLabel',slot:'batwara',label:'Text',title:'Add text label (opens options below)',svg:'<path d="M5 6h14M12 6v13M8.5 19h7"/>'},
+  {id:'studio',slot:'batwara',label:'Plot Studio',title:'Open Plot Studio',svg:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/>'},
+  {id:'xlsMap',slot:'batwara',label:'Excel Mapping',title:'Open Excel Mapping',svg:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>'}
+ ];
+ const railBtns=railDefs.map(def=>{
+  const b=document.createElement('button');
+  b.type='button';b.className='bm-pdf-rail-btn';b.dataset.pdfRail=def.id;b.title=def.title;
+  b.setAttribute('aria-label',def.label);
+  b.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+def.svg+'</svg><span>'+def.label+'</span>';
+  b.onclick=()=>{
+   showExtras(false);
+   const src=$(def.id);
+   if(src&&!src.disabled)src.click()
+  };
+  return {def,b}
+ });
+ let placingRail=false;
+ function syncRail(){
+  const active=!closed&&native;
+  for(const {def,b} of railBtns){
+   const src=$(def.id);
+   const pressed=src?.getAttribute('aria-pressed')==='true';
+   b.hidden=!active;
+   b.disabled=!active||!!src?.disabled;
+   b.setAttribute('aria-pressed',String(pressed));
+   b.classList.toggle('selected',pressed)
+  }
+ }
+ function placeRail(){
+  if(!strip||placingRail||closed)return;
+  placingRail=true;
+  try{
+   const moveAnchor=strip.querySelector('.tool-move');
+   const batAnchor=strip.querySelector('[data-tour="tool-batwara"]');
+   let afterMove=moveAnchor,afterBat=batAnchor;
+   for(const {def,b} of railBtns){
+    const anchor=def.slot==='move'?afterMove:afterBat;
+    if(anchor){
+     if(anchor.nextSibling!==b)anchor.after(b);
+     if(def.slot==='move')afterMove=b;else afterBat=b
+    }else if(!b.isConnected)strip.append(b)
+   }
+   syncRail()
+  }finally{placingRail=false}
+ }
+ const railObs=new MutationObserver(syncRail);
+ for(const {def} of railBtns){
+  const src=$(def.id);
+  if(src)railObs.observe(src,{attributes:true,attributeFilter:['aria-pressed','disabled']})
+ }
+ railObs.observe(dialog,{attributes:true,attributeFilter:['class']});
+ const stripObs=strip?new MutationObserver(()=>placeRail()):null;
+ if(strip&&stripObs)stripObs.observe(strip,{childList:true});
+ placeRail();
  dialog.finish=()=>close();
  const events=new AbortController();
  const watch=(node,event,fn)=>node.addEventListener(event,fn,{capture:true,signal:events.signal});
@@ -225,7 +291,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }
   if(tool()!=='Repair gaps')return startWork();
   $('workTool').value='';
-  if(busy||closed||drag||sketch||labels.active()||!native){clearWork(true);hint('Finish the active tool and choose PDF select first.');return}
+  if(busy||closed||drag||sketch||labels.active()||!native){clearWork(true);hint('Finish the active tool and choose Auto Select first.');return}
   if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Apply the pending text edit first.');return}
   startWork();
   try{
@@ -620,7 +686,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }catch(e){hint(e.message)}
  };
  $('rsSS').onclick=async()=>{
-  if(busy||closed||!native||sketch||drag||tool()||offset||aligning||labels.active()){hint('Finish the active tool and choose PDF select first.');return}
+  if(busy||closed||!native||sketch||drag||tool()||offset||aligning||labels.active()){hint('Finish the active tool and choose Auto Select first.');return}
   if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Apply or cancel the text change first.');return}
   try{
    const {reconcileUI}=await import('./reconcile-ui.js');
@@ -689,7 +755,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(commit(next))clearMatch()
  };
  const controls=()=>{
-  for(const b of dialog.querySelectorAll('button,select,input'))b.disabled=busy;
+  for(const b of [...dialog.querySelectorAll('button,select,input'),...drawer.querySelectorAll('button,select,input')])b.disabled=busy;
   syncHistory();
   $('reset').textContent=selection?.draw?'Delete line':selection?.source?'Remove copy':'Reset object';
   $('reset').disabled=busy||!selection||(!selection.source&&!changes[selection.key]);
@@ -702,7 +768,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('cad').disabled=busy||selection?.type!=='line'||offset;
   $('layer').classList.toggle('protected',locked());
   if(locked()){
-   for(const id of ['drawLine','offset','cad','reset','workTool','newLabel','replace','text','submitLabel','removeLabel'])$(id).disabled=true;
+   for(const id of ['drawLine','offset','cad','reset','workTool','newLabel','replace','text','submitLabel','removeLabel'])$(id).disabled=true;syncRail();
    hint('Layer locked. Open Layers and clear Lock to edit. You can still select, measure or copy a boundary to Plots.')
   }
   $('add').disabled=busy||!ring||!validLoop(ring)||offset;
@@ -740,7 +806,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('entry').hidden=o?.type!=='text'||!!o.added;
   if(o?.type==='text')$('text').value=o.text;
   hint(!objects.length?'No editable strokes or text on this page. For a scan, trace a plot with Draw.':!o?
-   (visible.length?(dialog.pickActive?'Select a PDF object, then drag its handles to edit.':'Pan only. Choose PDF select to edit a boundary or text.'):$('mode').value==='pan'?'Drag to pan. Choose Lines or Text to edit.':'No matching objects on this layer.'):
+   (visible.length?(dialog.pickActive?'Select a PDF object, then drag its handles to edit.':'Pan only. Choose Auto Select to edit a boundary or text.'):$('mode').value==='pan'?'Drag to pan. Choose Lines or Text to edit.':'No matching objects on this layer.'):
    o.type==='text'?'Drag the label or type a replacement. Edited text uses a substitute font.':
    'Drag a green diamond to add a corner. Drag a white point to move it.');
   if(o?.added&&!locked())labels.start(o,null);
@@ -1296,7 +1362,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
   closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
   bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
-  mapping?.dispose();body.classList.remove('editing-pdf');view.remove();dialog.remove()
+  railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
  }
  $('save').onclick=close;
  $('plots').onclick=()=>{survey();live().panel()};
@@ -1353,7 +1419,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  });
  watch(stage,'pointerleave',()=>{if(sketch){sketch.hover=null;draw()}if(marker||hoverEdge){marker=hoverEdge=null;draw()}});
  watch(document,'click',e=>{
-  if(dialog.contains(e.target)||e.target.closest('.studio-dialog,.bm-edit-pdf,[data-pdf-pan]'))return;
+  if(dialog.contains(e.target)||drawer.contains(e.target)||e.target.closest('.studio-dialog,.bm-edit-pdf,.bm-pdf-rail-btn,[data-pdf-pan]'))return;
   // Keep the selection until the main toolbar has consumed it.
   if(e.target.closest('.bm-plot-lock,#gis-button,.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
@@ -1363,7 +1429,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    const action=e.key==='Escape'?'cancelLine':e.key==='Enter'&&!e.target.matches('button')?'finishLine':
     ['Backspace','Delete'].includes(e.key)?'undo':(e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())?(e.shiftKey||e.key.toLowerCase()==='y'?'redo':'undo'):e.key==='F8'?'ortho':null;
    if(action){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)$(action).click()}
-   else if(!dialog.contains(e.target))e.stopImmediatePropagation();
+   else if(!dialog.contains(e.target)&&!drawer.contains(e.target))e.stopImmediatePropagation();
    return
   }
   if(aligning&&!busy&&!e.target.closest('.studio-dialog')&&!e.target.matches('textarea,select,input:not([type=checkbox])')){
@@ -1371,7 +1437,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(action&&!(e.key==='Enter'&&e.target.matches('button')&&e.target.matches('[data-id=cancelRed],[data-id=pickBlue],[data-id=nextRed]'))){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)$(action).click();return}
    if(e.key.toLowerCase()==='t')return
   }
-  if(e.target.closest('.studio-dialog')||dialog.contains(e.target)||e.target.matches('input,textarea,select'))return;
+  if(e.target.closest('.studio-dialog')||dialog.contains(e.target)||drawer.contains(e.target)||e.target.matches('input,textarea,select'))return;
   if(!native)return;
   if(e.key.toLowerCase()==='t'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();$('newLabel').click();return}
   if(e.key==='Escape'&&aligning){e.stopImmediatePropagation();$('cancelRed').click();return}
@@ -1385,9 +1451,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    e.preventDefault();e.stopImmediatePropagation();$(e.shiftKey||e.key.toLowerCase()==='y'?'redo':'undo').click()
   }
  });
- dialog.onkeydown=e=>{if(e.key==='Escape'&&tool())$('exit').click();e.stopPropagation()};
+ dialog.onkeydown=drawer.onkeydown=e=>{if(e.key==='Escape'&&tool())$('exit').click();e.stopPropagation()};
  $('text').oninput=()=>{$('add').disabled=true};
- dialog.querySelectorAll('button').forEach(b=>b.type='button');
+ [...dialog.querySelectorAll('button'),...drawer.querySelectorAll('button')].forEach(b=>b.type='button');
  requestAnimationFrame(tick);await render();
  if(!closed){if(startExcelScale)dialog.openExcelScale();else if(startLayers)dialog.manageLayers()}
 }

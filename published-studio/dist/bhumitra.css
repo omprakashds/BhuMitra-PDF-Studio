@@ -950,3 +950,52 @@ html.bm-booting .auth-card.gate-card{opacity:0}
  #bm-splash,#bm-splash::before,#bm-splash::after,#bm-splash *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.15s!important}
 }
 
+/* Edit PDF left-rail buttons, bottom detail drawer, and colour-only Layers picker (studio-v101) */
+.site-shell .compact-dock :is([data-id=drawLine],[data-id=select],[data-id=align],[data-id=newLabel],[data-id=studio],[data-id=xlsMap]){display:none!important}
+.site-shell .map-panel:has(.bm-pdf-drawer) .tool-strip{display:flex!important;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.site-shell .tool-strip .bm-pdf-rail-btn{color:#27285e;background:#f4f6fd;border:1px solid #d7dcf0;gap:2px;font-size:9.5px;line-height:1.1;padding:3px 2px;text-align:center;flex-shrink:0}
+.site-shell .tool-strip .bm-pdf-rail-btn:hover:not(:disabled){background:#e6ebfb;color:#1e2052}
+.site-shell .tool-strip .bm-pdf-rail-btn.selected,.site-shell .tool-strip .bm-pdf-rail-btn[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.site-shell .tool-strip .bm-pdf-rail-btn[hidden]{display:none!important}
+.site-shell .tool-strip .bm-pdf-rail-btn span{display:block;max-width:100%;overflow-wrap:anywhere}
+@media(min-width:901px) and (min-height:521px){
+ .site-shell .tool-strip .bm-pdf-rail-btn{width:60px;min-height:48px;height:auto}
+}
+@media(max-width:900px),(max-height:520px) and (pointer:coarse){
+ .site-shell .tool-strip .bm-pdf-rail-btn{width:48px;min-height:44px;height:auto;font-size:9px}
+}
+.site-shell .bm-pdf-drawer{display:none;flex-direction:column;gap:5px;flex:none;background:#f4f6fc;border-top:1px solid #cfd6ea;padding:6px 9px;color:#20254e;font:13px/1.35 system-ui;box-shadow:0 -4px 16px #18204614;z-index:8}
+.site-shell .bm-pdf-drawer:has(>section:not([hidden])){display:flex;animation:bm-drawer-up .2s cubic-bezier(.22,1,.36,1) both}
+.site-shell .bm-pdf-drawer>section{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0;max-width:100%}
+.site-shell .bm-pdf-drawer>section[hidden]{display:none!important}
+.site-shell .bm-pdf-drawer label{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.site-shell .bm-pdf-drawer :is(select,input,button){max-width:165px;padding:5px 8px;font:inherit;background:#fff;color:inherit;border:1px solid #cfd7e7;border-radius:7px;min-height:34px;cursor:pointer}
+.site-shell .bm-pdf-drawer button{font-weight:600}
+.site-shell .bm-pdf-drawer .apply,.site-shell .bm-pdf-drawer [aria-pressed=true]{background:#007960;color:#fff;border-color:#007960}
+.site-shell .bm-pdf-drawer button:disabled{opacity:.5;cursor:default}
+.site-shell .bm-pdf-drawer [data-id=penBar]:has([data-id=penMode] option[value=match]:checked) label{display:none}
+.site-shell .bm-pdf-drawer .auto-red{background:#fff;border-radius:6px;color:#006953;padding:4px 7px;min-height:34px}
+.site-shell .bm-pdf-drawer .auto-red input{width:17px;height:17px;margin:0 3px;min-height:0}
+.site-shell .bm-pdf-drawer [data-id=labels] input[type=number]{width:68px}
+.site-shell .bm-pdf-drawer [data-id=labels] input[type=color]{width:38px;padding:2px}
+.site-shell .bm-pdf-drawer [data-id=removeLabel]{color:#9e2424}
+@keyframes bm-drawer-up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@media(min-width:1320px) and (min-height:521px){
+ .site-shell .map-panel:has(.compact-dock)>.bm-pdf-drawer{grid-column:1/-1}
+}
+@media(max-width:900px),(max-height:520px) and (pointer:coarse){
+ .site-shell .bm-pdf-drawer{padding:6px;max-height:42dvh;overflow-y:auto}
+ .site-shell .bm-pdf-drawer :is(button,select){min-height:38px}
+ .site-shell .bm-pdf-drawer input:not([type=checkbox]){font-size:16px}
+}
+/* Show ONLY the colour swatch + chevron next to Layers on desktop and mobile (full names still inside dropdown). */
+.site-shell .map-panel .compact-dock .layer-choice{position:relative;display:flex;align-items:center;min-width:0}
+.site-shell .map-panel .compact-dock .layer-choice i{left:9px;width:15px;height:15px}
+.site-shell .map-panel .compact-dock .layer-choice [data-id=layer]{width:44px!important;min-width:44px!important;max-width:44px!important;padding:0!important;font-size:16px;color:transparent!important;appearance:none;-webkit-appearance:none;background:#fff;border-radius:0 7px 7px 0;cursor:pointer}
+.site-shell .map-panel .compact-dock .layer-choice option{color:#242550;background:#fff}
+.site-shell .map-panel .compact-dock .layer-choice:after{content:"";position:absolute;right:8px;width:6px;height:6px;border:solid #27265c;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);pointer-events:none}
+.site-shell .map-panel .compact-dock .layer-choice.is-locked:after{content:"🔒";font-size:10px;border:0;width:auto;height:auto;transform:none;right:6px}
+.site-shell .compact-dock>section:first-child:has([data-id=reset]:disabled){display:none!important}
+.site-shell .compact-dock.drawing-line>section:nth-child(2){display:flex!important}
+.site-shell .compact-dock:has(>section:is([data-id=alignBar],[data-id=work],[data-id=offsetBar],[data-id=labels]):not([hidden]))>section:nth-child(2){display:flex!important}
+
