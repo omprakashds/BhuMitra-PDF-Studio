@@ -66,14 +66,26 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   chosen=i;ring=pieces[i].points;controls();draw()
  });
  const cadModes=['draw','cut','piece','measure'];
+ dialog.onMode=value=>live().setPdfTools(value);
+ dialog.panMode=()=>{
+  if(busy||drag||sketch||labels.active()||offset||tool()||aligning)return;
+  dialog.pickActive=false;resume()
+ };
+ dialog.plotMode=()=>{
+  if(busy||drag||sketch||labels.active()||offset||tool()||aligning){
+   hint('Finish or cancel the current PDF tool before switching to plots.');return
+  }
+  survey();live().pan()
+ };
  function updateMode(){
+  dialog.onMode?.(native);
   bar.parentElement.classList.toggle('pdf-active',native);
   dialog.classList.toggle('survey-active',!native);
   body.classList.toggle('pdf-picking',native);
   $('select').setAttribute('aria-pressed',String(native&&!!dialog.pickActive));
   if(!native){
    $('area').textContent='';
-   hint('Use the map tools. Choose PDF select to edit the source layer again.')
+   hint('Use the map tools. Choose Edit PDF to work on the source layer again.')
   }
  }
  function survey(){
@@ -696,8 +708,15 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('add').disabled=busy||!ring||!validLoop(ring)||offset;
   live().setPdfBoundary(native&&!$('add').disabled);
  };
+ // Search follows a new edit layer. Keep a manual search override across
+ // selection, redraw and undo until the operator changes editing layer.
+ let lastSearchGroup;
  function filter(){
   const layer=$('layer'),group=layer.value;
+  if(group&&lastSearchGroup!==group){
+   lastSearchGroup=group;
+   if(layers.length>1)live().followLayer(group)
+  }
   const {ink}=layerPen(bm,group,names.get(group)||'',objects);
   layer.parentElement.style.setProperty('--active-ink',ink);
   layer.title=layer.selectedOptions[0]?.textContent||'Editing layer';
@@ -997,6 +1016,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     for(const [id,count] of groups)$('layer').add(new Option((bm.styles?.[id]?.lock?'🔒 ':'')+(names.get(id)||(id==='base'?'Page content':id))+' · '+count,id));
 
     if(groups.has(previous))$('layer').value=previous;
+    else if(!previous){
+     const initial=layers.find(l=>l.key===live().searchLayer)?.ids.find(id=>groups.has(id));
+     if(initial)$('layer').value=initial
+    }
 
    }
    $('studio').textContent='Plot Studio';
@@ -1271,7 +1294,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function close(){
   if(closed)return;
   if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
-  closed=true;live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
+  closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
   bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
   mapping?.dispose();body.classList.remove('editing-pdf');view.remove();dialog.remove()
  }
@@ -1330,7 +1353,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  });
  watch(stage,'pointerleave',()=>{if(sketch){sketch.hover=null;draw()}if(marker||hoverEdge){marker=hoverEdge=null;draw()}});
  watch(document,'click',e=>{
-  if(dialog.contains(e.target)||e.target.closest('.studio-dialog,.bm-edit-pdf'))return;
+  if(dialog.contains(e.target)||e.target.closest('.studio-dialog,.bm-edit-pdf,[data-pdf-pan]'))return;
   // Keep the selection until the main toolbar has consumed it.
   if(e.target.closest('.bm-plot-lock,#gis-button,.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()

@@ -721,7 +721,7 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .site-shell .map-panel .map-toolbar :is(.zoom-slider,.rotate-slider,.focus-btn span,.focus-btn:disabled){display:none!important}
 .site-shell .map-panel .map-toolbar .map-expand{font:22px/1 system-ui;display:inline-grid;place-items:center;color:var(--indigo)}
 .site-shell .map-panel .map-toolbar .map-expand[aria-pressed=true]{background:#e2f6f0;color:#046954}
-.site-shell :is(.topbar .bar-find,.map-panel .map-toolbar .tool-find):not(.expanded)>:not(button){display:none!important}
+.site-shell :is(.topbar .bar-find,.map-panel .map-toolbar .tool-find):not(.expanded)>:not(button,.find-on){display:none!important}
 .site-shell :is(.topbar .bar-find,.map-panel .map-toolbar .tool-find):not(.expanded){flex:none;min-width:0;width:auto;margin:0;border:none;padding:0;overflow:hidden}
 .site-shell .map-panel .map-toolbar .tool-find button{width:36px;height:34px;border-radius:7px}
 .site-shell .map-panel .map-toolbar .tool-find.expanded{position:absolute;right:4px;z-index:15;box-shadow:0 2px 12px #141b4126;border:1px solid var(--accent);height:38px}
@@ -753,7 +753,7 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .site-shell .compact-dock [data-id=alignBar] [data-id=cancelRed]{margin-left:auto}
 .site-shell .compact-dock [data-id=alignBar] :is([data-id=pickBlue],[data-id=applyRed]):disabled{display:none}
 .site-shell .compact-dock:is(.drawing-line,:has(>section:is([data-id=alignBar],[data-id=work],[data-id=offsetBar],[data-id=labels]):not([hidden])))>section:nth-child(-n+2){display:none!important}
-.site-shell .compact-dock.survey-active>section:nth-child(-n+2)>:not([data-id=select],[data-id=save],.layer-picker){display:none!important}
+.site-shell .compact-dock.survey-active>section:nth-child(-n+2)>:not([data-id=save],.layer-picker){display:none!important}
 .site-shell .compact-dock .precision{flex-basis:100%}
 .compact-dock .precision summary{padding:7px 4px;cursor:pointer;font-weight:600;color:var(--indigo)}
 .compact-dock .precision>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -872,3 +872,20 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .site-shell .map-panel .compact-dock button:is([data-id=select],[data-id=drawLine],[data-id=newLabel],[data-id=align]):after{font-size:11px}
  .site-shell .map-panel .compact-dock [data-id=manage]{padding-inline:3px}
 }
+
+/* Show the source even while the plot-number field is folded. */
+.site-shell :is(.bar-find,.tool-find) .find-on{display:inline-flex;align-items:center;order:-1;margin:0;padding:0;max-width:115px;min-width:0}
+.site-shell :is(.bar-find,.tool-find) .find-on-n{display:flex;align-items:center;gap:5px;background:#f4f6fb;color:var(--indigo);border:1px solid var(--line);border-radius:7px;min-width:0;max-width:100%;height:34px;padding:0 7px;font:600 12px/1.2 system-ui}
+.site-shell .find-on-n .source-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.site-shell .find-on-n:after{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg);flex:none}
+.site-shell .map-panel .map-toolbar>.tool-find.expanded{max-width:calc(100% - 8px)}
+.site-shell .map-panel .map-toolbar>.tool-find.expanded input{min-width:0;flex:1 1 auto}
+.site-shell .topbar .bar-find .find-on{max-width:clamp(83px,29vw,135px)}
+.site-shell .topbar .bar-find .find-on-n{height:40px}
+.site-shell .topbar .bar-find.expanded input{min-width:0;flex:1 1 auto}
+.site-shell .topbar .bar-find.expanded button{order:2}
+.site-shell .topbar .bar-find button{flex:none}
+.site-shell .editing-pdf:not(.pdf-picking) .bm-edit-pdf{background:#daf6ef;color:#00644e}
+.site-shell .pdf-picking .bm-edit-pdf{background:#e8ebfa;color:var(--indigo);border:1px solid #b7bfdf}
+.site-shell .map-panel:has(.compact-dock:is(.drawing-line,:has(>section:is([data-id=labels],[data-id=work],[data-id=offsetBar]):not([hidden])))) .tool-strip{display:none}
+.site-shell .map-panel:has(.compact-dock [data-id=select][aria-pressed=false]) .pdf-picking .tool-strip [data-pdf-pan]{background:var(--green);color:white}

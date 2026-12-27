@@ -43,3 +43,28 @@ assert.match(dock,/\$\('manage'\)\.onclick=.*dialog\.manageLayers\(\)/);
 assert.doesNotMatch(primary,/>Modify</);
 assert.match(dock,/<option data-id="cad" disabled>Modify/);
 assert.match(dock,/setProperty\('--active-ink',ink\)/);
+
+// A layer change follows the PDF group, while ordinary refilters must keep
+// the user's independent search choice. Exercise the editor and search bridge.
+const bridgeStart=page.indexOf('followLayer:group=>');
+const bridgeEnd=page.indexOf(',pieces:',bridgeStart);
+assert(bridgeStart>0&&bridgeEnd>bridgeStart);
+const layers=[{key:'RS',ids:['red']},{key:'SS',ids:['blue','blue-strokes']}];
+let scope='base';
+const follow=Function('Xi','Kf','return ({'+page.slice(bridgeStart,bridgeEnd)+'}).followLayer')(layers,v=>scope=v);
+const filterCode=dock.slice(dock.indexOf('let lastSearchGroup;'),dock.indexOf(' function select(o)'));
+const picker={value:'blue-strokes',parentElement:{style:{setProperty(){}},classList:{toggle(){}}},selectedOptions:[]};
+const refilter=Function('$','layers','live',`
+ const names=new Map(),bm={},objects=[],targets=()=>[],locked=()=>false,layerPen=()=>({ink:'#0000ff'});
+ let pdfTargets,visible;
+ ${filterCode}
+ return filter
+`)(()=>picker,layers,()=>({followLayer:follow}));
+refilter();
+assert.equal(scope,'layer:SS');
+scope='base';
+refilter();
+assert.equal(scope,'base');
+picker.value='red';
+refilter();
+assert.equal(scope,'layer:RS');
