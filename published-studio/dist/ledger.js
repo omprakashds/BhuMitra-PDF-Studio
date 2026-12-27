@@ -88,7 +88,7 @@ export function rowsToRecords(rows){
 }
 export function ledgerUI(I,L){
  const h=L.jsx;
- return function Ledger({plots,backup,restore,download,exportPlots,focus,keyId}){
+ return function Ledger({plots,backup,restore,download,focus,keyId}){
   const [list,set]=I.useState([]),[q,search]=I.useState(""),[status,say]=I.useState(""),[,bumpLang]=I.useReducer(n=>n+1,0);
   I.useEffect(()=>{
    if(typeof MutationObserver==="undefined")return;
@@ -101,10 +101,8 @@ export function ledgerUI(I,L){
   I.useEffect(()=>{try{set(JSON.parse(localStorage.getItem(key)||"[]"))}catch{set([])}search("");say("")},[key]);
   const filtered=list.filter(r=>r.join(" ").includes(q));
   return h("details",{className:"field-tools",children:[
-   h("summary",{children:isHi?"रिकॉर्ड · बैकअप":"Records · Backup"}),
+   h("summary",{children:isHi?"भूमि रिकॉर्ड व पुरानी JSON":"Land records & legacy JSON"}),
    h("div",{children:[
-    h("div",{className:"pair",children:[h("button",{onClick:backup,children:isHi?"प्रोजेक्ट बैकअप":"Back up project"}),h("button",{onClick:exportPlots,disabled:!plots.length,children:isHi?"प्लॉट → Excel":"Plots → Excel"})]}),
-    h("label",{children:[isHi?"प्रोजेक्ट वापस लाएँ":"Restore project",h("input",{type:"file",accept:".json",onChange:e=>{const f=e.target.files[0];e.target.value="";if(f)restore(f)}})]}),
     h("small",{children:"First Excel sheet · Khesra, Khata, Rakba (decimal). Stored separately on this device. Export records separately for backup."}),
     h("input",{type:"file",accept:".xlsx","aria-label":"Import Excel records",disabled:!keyId,onChange:async e=>{
       const file=e.target.files[0];e.target.value="";if(!file)return;
@@ -116,6 +114,11 @@ export function ledgerUI(I,L){
     status&&h("small",{role:"status",children:status}),
     !!list.length&&h("button",{onClick:()=>download([["Khesra","Khata","Rakba (decimal)"],...list]),children:"Export "+list.length+" records"}),
     !!list.length&&h("input",{type:"search",value:q,placeholder:"Khesra / Khata",onChange:e=>search(e.target.value)}),
+    h("details",{children:[
+     h("summary",{children:isHi?"पुरानी JSON फ़ाइलें":"Legacy project files"}),
+     h("button",{onClick:backup,children:isHi?"JSON सहेजें":"Export JSON"}),
+     h("label",{children:[isHi?"JSON खोलें":"Import JSON",h("input",{type:"file",accept:".json",onChange:e=>{const f=e.target.files[0];e.target.value="";if(f)restore(f)}})]})
+    ]}),
     h("div",{className:"record-list",children:filtered.slice(0,80).map(([p,k,a],i)=>h("button",{onClick:()=>focus(p),children:p+" · Khata "+(k||"—")+" · "+(a||"—")+" dec"},i))})
    ]})
   ]})

@@ -158,5 +158,6 @@ export async function areaBook({image,vectors,segments,labels,added,scale,ref,mo
  // Place every estimate and unresolved record in one searchable register.
  // Added plots stay separate because they may cover the same land.
  const unique=[...estimates.slice(1),...review.slice(1).filter(r=>!indexed||r[1]==null)].sort((a,b)=>Number(!a[0])-Number(!b[0])||String(a[0]).localeCompare(String(b[0]),'en',{numeric:true}));
+ if(!unique.length&&manual.length>1)return [{name:"Added plots",rows:manual},{name:"Sheet estimates",rows:estimates},{name:"Review",rows:review}];
  return [{name:"All plots",rows:[columns,...unique]},{name:"Sheet estimates",rows:estimates},{name:"Added plots",rows:manual},{name:"Review",rows:review}]
 }

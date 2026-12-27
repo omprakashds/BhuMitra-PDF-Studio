@@ -50,3 +50,8 @@ const {r:excelWorkbook,zip}=await import('../dist/_next/static/chunks/colourName
 const download=excelWorkbook([{name:'All plots',rows:[['Plot Number','Rakba (Decimal)','Remarks'],['1',2.5,'']]}]);
 assert.equal(download.type,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 assert.equal(zip([]).type,'application/zip');
+
+const drawnOnly=await areaBook({...opts,vectors:[],labels:[]});
+assert.equal(drawnOnly[0].name,'Added plots');
+assert.equal(drawnOnly[0].rows[1][0],'Manual');
+assert.equal(drawnOnly[0].rows[1].length,3);
