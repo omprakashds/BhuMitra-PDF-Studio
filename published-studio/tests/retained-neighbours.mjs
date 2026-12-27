@@ -116,3 +116,31 @@ assert.equal(committed.land.green.at(-1).neighbours.length,2);
 assert.deepEqual(committed.copies.filter(o=>o.draw?.group==='rs'),red.copies.filter(o=>o.draw?.group==='rs'));
 assert.equal(excel.rows[1].ss,'6');
 console.log('Excel retention preview, cancellation, confirmation and immutable Red passed');
+
+// The midpoint of a long PDF line can be several parcels away from the cut.
+const tiles=[],numbers=[],strokes=[];
+for(let y=10;y<500;y+=100)for(let x=10;x<500;x+=100){
+ tiles.push(rect(x,y,100,100));numbers.push([String(numbers.length+1),x+50,y+50])
+}
+for(let i=10;i<=510;i+=100)strokes.push([point(10,i),point(510,i)],[point(i,10),point(i,510)]);
+for(const paths of [tiles,strokes]){
+ const sheet=make(paths,numbers),original=JSON.stringify(sheet.opts.changes);
+ for(const ring of [rect(205,205,110,110),rect(215,215,90,90),rect(215,215,100,100),
+  [point(212.432,204.125),point(319.21,213.321),point(309,317),point(204,308)]]){
+  const planRS=test(sheet,ring);
+  assert.deepEqual(planRS.errors,[]);
+  assert.equal(JSON.stringify(sheet.opts.changes),original);
+  const saved=applyPlan(sheet.opts,planRS);
+  const again=open(JSON.parse(JSON.stringify(saved))).blue;
+  assert.equal(again.cells.length,25);
+  for(const [n] of numbers)assert(source(again,n,'SS').area>0);
+  const parcel=source(again,'13','SS');
+  assert(Math.abs(parcel.area-area(ring))<1e-5);
+  assert(audit([parcel.points],ring,true,true).gap<1e-5);
+  const coverage=audit(again.cells.map(c=>c.points),rect(10,10,500,500),true,true);
+  assert(coverage.gap+coverage.excess+coverage.beyond<1e-5)
+ }
+ const protectedSheet=open(retain(sheet.opts.changes,[source(sheet.blue,'8','SS')]));
+ assert(test(protectedSheet,rect(215,215,90,90)).errors.length)
+}
+console.log('Long shared strokes, inset and rotated RS, immutable neighbours and reopened coverage passed');

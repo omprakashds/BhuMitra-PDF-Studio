@@ -1,6 +1,7 @@
 // Rebuild logical SS parcels from the same vector edges that will be committed.
 // A shared RS arc is stored once. Each adjoining parcel walks its own closed loop.
 import {area,validLoop,length,projectPoint,edges} from './pdf-objects.js';
+import {intersection} from './linework.js';
 import {inside} from './pdf-offset.js';
 import {bounds} from './print-boundary.js';
 import {outlines} from './mauja.js';
@@ -15,6 +16,19 @@ const pointIn=(ps,p)=>inside(ps,p)&&!on(ps,p);
 const overlap=(a,b)=>audit([a],b,true,true).covered;
 const simple=ps=>ps.map(({x,y})=>({x,y}));
 
+// One PDF stroke can run across several parcels. Check that the outgoing
+// direction belongs to a face at this junction, even if its midpoint is far away.
+function follows(ps,p,q){
+ return edges({points:ps,closed:true}).some(([a,b])=>{
+  if(length(p,projectPoint(p,a,b))>1e-6)return false;
+  return [a,b].some(v=>{
+   const t=Math.min(length(p,v),length(p,q));
+   if(t<1e-6)return false;
+   return length(v,projectPoint(v,p,q))<1e-6||
+    length(q,projectPoint(q,p,v))<1e-6
+  })
+ })
+}
 export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
  const held=(opts.changes.land?.held||[]).filter(h=>h.kind==='SS'&&h.group===blue.group);
  for(const h of held)if(near(bounds(h.points),bounds(ring))&&overlap(h.points,ring)>tolerance(area(h.points)))
@@ -39,8 +53,7 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
   for(const ps of [o.points,[...o.points].reverse()]){
    const [a,b]=ps;
    if(!on(ring,a))continue;
-   const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
-   if(!outside.some(f=>on(f.points,a)&&on(f.points,mid))){
+   if(!outside.some(f=>follows(f.points,a,b))){
     errors.push('A trimmed Blue line has no closed neighbour. Review the loose end.');
    }
   }
@@ -131,4 +144,83 @@ export function neighbourRing(changes,visible,line,p){
  const local=visible.filter(o=>o.type==='line'&&!o.filled&&o.group===line.group&&nearby.some(b=>near(b,bounds(o.points))));
  const faces=outlines(local,Infinity,Infinity,true).filter(f=>on(f.points,hit));
  return faces.find(f=>pointIn(f.points,p))?.points??(faces.length===1?faces[0].points:null)
+}
+
+// A slight mismatch can leave an unlabelled collar or several wedges of the
+// same SS parcel. Replace its perimeter only if the complete local partition
+// can be proved equivalent, with exactly one surviving face per original ID.
+export function refit(opts,blue,ring,id){
+ const labels=blue.labels.filter(l=>pointIn(ring,l));
+ if(labels.length!==1||labels[0].value!==id)return;
+ const hits=blue.cells.filter(c=>pointIn(c.points,labels[0]));
+ if(hits.length!==1)return;
+ const old=hits[0],rs=bounds(ring),shared=overlap(old.points,ring);
+ if(shared<.8*Math.max(area(old.points),area(ring)))return;
+ const cells=blue.cells.filter(c=>near(c.box,old.box)||near(c.box,rs));
+ const originals=cells.map(c=>c.points),tol=tolerance(area(ring));
+ if(cells.length<2||audit(originals,null,true,true).excess>tol||
+    audit(originals,ring,true,true).gap>tol)return;
+ const ids=new Map();
+ for(const c of cells){
+  const ls=blue.labels.filter(l=>pointIn(c.points,l));
+  if(ls.length!==1||blue.labels.filter(l=>l.value===ls[0].value).length!==1)return;
+  ids.set(c,ls[0])
+ }
+ const land=opts.changes.land;
+ if([...land?.held||[],...land?.green||[]].some(h=>h.group===blue.group&&
+   (near(bounds(h.points),old.box)||near(bounds(h.points),rs))))return;
+ if(blue.lines.some(o=>near(bounds(o.points),old.box)&&(o.draw?.independent||o.bends?.length||o.rakba)))return;
+ const geometry=[],when=new Date().toISOString();
+ const zone={id:'Studio '+id,when,ring,parts:[ring],rows:[]};
+ // Clip both footprints but draw only the exact RS. The first pass discovers
+ // where outside dividers used to meet the removed SS edge.
+ blueEdit(opts,blue.group,[zone,{ring:old.points,parts:[]}],[],geometry);
+ const bridges=[],sides=edges({points:ring,closed:true});
+ for(const o of geometry){
+  if(!o.remnant||o.closed)continue;
+  for(const p of [o.points[0],o.points.at(-1)]){
+   if(!on(old.points,p)||on(ring,p)||bridges.some(([a])=>length(a,p)<1e-6))continue;
+   const center=labelPoint(ring);
+   const q=sides.flatMap(([a,b])=>[projectPoint(p,a,b),intersection(p,center,a,b)])
+    .filter(t=>t&&pointIn(old.points,{x:(p.x+t.x)/2,y:(p.y+t.y)/2}))
+    .sort((a,b)=>length(a,p)-length(b,p))[0];
+   if(!q||length(p,q)>.2*Math.min(old.box.width,old.box.height))return;
+   bridges.push([p,q])
+  }
+ }
+ geometry.length=0;
+ const {next}=blueEdit(opts,blue.group,[{...zone,bridges},{ring:old.points,parts:[]}],[],geometry);
+ const local=geometry.filter(o=>cells.some(c=>near(c.box,bounds(o.points))));
+ const faces=outlines(local,Infinity,Infinity,true);
+ const result=[],neighbours=[];
+ for(const [c,l] of ids){
+  const matches=faces.filter(f=>pointIn(f.points,l));
+  if(matches.length!==1)return;
+  const f=matches[0];
+  if(result.includes(f.points)||blue.labels.filter(t=>pointIn(f.points,t)||on(f.points,t)).length!==1)return;
+  result.push(f.points);
+  if(c===old){
+   if(Math.abs(f.size-area(ring))>tol||Math.abs(overlap(f.points,ring)-f.size)>tol)return;
+   continue
+  }
+  const before=area(c.points),after=f.size,kept=overlap(f.points,c.points);
+  if(Math.abs(before-kept-overlap(c.points,ring))>tol||
+     Math.abs(after-kept-overlap(f.points,old.points))>tol)return;
+  if(before+after-2*kept>tol)neighbours.push({from:l.value,id:l.value,position:{x:l.x,y:l.y},before,after,points:simple(f.points)})
+ }
+ const check=audit(result,null,true,true);
+ if(check.excess>tol||Math.abs(check.covered-originals.reduce((sum,ps)=>sum+area(ps),0))>tol)return;
+ for(const c of cells)if(audit(result,c.points,true,true).gap>tol)return;
+ for(const o of local){
+  if(!o.remnant||o.closed)continue;
+  for(const [a,b] of edges(o)){
+   if(![a,b].some(p=>on(old.points,p)||on(ring,p)))continue;
+   for(const [p,q] of [[a,b],[b,a]]){
+    if(!on(old.points,p)&&!on(ring,p))continue;
+    if(!result.some(ps=>follows(ps,p,q)))return
+   }
+  }
+ }
+ return {next,original:opts.changes,when,neighbours,joins:bridges.length,replaced:old.points,
+  after:local.map(o=>simple(o.closed?[...o.points,o.points[0]]:o.points))}
 }

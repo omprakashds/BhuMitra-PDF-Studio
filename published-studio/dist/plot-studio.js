@@ -6,7 +6,7 @@ import {audit} from './gis.js';
 import {union} from './plot-union.js';
 import {blueEdit,previewTrim} from './rakba-blue.js';
 import {bounds} from './print-boundary.js';
-import {reconstruct} from './neighbours.js';
+import {reconstruct,refit} from './neighbours.js';
 import {outlines} from './mauja.js';
 const eq=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
 const xy=ps=>ps.map(({x,y})=>({x,y}));
@@ -184,7 +184,18 @@ export function plan(opts,blue,ring,rows=[],parent){
  let staged;
  if(parent?.kind==='RS'&&!blue.locked){
   try{
-   staged=reconstruct(opts,blue,ring,cells,opts.allRows||rows,id,errors,notes,relocate);
+   const issues=[];
+   staged=reconstruct(opts,blue,ring,cells,opts.allRows||rows,id,issues,notes,relocate);
+   if(keepLabel&&!relocate.size&&!errors.length&&(issues.length||staged.neighbours.some(n=>n.created&&n.from===id))&&
+      issues.every(m=>m.startsWith('SS '+id+' would have an open edge')||m.startsWith('SS '+id+' would split into'))){
+    const replacement=refit(opts,blue,ring,id);
+    if(replacement){
+     staged=replacement;
+     trimmed.push(xy([...staged.replaced,staged.replaced[0]]));
+     issues.length=0
+    }
+   }
+   errors.push(...issues);
    if(staged.neighbours.filter(n=>n.relocated).length!==relocate.size)errors.push("Check displaced SS labels before applying.");
    for(const n of staged.neighbours)nearby.add(n.id);
    if(nearby.size){

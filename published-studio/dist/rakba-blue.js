@@ -138,6 +138,12 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
  // adjacent SS plots or two RS groups use the same side.
  const seen=new Set();
  for(const z of zones){
+  for(const points of z.bridges||[]){
+   z.joints.push(points[1]);
+   geometry?.push({type:'line',points,closed:false,remnant:true});
+   const copy=newStroke({},points,false,group,pen.ink,pen.width).copies[0];
+   copy.rakba={rs:z.id,when:z.when};added.push(copy)
+  }
   const joints=[...z.joints,...z.parts.flat(),...zones.filter(y=>y!==z&&touches(z.box,y.box)).flatMap(y=>[...y.joints,...y.parts.flat()])];
   for(const part of z.parts){
    const segments=[];
