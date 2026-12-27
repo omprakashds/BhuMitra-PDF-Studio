@@ -987,3 +987,13 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 /* Hide Move sheet button in current setup (kept in DOM as anchor for Draw line / Auto Select). */
 .site-shell .tool-strip .tool-move{display:none!important}
 
+/* Top bar & map search source picker: compact colour dot or sheet number only, no layer name (studio-v105) */
+.site-shell :is(.bar-find,.tool-find) .find-on{max-width:none;flex:none;order:2;margin:0;padding:0;position:relative;display:inline-flex;align-items:center;justify-content:center}
+.site-shell :is(.bar-find,.tool-find) .find-on-n{min-width:30px;height:30px;padding:0 6px;border-radius:8px;background:#e9f1ec;border:1px solid #cad8d2;color:#154c43;font:800 12.5px/1 system-ui;justify-content:center;align-items:center;gap:0;box-shadow:none}
+.site-shell :is(.bar-find,.tool-find) .find-on-n:after{display:none!important}
+.site-shell .topbar .bar-find .find-on{max-width:none}
+.site-shell .topbar .bar-find .find-on-n{min-width:34px;height:34px;border-radius:8px}
+.site-shell .bm-find-dot{display:block;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 1px #14224033}
+.site-shell .topbar .bar-find.expanded button{order:0}
+.site-shell .topbar .bar-find.expanded .find-on{order:2}
+
