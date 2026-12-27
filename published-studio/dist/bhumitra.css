@@ -984,4 +984,6 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .site-shell .compact-dock>section:first-child:has([data-id=reset]:disabled){display:none!important}
 .site-shell .compact-dock.drawing-line>section:nth-child(2){display:flex!important}
 .site-shell .compact-dock:has(>section:is([data-id=alignBar],[data-id=work],[data-id=offsetBar],[data-id=labels]):not([hidden]))>section:nth-child(2){display:flex!important}
+/* Hide Move sheet button in current setup (kept in DOM as anchor for Draw line / Auto Select). */
+.site-shell .tool-strip .tool-move{display:none!important}
 
