@@ -30,7 +30,10 @@ export async function addSheets(dest,out,base,sheets,options,groups){
    const page={bm,pageNumber:s.page,userUnit:s.pdfPage.userUnit||1,getViewport:o=>s.pdfPage.getViewport(o)};
    const ids=s.layer?s.layerIds:null;
    const mode=ids?{layers:ids}:'all';
-   const data=await write(await s.file.arrayBuffer(),page,mode,{},[],[],[],[],undefined,{flatten:true,mono:options.mono});
+   // The same PDF can appear on the map several times with different colours.
+   // Only override ink in this sheet's exported copy.
+   const sheetInk=options.original?null:s.color;
+   const data=await write(await s.file.arrayBuffer(),page,mode,{},[],[],[],[],undefined,{flatten:true,mono:options.mono,sheetInk});
    const file=await PDFDocument.load(data),p=file.getPage(0);
    const [left,bottom,right,top]=s.pdfPage.view;
    asset=await dest.embedPage(p,{left,bottom,right,top},[1,0,0,1,0,0])

@@ -34,12 +34,19 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
  if(sheets.length||groups.length){
   sel.add(new Option('Visible map · layers + sheets','map'),0);
   if(sheets.length&&!useCurrent)sel.value='map';
-  mapBox.innerHTML='<legend>Visible map</legend><div class="layer-choices"></div><small>Uses sheet position, rotation and opacity. Sheet colour filters, fade and eraser masks are excluded. Content outside the base page is clipped. Check Preview PDF.</small>';
+  mapBox.innerHTML='<legend>Visible map</legend><div class="layer-choices"></div><small>Uses sheet position, rotation, opacity and manual vector colours. Scans keep their original colours. Fade and eraser masks are excluded. Content outside the base page is clipped. Check Preview PDF.</small>';
   box.after(mapBox);
   function choice(label,value){
    const row=document.createElement('label'),input=document.createElement('input');
    input.type='checkbox';input.checked=true;
-   row.append(input,document.createTextNode(label));mapBox.querySelector('div').append(row);
+   row.append(input);
+   if(value.sheet?.kind==='pdf'&&/^#[0-9a-f]{6}$/i.test(value.sheet.color)){
+    const swatch=document.createElement('span');
+    swatch.title=value.sheet.color;
+    swatch.style.cssText='display:inline-block;width:12px;height:12px;border:1px solid #888;border-radius:50%;background:'+value.sheet.color;
+    row.append(swatch)
+   }
+   row.append(document.createTextNode(label));mapBox.querySelector('div').append(row);
    mapChecks.push({input,...value})
   }
   for(const [id,g] of groups)if(visible?visible.includes(id):g.visible!==false)choice('Base · '+(g.name||id),{id});

@@ -46,6 +46,11 @@ function same(o,sub,[a,b,c,d,e,f],vp){
   return Math.hypot(p.x-u,p.y-v)<.12
  })
 }
+function whitePaint(args){
+ const values=args.map(Number);
+ return values.length===4?values.every(v=>v===0):
+  (values.length===1||values.length===3)&&values.every(v=>v===1)
+}
 function rewrite(s,res,env,outer='base',initial={m:identity},depth=0){
  if(depth>14)throw Error('Complex nested form.');
  const props=res?.lookup(N('Properties')),forms=res?.lookup(N('XObject')),ctx=env.doc.context;
@@ -56,8 +61,8 @@ function rewrite(s,res,env,outer='base',initial={m:identity},depth=0){
   if(op==='q')stack.push({...g});
   if(op==='Q')g=stack.pop()||{...initial};
   if(op==='cm')g.m=mul(g.m,args.map(Number));
-  if(['RG','K','G','SC','SCN'].includes(op))g.stroke=ink(args);
-  if(['rg','k','g','sc','scn'].includes(op))g.fill=ink(args);
+  if(['RG','K','G','SC','SCN'].includes(op)){g.stroke=ink(args);g.whiteStroke=whitePaint(args)}
+  if(['rg','k','g','sc','scn'].includes(op)){g.fill=ink(args);g.whiteFill=whitePaint(args)}
   if(op==='BDC'||op==='BMC'){
    if(args[0]==='/OC'){
     if(env.flatten)raw=' /Span BMC ';
@@ -98,7 +103,11 @@ function rewrite(s,res,env,outer='base',initial={m:identity},depth=0){
    }
    if(op!=='n'&&!fl&&!st)raw=' n\n';
    else if(stroke&&fill&&fl!==st)raw=st?(op.startsWith('b')?' s ':' S '):' f'+(op.endsWith('*')?'*':'')+' ';
-   if(st&&!clip){
+   if(env.sheetInk&&(st||fl)&&!clip){
+    // Preserve white paper, label halos and knockout shapes.
+    const paint=(st&&!g.whiteStroke?env.sheetInk+' RG ':'')+(fl&&!g.whiteFill?env.sheetInk+' rg ':'');
+    if(paint)raw=' q '+paint+raw+' Q '
+   }else if(st&&!clip){
     const code=paintCode(ctx,res,env.styles[group],env.unit,g.m,false,env.mono);
     if(code)raw=' q '+code+raw+' Q '
    }
@@ -112,7 +121,9 @@ function rewrite(s,res,env,outer='base',initial={m:identity},depth=0){
     raw=' q 3 Tr '+raw+' Q ';if(edit.text!=='')env.labels.push(o);env.done.add(o.key);env.count++
    }else {
     env.count++;
-    const code=paintCode(ctx,res,env.styles[group],env.unit,g.m,true,env.mono);
+    const code=env.sheetInk?
+     (g.whiteStroke?'':env.sheetInk+' RG ')+(g.whiteFill?'':env.sheetInk+' rg '):
+     paintCode(ctx,res,env.styles[group],env.unit,g.m,true,env.mono);
     if(code)raw=' q '+code+raw+' Q '
    }
   }
@@ -139,7 +150,9 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
  if(layer&&!layer.size)throw Error('Select at least one PDF layer.');
  const survey=mode==='drawing'||mode==='plots'||mode.survey;
  const styles=options.original?{}:page.bm.styles||{},mono=!!options.mono;
- const env={flatten:options.flatten,styles,mono,unit:(page.userUnit||1)*(options.plan?.factor||1),doc:file,vp,color,layer,changes,objects,text:new Map(),lines:[],done:new Set(),labels:[],count:0};
+ const sheetInk=!mono&&!options.original&&/^#[0-9a-f]{6}$/i.test(options.sheetInk)?
+  [1,3,5].map(i=>num(parseInt(options.sheetInk.slice(i,i+2),16)/255)).join(' '):null;
+ const env={sheetInk,flatten:options.flatten,styles,mono,unit:(page.userUnit||1)*(options.plan?.factor||1),doc:file,vp,color,layer,changes,objects,text:new Map(),lines:[],done:new Set(),labels:[],count:0};
  const keys=Object.keys(changes);
  env.inherited=new Set(objects.filter(o=>o.inherit).map(o=>o.source));
  for(const o of objects){
@@ -150,7 +163,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
   }
  }
  if(mode==='plots'||options.blankBase)node.set(N('Contents'),ctx.obj([]));
- else if(color||layer||env.lines.length||env.text.size||mono||Object.values(styles).some(styled)){
+ else if(sheetInk||color||layer||env.lines.length||env.text.size||mono||Object.values(styles).some(styled)){
   const c=node.Contents(),streams=c instanceof PDFArray?c.asArray().map(v=>ctx.lookup(v)):c?[c]:[];
   const output=rewrite(streams.map(unpack).join('\n'),node.Resources(),env);
   if(!color&&objects.some(o=>o.inherit&&(!layer||layer.has(o.group))&&!env.done.has(o.source)))throw Error('Could not verify the edited layer.');
