@@ -843,3 +843,13 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .site-shell .compact-dock:not(.survey-active)>section:nth-child(-n+2)>button:not([data-id=save]){flex-grow:1}
  .site-shell .compact-dock.survey-active .layer-picker{flex-basis:45%}
 }
+
+/* Keep the most recent files within reach of the upload controls. */
+.control-panel .recent-fold .recent{display:flex;flex-direction:column;gap:6px;margin:0;padding:7px}
+.control-panel .recent-fold .recent-list{gap:5px;margin:0;grid-template-columns:minmax(0,1fr)}
+.control-panel .recent-list li>button:first-child{grid-template-columns:36px minmax(0,1fr);padding:5px;gap:2px 7px}
+.control-panel .recent-list :is(img,.thumb-placeholder){width:36px;height:36px}
+.control-panel .recent-list li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.control-panel .recent-list li{background:#f9fafc;border-color:var(--line)}
+.control-panel .recent-more{min-height:36px;border:1px solid var(--line);border-radius:7px;background:#eef6f5;color:#006650;font:600 13px system-ui;cursor:pointer}
+.control-panel .recent-actions{margin:0}
