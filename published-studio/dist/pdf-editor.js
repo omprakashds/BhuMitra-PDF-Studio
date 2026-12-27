@@ -29,9 +29,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  dialog.className='pdf-dock compact-dock';
  dialog.setAttribute('role','region');dialog.setAttribute('aria-label','Edit PDF layer');
  dialog.innerHTML=`
- <section><button data-id="select" title="PDF select">PDF select</button><button data-id="drawLine" aria-pressed="false" title="Draw line">Draw line</button><button data-id="newLabel" aria-pressed="false">+ Text</button><div class="layer-picker" role="group" aria-label="PDF layers"><button type="button" data-id="manage" aria-haspopup="dialog" title="Manage PDF layers">Layers</button><select data-id="layer" aria-label="Editing layer"></select></div>
+ <section><button data-id="select" title="PDF select">PDF select</button><button data-id="drawLine" aria-pressed="false" title="Draw line">Draw line</button><button data-id="newLabel" aria-label="Add text" aria-pressed="false">+ Text</button>
  <button data-id="reset">Reset object</button></section>
- <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><button data-id="cad">Modify</button><button data-id="more" aria-expanded="false" aria-controls="pdf-more" title="Line tools and advanced settings">More ▾</button><button data-id="save" title="Close editor" aria-label="Close editor">×</button><strong data-id="area">Reading PDF…</strong></section>
+ <section><button data-id="rsSS" class="apply">RS → SS</button><button data-id="studio">Plot Studio</button><button data-id="xlsMap">Excel Mapping</button><button data-id="align" aria-label="Align to red" aria-pressed="false">Align to red</button><button data-id="straight" hidden>Straighten</button><button data-id="drop" title="Remove the selected vertex and connect its neighbours">Delete point</button><button data-id="add" class="apply" disabled>Add to Plots</button><div class="layer-picker" role="group" aria-label="PDF layers"><button type="button" data-id="manage" aria-haspopup="dialog" title="Manage PDF layers">Layer</button><label class="layer-choice"><i aria-hidden="true"></i><select data-id="layer" aria-label="Editing layer"></select></label></div><button data-id="more" aria-label="More" aria-expanded="false" aria-controls="pdf-more" title="Line tools and advanced settings">More ▾</button><button data-id="save" title="Close editor" aria-label="Close editor">×</button><strong data-id="area">Reading PDF…</strong></section>
  <section data-id="drawBar" hidden><b data-id="lineLayer"></b><button class="apply" data-id="finishLine">Finish line</button><button class="apply" data-id="closeLine">Close boundary</button><button data-id="cancelLine">Cancel</button></section>
  <section data-id="penBar" hidden><b data-id="penTool">Draw</b><select data-id="penMode" aria-label="Line style"><option value="match">Match layer</option><option value="own">Independent</option></select><label>Ink <input type="color" data-id="lineInk"></label><label>Width <input type="number" min="0.01" max="10" step="any" data-id="lineWidth"> mm</label><small data-id="fallback" hidden>Default width · no stroke sampled</small></section>
  <section data-id="alignBar" hidden><label class="auto-red" title="Snap blue corners and edges during PDF drags and suggest matches in Align to red."><input data-id="autoRed" type="checkbox" checked> Auto-align</label><b data-id="alignStep" aria-live="polite"></b><button data-id="applyRed" class="apply" title="Apply and pick the next blue line (Enter)">Apply &amp; next</button><button data-id="nextRed" title="Preview the next nearby red line">Next match</button><button data-id="pickBlue">Change blue</button><button data-id="cancelRed">Done</button></section>
@@ -48,7 +48,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <label><input type="checkbox" data-id="repeat">Repeat</label><button class="apply" data-id="copy">Create copy</button><button data-id="done">Done</button></section>
  ${labelBar}
  <section data-id="entry" hidden><label>Text <input maxlength="300" data-id="text"></label><button class="apply" data-id="replace">Update text</button></section>
- <section class="cad-tools" id="pdf-more" data-id="extras" hidden><label>Pick <select data-id="mode"><option value="any">Lines & text</option><option value="line">Lines</option><option value="text">Text</option><option value="pan">Pan</option></select></label><button data-id="plots">Plots</button><select data-id="workTool" aria-label="Line tools"><option value="">Line tools</option><option>Trim</option><option>Extend</option><option>Break</option><option>Join</option><option>Repair gaps</option><option>Explode</option><option>Window</option><option>Delete</option></select><button data-id="offset" aria-pressed="false">Offset</button><details class="precision"><summary>Advanced · CAD</summary><div><button data-id="ortho" aria-pressed="false" title="Horizontal or vertical on the sheet">Ortho</button><label>CAD snap <select data-id="snap"><option>Off</option><option>Endpoint</option><option>Midpoint</option><option value="Both">End + mid</option><option>Intersection</option><option>Nearest</option><option>Perpendicular</option><option>Extension</option><option>Polar 15°</option><option>Polar 30°</option><option>Polar 45°</option><option>Polar 60°</option></select></label>
+ <section class="cad-tools" id="pdf-more" data-id="extras" hidden><label>Pick <select data-id="mode"><option value="any">Lines & text</option><option value="line">Lines</option><option value="text">Text</option><option value="pan">Pan</option></select></label><button data-id="plots">Plots</button><select data-id="workTool" aria-label="Line tools"><option value="">Line tools</option><option data-id="cad" disabled>Modify</option><option>Trim</option><option>Extend</option><option>Break</option><option>Join</option><option>Repair gaps</option><option>Explode</option><option>Window</option><option>Delete</option></select><button data-id="offset" aria-pressed="false">Offset</button><details class="precision"><summary>Advanced · CAD</summary><div><button data-id="ortho" aria-pressed="false" title="Horizontal or vertical on the sheet">Ortho</button><label>CAD snap <select data-id="snap"><option>Off</option><option>Endpoint</option><option>Midpoint</option><option value="Both">End + mid</option><option>Intersection</option><option>Nearest</option><option>Perpendicular</option><option>Extension</option><option>Polar 15°</option><option>Polar 30°</option><option>Polar 45°</option><option>Polar 60°</option></select></label>
  <label>Length <input data-id="length" aria-label="Exact length" placeholder="Free" inputmode="decimal" size="6"></label>
  <select data-id="units" aria-label="Exact length unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
  <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></div></details></section>
@@ -206,6 +206,11 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  }
  let repairDraft;
  $('workTool').onchange=async()=>{
+  if(tool()==='Modify'){
+   $('workTool').value='';
+   if(!locked()&&!busy){showExtras(false);modifySelection()}
+   return
+  }
   if(tool()!=='Repair gaps')return startWork();
   $('workTool').value='';
   if(busy||closed||drag||sketch||labels.active()||!native){clearWork(true);hint('Finish the active tool and choose PDF select first.');return}
@@ -333,7 +338,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  $('fit').onclick=()=>live().focusObject();
  dialog.gis=()=>({lines:busy?null:objects.filter(o=>o.type==='line'),group:$('layer').value,ring:native&&ring&&validLoop(ring)?ring:null,polys:objects.filter(o=>o.group===$('layer').value&&o.type==='line'&&o.closed).map(o=>o.points)});
  dialog.reference=()=>native&&ring&&validLoop(ring)?{pixels:area(ring),plotName:'PDF · '+$('layer').selectedOptions[0]?.textContent+' · selected boundary'}:null;
- $('cad').onclick=()=>{
+ function modifySelection(){
   if(!selection||selection.type!=='line'||busy)return;
   const source=selection;
   modify(source,objects,edgeIndex,vertex,live().scale,$('units'),vp,format,({paths,copies})=>{
@@ -692,6 +697,11 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   live().setPdfBoundary(native&&!$('add').disabled);
  };
  function filter(){
+  const layer=$('layer'),group=layer.value;
+  const {ink}=layerPen(bm,group,names.get(group)||'',objects);
+  layer.parentElement.style.setProperty('--active-ink',ink);
+  layer.title=layer.selectedOptions[0]?.textContent||'Editing layer';
+  layer.parentElement.classList.toggle('is-locked',locked());
   pdfTargets=targets(objects.filter(o=>o.group===$('layer').value));
   visible=objects.filter(o=>o.group===$('layer').value&&($('mode').value==='any'||$('mode').value===o.type))
  }

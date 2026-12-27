@@ -36,6 +36,10 @@ assert.ok(ids.has('align')&&ids.has('labelAlign'));
 
 // The active layer and the manager must be available before opening More.
 const dock=readFileSync('dist/pdf-editor.js','utf8');
-const primary=dock.slice(dock.indexOf('dialog.innerHTML='),dock.indexOf('</section>'));
+const primary=dock.slice(dock.indexOf('dialog.innerHTML='),dock.indexOf('<section data-id="drawBar"'));
 assert.match(primary,/class="layer-picker".*data-id="manage".*data-id="layer"/);
 assert.match(dock,/\$\('manage'\)\.onclick=.*dialog\.manageLayers\(\)/);
+
+assert.doesNotMatch(primary,/>Modify</);
+assert.match(dock,/<option data-id="cad" disabled>Modify/);
+assert.match(dock,/setProperty\('--active-ink',ink\)/);

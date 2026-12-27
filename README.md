@@ -21,7 +21,7 @@ Vector artwork stays sharp when enlarged. Scanned pages retain their source reso
 
 Tap the magnifying glass to search by plot number. Submit to return to the map, or press Escape to close search. The last number stays in the field.
 
-**Setup** keeps your sections open or closed as you choose while editing. Below **Map files**, **Recent projects** shows the three most recently saved projects. Choose **Show more** for older projects and **Show fewer** to return to three. On phones the PDF toolbar is above the bottom navigation. Choose the active layer directly beside **Layers**. Tap **Layers** for visibility, locking, opacity and print settings. In a narrow workspace, open **More** for RS → SS, Plot Studio and Excel Mapping. Choose the expand icon to hide the panel navigation and tap it again to restore it.
+**Setup** keeps your sections open or closed as you choose while editing. Below **Map files**, **Recent projects** shows the three most recently saved projects. Choose **Show more** for older projects and **Show fewer** to return to three. On phones the PDF toolbar is above the bottom navigation. The coloured dot beside **Layer** shows the active editing ink. Tap the dot to change layer or **Layer** for visibility, locking, opacity and print settings. In a narrow workspace, open **More** for RS → SS, Plot Studio and Excel Mapping. Choose the expand icon to hide the panel navigation and tap it again to restore it.
 
 Use **View options** for labels, pointer and overview settings. In **Align to red**, tap a blue edge, review its match, then apply or choose **Done** to exit. Turn off **Auto-align** to pick the red reference manually.
 
@@ -30,7 +30,7 @@ Use **View options** for labels, pointer and overview settings. In **Align to re
 | Task | Where to find it |
 | --- | --- |
 | Adjust a boundary | In **Edit PDF**, drag a corner to move it or a midpoint to create two straight segments. **Delete point** reconnects the adjacent vertices. |
-| Edit linework | Use **Draw line** or open **More** for **Line tools**, **Offset** and the selection filter. Expand **Advanced · CAD** for Ortho, snapping and exact length. |
+| Edit linework | Use **Draw line** or open **More** for **Line tools** (including **Modify** for selected lines), **Offset** and the selection filter. Expand **Advanced · CAD** for Ortho, snapping and exact length. |
 | Compare surveys | Use **RS → SS** to compare older Red boundaries with current Blue plots. Open **Align to red** to reveal **Auto-align**. |
 | Retain or merge plots | In **Plot Studio**, review the selected outlines and proposed numbering before confirming. |
 | Divide a plot | Select a plot and open **Batwara** from the map tools. Review the proposed pieces before applying. |

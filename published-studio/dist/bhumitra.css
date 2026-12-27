@@ -832,16 +832,29 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
  .map-panel:has(.compact-dock)>:is(.map-body,.map-actions,.map-footer){grid-column:1/-1}
 }
 
-/* Keep layer management and the active editing layer together, outside More. */
+/* The active layer belongs to the main editing row, even on phones. */
 .compact-dock .layer-picker{display:flex;align-items:stretch;min-width:0}
-.site-shell .compact-dock .layer-picker button{min-width:60px;border-radius:7px 0 0 7px;border-right:0}
-.site-shell .compact-dock .layer-picker select{min-width:0;border-radius:0 7px 7px;font-weight:600}
+.site-shell .compact-dock .layer-picker button{border-radius:7px 0 0 7px;border-right:0}
+.site-shell .compact-dock .layer-picker .layer-choice{position:relative;display:flex;min-width:0}
+.layer-choice i{position:absolute;left:7px;width:13px;height:13px;border-radius:50%;background:var(--active-ink,#999);box-shadow:0 0 0 1px #12214540;pointer-events:none}
+.site-shell .compact-dock .layer-choice [data-id=layer]{border-radius:0 7px 7px 0;padding-left:26px;min-width:0;font-weight:600;max-width:126px}
 @container map (max-width:575px){
- .site-shell .compact-dock .layer-picker{order:-2;flex:1 1 calc(100% - 46px)}
- .site-shell .compact-dock .layer-picker select{flex:1;max-width:none}
- .site-shell .compact-dock [data-id=save]{order:-1}
- .site-shell .compact-dock:not(.survey-active)>section:nth-child(-n+2)>button:not([data-id=save]){flex-grow:1}
- .site-shell .compact-dock.survey-active .layer-picker{flex-basis:45%}
+ .site-shell .map-panel .compact-dock button:is([data-id=select],[data-id=drawLine],[data-id=newLabel],[data-id=align],[data-id=more]){font-size:0;min-width:36px;padding:3px;flex:1 0 auto}
+ .site-shell .map-panel .compact-dock button:is([data-id=select],[data-id=drawLine],[data-id=newLabel],[data-id=align],[data-id=more]):after{font-size:12px}
+ .site-shell .map-panel .compact-dock [data-id=select]:after{content:"PDF"}
+ .site-shell .map-panel .compact-dock [data-id=drawLine]:after{content:"Draw"}
+ .site-shell .map-panel .compact-dock [data-id=newLabel]:after{content:"Text"}
+ .site-shell .map-panel .compact-dock [data-id=align]:after{content:"Align"}
+ .site-shell .map-panel .compact-dock [data-id=more]:after{content:"•••"}
+ .site-shell .map-panel .compact-dock [data-id=manage]{padding:3px 5px}
+ .site-shell .map-panel .compact-dock .layer-choice [data-id=layer]{width:42px;padding:0;font-size:16px;color:transparent;appearance:none}
+ .site-shell .compact-dock .layer-choice option{color:#242550}
+ .layer-choice:after{content:"";position:absolute;right:7px;width:6px;height:6px;border:solid #27265c;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);pointer-events:none}
+ .layer-choice.is-locked:after{content:"🔒";font-size:10px;border:0;width:auto;height:auto;transform:none}
+ .site-shell .compact-dock :is([data-id=add],[data-id=drop],[data-id=straight],[data-id=reset]){order:1}
+}
+@container map (min-width:430px) and (max-width:575px){
+ .site-shell .map-panel .compact-dock .layer-choice [data-id=layer]{width:103px;color:var(--indigo);padding:0 20px 0 25px;font-size:12px}
 }
 
 /* Keep the most recent files within reach of the upload controls. */
@@ -853,3 +866,9 @@ dialog.xs-scale{width:min(840px,96vw);max-width:96vw;max-height:94dvh;overflow:a
 .control-panel .recent-list li{background:#f9fafc;border-color:var(--line)}
 .control-panel .recent-more{min-height:36px;border:1px solid var(--line);border-radius:7px;background:#eef6f5;color:#006650;font:600 13px system-ui;cursor:pointer}
 .control-panel .recent-actions{margin:0}
+@container map (max-width:350px){
+ .site-shell .map-panel .pdf-dock.compact-dock{gap:2px;padding-inline:2px}
+ .site-shell .map-panel .compact-dock button:is([data-id=select],[data-id=drawLine],[data-id=newLabel],[data-id=align],[data-id=more]){flex-basis:36px;padding-inline:0}
+ .site-shell .map-panel .compact-dock button:is([data-id=select],[data-id=drawLine],[data-id=newLabel],[data-id=align]):after{font-size:11px}
+ .site-shell .map-panel .compact-dock [data-id=manage]{padding-inline:3px}
+}

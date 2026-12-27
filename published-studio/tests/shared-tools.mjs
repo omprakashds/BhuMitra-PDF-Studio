@@ -18,7 +18,7 @@ function run({plots=[],open=null,ring=box,native=true,locked=false}={}){
   select:()=>{},survey:()=>out.push('survey'),hint:()=>{},V:true,gm:false,Q:null,Dv:()=>{},_m:()=>out.push('divide'),W:()=>{},n:x=>x,
   J:{plots,openPlotId:open},lg:p=>area(p.points),Vd:null,zu:1,Ln:{},knownArea:({refs})=>out.push(refs[0]?.pixels)
  });
- vm.runInContext(section(editor,'dialog.reference=','$(\'cad\').onclick')+section(editor,'dialog.prepareBatwara=','watch(stage,\'pointerdown\'')+';const '+section(page,'Ky=()=>{',';(0,I.useEffect)')+';const '+section(page,'Iv=()=>{if(V){',',Lv={point:')+';Ky();Iv()',ctx);
+ vm.runInContext(section(editor,'dialog.reference=','function modifySelection()')+section(editor,'dialog.prepareBatwara=','watch(stage,\'pointerdown\'')+';const '+section(page,'Ky=()=>{',';(0,I.useEffect)')+';const '+section(page,'Iv=()=>{if(V){',',Lv={point:')+';Ky();Iv()',ctx);
  return out
 }
 assert.deepEqual(run(),[20,'add','survey','divide']);
