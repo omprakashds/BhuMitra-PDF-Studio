@@ -28,15 +28,34 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
  if(checks.length&&(configured||useCurrent||checks.some(c=>!c.checked)))sel.value='layers';
  else if(hasPlots)sel.value='drawing';
  survey.checked=!!hasPlots&&(!useCurrent||window.__mauzaAreas?.some(p=>page.bm.pens?.['draw/'+p.id]?.group===current&&!page.bm.pens['draw/'+p.id].reference)||page.bm.pens?.['cut/'+window.__mauzaBatwara?.id]?.group===current&&!!current);
+ const sheets=(live?.()?.sheets||[]).filter(s=>s.visible&&s.opacity!==0&&s.kind!=='tiles');
+ const mapBox=document.createElement('fieldset'),mapChecks=[];
+ mapBox.hidden=true;
+ if(sheets.length||groups.length){
+  sel.add(new Option('Visible map · layers + sheets','map'),0);
+  if(sheets.length&&!useCurrent)sel.value='map';
+  mapBox.innerHTML='<legend>Visible map</legend><div class="layer-choices"></div><small>Uses sheet position, rotation and opacity. Sheet colour filters, fade and eraser masks are excluded. Content outside the base page is clipped. Check Preview PDF.</small>';
+  box.after(mapBox);
+  function choice(label,value){
+   const row=document.createElement('label'),input=document.createElement('input');
+   input.type='checkbox';input.checked=true;
+   row.append(input,document.createTextNode(label));mapBox.querySelector('div').append(row);
+   mapChecks.push({input,...value})
+  }
+  for(const [id,g] of groups)if(visible?visible.includes(id):g.visible!==false)choice('Base · '+(g.name||id),{id});
+  if(!groups.length)choice('Base PDF',{base:true});
+  sheets.forEach((s,i)=>choice('Sheet '+(i+1)+' · '+s.name+(s.layer?' (copied layer)':''),{sheet:s}))
+ }
  const controls=printControls(dialog,mm,save,exportPdf,{page,live,ring});
  const toggle=()=>{
+  mapBox.hidden=sel.value!=='map';
   box.hidden=sel.value!=='layers';
   lines.parentElement.hidden=!(['plots','drawing'].includes(sel.value)||!box.hidden&&survey.checked);
   const n=checks.filter(c=>c.checked).length;
   save.disabled=!box.hidden&&!n;
   box.querySelector('legend').textContent='Print '+n+' of '+checks.length+' PDF layers';controls.update();
  };
- sel.onchange=box.onchange=toggle;toggle();
+ sel.onchange=box.onchange=mapBox.onchange=toggle;toggle();
  cancel.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
  save.onclick=()=>exportPdf(false);
  async function exportPdf(preview){
@@ -45,6 +64,7 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
   try{
    const options=controls.read();
    const {write}=await import('./vector.js'),objects=[];
+   if(sel.value==='map'&&mapChecks.every(x=>!x.input.checked))throw Error('Choose a layer or sheet.');
    if(Object.keys(changes).some(k=>k!=='labels')){
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),vp=page.getViewport({scale:page.bm.scale});
     canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);ctx.bmEdits=renderer(changes,objects);
@@ -53,7 +73,17 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
    const plots=surveyLines(window.__mauzaAreas||[],window.__mauzaBatwara,page.bm);
    const marks=window.__mauzaMeasure;
    const measures=dialog.querySelector('#lines').checked?(marks?.measures||[]).map((v,i)=>({...v,label:marks.labels[i]})):[];
-   const data=await write(await doc.getData(),page,sel.value==='layers'?{layers:checks.filter(c=>c.checked).map(c=>c.value),survey:survey.checked}:sel.value,changes,objects,plots,window.studioErase||[],measures,undefined,options);
+   let mode=sel.value;
+   if(mode==='map'){
+    const picked=mapChecks.filter(x=>x.input.checked);
+    if(!picked.length)throw Error('Choose a visible layer or sheet.');
+    options.sheets=picked.filter(x=>x.sheet).map(x=>x.sheet);
+    const layers=picked.filter(x=>x.id).map(x=>x.id);
+    options.blankBase=!layers.length&&!picked.some(x=>x.base);
+    options.map=true;
+    mode=layers.length?{layers}:'all'
+   }
+   const data=await write(await doc.getData(),page,sel.value==='layers'?{layers:checks.filter(c=>c.checked).map(c=>c.value),survey:survey.checked}:mode,changes,objects,plots,window.studioErase||[],measures,undefined,options);
    if(preview){await previewPage(data);msg.textContent='';return}
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));a.download='BhuMitra-'+page.pageNumber+'-'+(options.plan.boundary?'detail-':'')+(options.plan.target?'1-'+options.plan.target+'-':'')+(sel.value==='layers'?checks.filter(c=>c.checked).map(c=>c.parentElement.textContent).join('-').slice(0,80):sel.selectedOptions[0].text).replace(/[^a-z0-9ऀ-ॿ]+/gi,'-')+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);dialog.close()
   }catch(err){msg.textContent=err.message+' No image conversion was performed.'}finally{toggle()}

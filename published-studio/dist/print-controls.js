@@ -7,7 +7,7 @@ export function printControls(dialog,mm,save,exportPdf,{page,live,ring}){
  <label>Orientation<select><option>Auto</option><option>Portrait</option><option>Landscape</option></select></label>
  <label>Margin mm<input type="number" min="0" max="100" value="0"></label></div>
  <div hidden><label>Width mm<input type="number" value="841"></label><label>Height mm<input type="number" value="1189"></label></div>
- <label>Scale<select><option value="original">Actual size · 100%</option><option value="1000">1:1000 · 1 cm = 10 m</option><option value="4000">1:4000 · 1 cm = 40 m</option><option value="fit">Fit to paper · changes map scale</option></select></label>
+ <label>Scale<select><option value="original">Actual size · 100%</option><option value="1000">1:1000 · 1 cm = 10 m</option><option value="4000">1:4000 · 1 cm = 40 m</option><option value="custom">Custom scale…</option><option value="fit">Fit to paper · changes map scale</option></select></label>
  <strong></strong><label><input type="checkbox"> Black lines and text</label><label><input type="checkbox"> Use original layer styles</label>`;
  dialog.querySelector('output').before(el);
  const [paper,orientation,fit]=el.querySelectorAll('select'),[margin,width,height,mono,original]=el.querySelectorAll('input'),info=el.querySelector('strong');
@@ -24,7 +24,10 @@ export function printControls(dialog,mm,save,exportPdf,{page,live,ring}){
  if(map?.unverified)origin.classList.add('verify');
  fit.parentElement.after(detail);
  let points=null,kind='';
- const target=()=>Number(fit.value)||0;
+ const custom=document.createElement('label');
+ custom.innerHTML='Print scale 1:<input type="number" min="1" step="any" placeholder="e.g. 2000">';
+ fit.parentElement.after(custom);
+ const target=()=>fit.value==='custom'?custom.firstElementChild.valueAsNumber:Number(fit.value)||0;
  const describe=ps=>{
   try{
    const {mm:span}=boundaryInfo(ps,page),r=source.valueAsNumber,t=target();
@@ -48,16 +51,18 @@ export function printControls(dialog,mm,save,exportPdf,{page,live,ring}){
  const read=()=>({mono:mono.checked,original:original.checked,plan:layout(mm,{paper:paper.value,margin:margin.valueAsNumber,target:target(),source:source.valueAsNumber,border:border.checked,boundary:points?boundaryInfo(points,page):null,fit:fit.value==="fit",custom:[width.valueAsNumber,height.valueAsNumber],orientation:orientation.value})});
  const update=()=>{
   el.children[1].hidden=paper.value!=='Custom';orientation.disabled=['Custom','Original'].includes(paper.value);
+  custom.hidden=fit.value!=='custom';
   origin.hidden=!target();border.parentElement.hidden=reset.hidden=!points;
   summary.textContent=points?kind+' · '+describe(points)+' · Outside content is clipped, not redacted.':'Full sheet · Choose a boundary for a detailed map.';
   let valid=true;
   try{
+   if(!custom.hidden&&!(target()>=1))throw Error('Enter a positive print scale denominator.');
    const {plan}=read(),k=plan.factor,changed=Math.abs(k-1)>1e-7;
    info.classList.toggle('warn',changed&&!target());
    info.textContent=plan.size.map(v=>+v.toFixed(2)).join(' × ')+' mm · '+(k*100).toFixed(3)+'% · '+(target()?'Print scale 1:'+target()+' · '+plan.size.map(x=>+((x-2*margin.valueAsNumber)*target()/1000).toFixed(1)).join(' × ')+' m capacity':changed?'Scale changes. Divide the original scale denominator by '+k.toFixed(6)+'.':'Map scale preserved.')
   }catch(e){valid=false;info.classList.add('warn');info.textContent=e.message}
-  const field=dialog.querySelector('fieldset');
-  save.disabled=preview.disabled=!valid||(!field.hidden&&!field.querySelector('.layer-choices input:checked'))
+  const field=dialog.querySelector('fieldset:not([hidden])');
+  save.disabled=preview.disabled=!valid||(!!field&&!field.querySelector('.layer-choices input:checked'))
  };
  el.oninput=update;el.onchange=update;preview.onclick=()=>exportPdf(true);
  return {read,update,preview}

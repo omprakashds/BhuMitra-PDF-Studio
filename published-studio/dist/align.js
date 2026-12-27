@@ -1,3 +1,4 @@
+import {intersection} from './linework.js';
 import {sharedSide,applySide,localLines} from './shared-side.js';
 export {localLines};
 import {edges,length,nodeId,projectPoint,area} from './pdf-objects.js';
@@ -155,11 +156,21 @@ export function redPoint(p,lines,r,previous){
   const key=nodeId(point),score=dist-r*((held?.24:0)+(corner?.28:0));
   if(!options.has(key)||score<options.get(key).score)options.set(key,{point,target,corner,score,held})
  }
+ const close=[];
  for(const l of localLines(lines,p,r*1.35)){
   const q=projectPoint(p,l.a,l.b);
   if(length(p,q)>r*1.35)continue;
   const end=length(q,l.a)<length(q,l.b)?l.a:l.b;
   add(l,end,true);
+  // Red crossings are often exported as unbroken strokes without a vertex.
+  if(close.length<32){
+   for(const other of close){
+    if(other.o?.group!==l.o?.group)continue;
+    const hit=intersection(l.a,l.b,other.a,other.b);
+    if(hit&&length(hit,p)<r*.55)add(l,{x:hit.x,y:hit.y},true)
+   }
+   close.push(l)
+  }
   if(length(q,end)>r*.25||length(p,end)>r)add(l,q,false)
  }
  const [best,next]=[...options.values()].sort((a,b)=>a.score-b.score);

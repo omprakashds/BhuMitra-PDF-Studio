@@ -126,6 +126,8 @@
  "/tesseract/lang/hin.traineddata.gz",
  "/tesseract/tesseract-core-simd-lstm.wasm.js",
  "/tesseract/worker.min.js",
+ "/map-export.js",
+ "/plot-pdf.js",
  "/vector.js",
  "/writer-licenses.txt",
  "/worked.js",

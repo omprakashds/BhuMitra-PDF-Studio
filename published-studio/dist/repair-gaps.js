@@ -1,7 +1,7 @@
 import {protectedPath} from './plot-studio.js';
 import {edges,length,projectPoint} from './pdf-objects.js';
 import {localLines} from './shared-side.js';
-import {intersection} from './linework.js';
+import {intersection,replacePaths} from './linework.js';
 import {canShift} from './gis.js';
 import {outlines} from './mauja.js';
 import {newStroke} from './drawn-line.js';
@@ -16,6 +16,34 @@ const intervals=points=>edges({points,closed:false});
 const meets=(a,b,c,d)=>intersection(a,b,c,d)||near(a,c,d)||near(b,c,d)||near(c,a,b)||near(d,a,b);
 function movable(o){
  return !o.filled&&!o.bends?.length&&!o.draw?.independent&&!o.rakba&&(!o.source||o.linked)
+}
+// Only remove a duplicate interval when an earlier stroke on the same
+// layer already draws its entire length. Never dissolve closed parcels.
+function overlaps(spans,factor,bm,group){
+ const results=[],order=new Map(spans.map((s,i)=>[s,i]));
+ for(const s of spans){
+  const {a,b,o,size}=s;
+  if(!o.key||o.closed||o.points.length!==2||!movable(o)||protectedPath(bm,group,[a,b]))continue;
+  const u=unit(a,b),mid=ray(a,u,size/2),ranges=[];
+  for(const t of localLines(spans,mid,size/2+eps)){
+   if(order.get(t)>=order.get(s)||!movable(t.o)||o.ink!==t.o.ink||o.mm!==t.o.mm||o.draw?.width!==t.o.draw?.width)continue;
+   const along=p=>(p.x-a.x)*u.x+(p.y-a.y)*u.y;
+   if([t.a,t.b].some(p=>length(p,ray(a,u,along(p)))>1e-7))continue;
+   const lo=Math.max(0,Math.min(along(t.a),along(t.b))),hi=Math.min(size,Math.max(along(t.a),along(t.b)));
+   if(hi-lo>eps)ranges.push([lo,hi])
+  }
+  if(!ranges.length)continue;
+  ranges.sort((a,b)=>a[0]-b[0]);
+  const lo=ranges[0][0];let hi=ranges[0][1];
+  if(ranges.some(([l,h])=>{if(l>hi+1e-8)return true;hi=Math.max(hi,h);return false}))continue;
+  const points=[ray(a,u,lo),ray(a,u,hi)],keep=[];
+  if(lo>1e-8)keep.push([a,points[0]]);
+  if(size-hi>1e-8)keep.push([points[1],b]);
+  if(keep.some(([p,q])=>length(p,q)<eps)||keep.length&&!o.m?.inverse)continue;
+  if(!canShift(bm,[a,b],[],false)||!canShift(bm,[],points,false))continue;
+  results.push({source:o,kind:'Duplicate overlap',keep,points,distance:hi-lo,mm:(hi-lo)/factor})
+ }
+ return results
 }
 export function scanGaps({objects,refs,group,bm,page,vp},mm){
  if(!Number.isFinite(mm)||mm<.01||mm>2)throw Error('Choose a gap from 0.01 to 2 mm on paper.');
@@ -84,21 +112,26 @@ export function scanGaps({objects,refs,group,bm,page,vp},mm){
    localLines(segments,a,radius+eps).some(s=>s.r!==item&&meets(a,b,s.a,s.b)))
  }
  const candidates=found.filter(x=>!x.conflict).sort((a,b)=>a.distance-b.distance);
+ candidates.push(...overlaps(spans,factor,bm,group));
  return {candidates,held:found.length-candidates.length,spans,lines:lines.filter(o=>!o.filled),factor}
 }
 export function reconstruct(scan,vp,chosen){
- const extras=chosen.map(r=>({points:r.points,type:'line',closed:false}));
+ const extras=chosen.filter(r=>!r.keep).map(r=>({points:r.points,type:'line',closed:false}));
  return outlines([...scan.lines,...extras],vp.width,vp.height,true)
 }
 export function repairChanges({bm,group,changes,names},chosen){
  if(!chosen.length||bm.styles?.[group]?.lock)throw Error('Choose repairs on an unlocked layer.');
- const copies=[...(changes.copies||[])];
+ let next=changes;
  for(const r of chosen){
   if(r.source.group!==group||protectedPath(bm,group,r.points)||r.conflict||!canShift(bm,[],r.points,false))throw Error('Recheck the proposed connections and locks.');
+  if(r.keep){
+   next=replacePaths(next,[r.source],r.keep.map(points=>({points,closed:false})));
+   continue
+  }
   const pen=layerPen(bm,group,names.get(group),[],r.source);
-  copies.push(newStroke({},r.points,false,group,pen.ink,pen.width).copies[0])
+  next=newStroke(next,r.points,false,group,pen.ink,pen.width)
  }
- return {...changes,copies}
+ return next
 }
 
 export function repairDialog(config){
@@ -107,14 +140,14 @@ export function repairDialog(config){
  if(!groups.length)throw Error('Show a blue vector layer in Layers to repair gaps.');
  const dialog=document.createElement('dialog');
  dialog.className='studio-dialog xm gap-review';
- dialog.innerHTML=`<header><div><small>LINE TOOLS</small><h2>Repair gaps</h2></div><button data-r="close">Cancel</button></header>
- <p>Join loose blue ends with editable vector lines. Check each connection for roads or intentional openings before applying.</p>
+ dialog.innerHTML=`<header><div><small>LINE TOOLS</small><h2>Gaps &amp; overlaps</h2></div><button data-r="close">Cancel</button></header>
+ <p>Close loose Blue ends or trim duplicate straight strokes. Keep roads and intentional openings clear.</p>
  <div class="xm-line"><label>Blue layer <select data-r="layer"></select></label><label>Maximum gap on paper (mm) <input data-r="mm" type="number" min="0.01" max="2" step="0.01" value="0.25"></label><button data-r="scan">Scan layer</button></div>
  <output role="status" data-r="status"></output>
- <section data-r="panel" hidden><div><div class="xm-line"><label><input type="checkbox" data-r="all"> Select all</label><select data-r="kind" aria-label="Repair type"><option value="">All types</option><option>Straight gap</option><option>Open corner</option><option>T junction</option></select></div>
+ <section data-r="panel" hidden><div><div class="xm-line"><label><input type="checkbox" data-r="all"> Select all</label><select data-r="kind" aria-label="Repair type"><option value="">All types</option><option>Straight gap</option><option>Open corner</option><option>T junction</option><option>Duplicate overlap</option></select></div>
  <div data-r="list"></div></div><div><canvas width="940" height="560" aria-label="Close-up of the proposed connection"></canvas>
  <div class="xm-line"><strong data-r="detail"></strong><button data-r="show">Show on map</button></div>
- <p>Blue shows existing lines. Green shows the proposed connection. The circles mark its ends.</p></div></section>
+ <p>Blue shows existing lines. Green joins a gap. Orange removes a duplicate while keeping one shared edge. The circles mark its ends.</p></div></section>
  <footer><span data-r="count"></span><button class="primary" data-r="apply" disabled>Apply selected</button></footer>`;
  const $=k=>dialog.querySelector('[data-r="'+k+'"]');
  for(const id of groups)$('layer').add(new Option((names.get(id)||id)+(bm.styles?.[id]?.lock?' · locked':''),id));
@@ -136,7 +169,7 @@ export function repairDialog(config){
    ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke()
   }
   for(const e of localLines(scan.spans,p,r*1.2))line([e.a,e.b],'#2159b5',6);
-  line(item.points,'#008163',8);
+  line(item.points,item.keep?'#ce5418':'#008163',8);
   for(const v of [a,b]){
    ctx.beginPath();ctx.arc(x(v),y(v),10,0,Math.PI*2);ctx.fillStyle='white';ctx.fill();ctx.lineWidth=4;ctx.stroke()
   }
@@ -186,6 +219,8 @@ export function repairDialog(config){
    scan=scanGaps(config,$('mm').valueAsNumber);
    const n=scan.candidates.length;
    $('status').textContent=n+' proposed · '+scan.held+' ambiguous or crossing options skipped.'+(n?'':' No suitable loose ends within this distance.');
+   const ratio=scale*scan.factor*1000;
+   $('status').textContent+=' '+(scale>0?'Scale 1:'+Number(ratio.toFixed(3))+' · gap limit '+(ratio*$('mm').valueAsNumber/1000).toFixed(3)+' m':'Scale unverified · paper distances only. Calibrate before using ground measurements.');
    if(!n)return;
    base=reconstruct(scan,vp,[]).length;
    scan.candidates.forEach((r,i)=>r.id=i+1);

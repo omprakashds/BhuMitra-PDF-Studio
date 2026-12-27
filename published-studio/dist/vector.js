@@ -149,7 +149,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
    env.text.get(o.group).push(o)
   }
  }
- if(mode==='plots')node.set(N('Contents'),ctx.obj([]));
+ if(mode==='plots'||options.blankBase)node.set(N('Contents'),ctx.obj([]));
  else if(color||layer||env.lines.length||env.text.size||mono||Object.values(styles).some(styled)){
   const c=node.Contents(),streams=c instanceof PDFArray?c.asArray().map(v=>ctx.lookup(v)):c?[c]:[];
   const output=rewrite(streams.map(unpack).join('\n'),node.Resources(),env);
@@ -158,7 +158,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
   node.set(N('Contents'),ctx.register(ctx.flateStream(bytes(output))))
  }
  // Write native PDF strokes in the source layer before copying the page.
- const drawings=mode==='plots'?[]:drawnObjects(changes);
+ const drawings=mode==='plots'||options.blankBase?[]:drawnObjects(changes);
  if(survey)for(const q of plots)if(q.draw&&q.points.length>1&&(!q.draw.reference||mode==='plots')){
   drawings.push({...q,group:q.draw.group})
  }
@@ -190,7 +190,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
   }
  }
  const printed=(changes.labels||[]).filter(l=>{
-  if(mode==='plots'||layer&&!layer.has(l.group))return false;
+  if(options.blankBase||mode==='plots'||layer&&!layer.has(l.group))return false;
   if(!color)return true;
   const [r,g,b]=[1,3,5].map(i=>parseInt(l.color.slice(i,i+2),16));
   return color==='red'?r>Math.max(g,b)+20:b>Math.max(g,r)+20
@@ -206,15 +206,21 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
  });
  if(printed.length){await printLabels(file,p,printed.map(l=>({...l,group:env.flatten?'base':l.group,color:mono?'#000000':l.color,opacity:styles[l.group]?.opacity})),vp,page.bm,fontLoader);env.count+=printed.length}
  if(color||layer||mode==='plots')node.delete(N('Annots'));
+ // Keep only printed groups in the viewer layer list, even though PDF
+ // resources may still reference unused source groups after filtering.
+ const hidden=N('BhuMitraOmitFromMap');
+ if(options.map)for(const [ref,obj] of ctx.enumerateIndirectObjects()){
+  if(obj.get?.(N('Type'))===N('OCG')&&(options.blankBase||layer&&!layer.has(id(ref))))obj.set(hidden,N('Yes'))
+ }
  const dest=await PDFDocument.create(),[out]=await dest.copyPages(file,[page.pageNumber-1]);dest.addPage(out);
- const groups=dest.context.enumerateIndirectObjects().filter(([,obj])=>obj.get?.(N('Type'))===N('OCG')).map(([ref])=>ref);
- if(groups.length)dest.catalog.set(N('OCProperties'),dest.context.obj({OCGs:groups,D:{Order:groups,ON:groups}}));
+ const groups=dest.context.enumerateIndirectObjects().filter(([,obj])=>obj.get?.(N('Type'))===N('OCG')&&!(options.map&&obj.has(hidden))).map(([ref])=>ref);
+
  const pos=p=>vp.convertToPdfPoint(p.x,p.y),factor=1/(page.bm.scale*page.userUnit);
  for(const o of env.labels){
   const [x,y]=pos(o.points[0]),[u,v]=pos(o.points[1]),h=/^#[a-f0-9]{6}$/i.test(o.color)?o.color:'#111111';
   out.drawText(o.text,{x,y,size:o.h*factor,rotate:degrees(Math.atan2(v-y,u-x)*180/Math.PI),color:rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255))})
  }
- if(mode!=='plots'&&!layer&&!color){
+ if(!options.blankBase&&mode!=='plots'&&!layer&&!color){
   for(const {x,y,width:w,height:h,keep,strength} of masks){
    const box=(a,b,c,d)=>{
     if(c<=0||d<=0)return;
@@ -240,6 +246,11 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
   if(label)out.drawText(label,{x,y:y+3/page.userUnit,size:9/page.userUnit,color})
  }
  if((layer||color||mode==='plots')&&!env.count)throw Error('No matching content. Choose another layer or the full page.');
+ if(options.sheets?.length){
+  const {addSheets}=await import('./map-export.js');
+  await addSheets(dest,out,vp,options.sheets,options,groups)
+ }
+ if(groups.length)dest.catalog.set(N('OCProperties'),dest.context.obj({OCGs:groups,D:{Order:groups,ON:groups}}));
  applyPaper(out,page.userUnit||1,options.plan);
  return dest.save()
 }
