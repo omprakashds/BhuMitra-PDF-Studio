@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {applyPlan,plan,source,retain,restore} from '../dist/plot-studio.js';
+import {mergeRS,mergeRing,applyPlan,plan,source,retain,restore} from '../dist/plot-studio.js';
 import {segments} from '../dist/align.js';
 import {indexLayer} from '../dist/parcel-align.js';
 import {newStroke,drawnObjects} from '../dist/drawn-line.js';
@@ -144,3 +144,44 @@ for(const paths of [tiles,strokes]){
  assert(test(protectedSheet,rect(215,215,90,90)).errors.length)
 }
 console.log('Long shared strokes, inset and rotated RS, immutable neighbours and reopened coverage passed');
+const operator={...map,opts:{...map.opts,operator:true}};
+const strip=rect(40,10,40,100),cut=test(operator,strip);
+assert.deepEqual(cut.errors,[]);
+assert(cut.warnings.length);
+assert.throws(()=>applyPlan(operator.opts,cut));
+const result=applyPlan(operator.opts,cut,true),rebuilt=open(result);
+assert.deepEqual(['5','8','9'].map(n=>source(rebuilt.blue,n,'SS').area),[4000,3000,3000]);
+assert.deepEqual(restore(result,map.opts.changes),map.opts.changes);
+const fresh=test(operator,rect(10,10,20,100));
+assert.equal(fresh.id,'8');
+assert.equal(source(open(applyPlan(operator.opts,fresh,true)).blue,'8','SS').area,2000);
+for(const m of [held,locked]){
+ const opts={...m.opts,operator:true};
+ assert.throws(()=>applyPlan(opts,test({...m,opts},bent),true),/retained|Unlock/);
+}
+for(const x of [110.2,105]){
+ const warnings=[];
+ const union=mergeRing([{points:first},{points:rect(x,10,100,100)}],operator.opts,warnings);
+ assert(warnings.length);
+ assert(Math.abs(area(union)-(x+90)*100)<1e-6);
+}
+const redCut=newStroke(map.opts.changes,strip,true,'rs','#cc2222',.18);
+redCut.labels=red.labels;
+let applied;
+await studio({...open(redCut).opts,kind:'RS',action:'hold',ids:'2',excel,redGroup:'rs',blueGroup:'ss',scale:1,apply:async next=>{applied=next}});
+const preview=document.body.lastChild;
+assert.equal(preview.querySelector('#apply').textContent,'Apply with warnings');
+assert.equal(applied,undefined);
+await preview.querySelector('#apply').click();
+assert.equal(applied.land.held[0].id,'2');
+assert.equal(source(open(applied).blue,'9','SS').area,3000);
+const parents=[first,grid[1]].map((points,i)=>({points,kind:'RS',id:String(i+1),group:'rs'}));
+const partialRows=[{rs:'1',ss:'5',target:20,row:3}];
+const incomplete=mergeRS({...operator.opts,excel:{}},map.blue,parents,partialRows);
+assert.deepEqual(incomplete.errors,[]);
+assert(incomplete.warnings.some(w=>w.includes('Excel row')));
+assert.throws(()=>applyPlan(operator.opts,incomplete),/Confirm/);
+const combined=open(applyPlan(operator.opts,incomplete,true));
+assert.equal(source(combined.blue,'5','SS').area,15000);
+assert.equal(partialRows[0].target,20);
+assert.equal(JSON.stringify(map.opts.changes),before);

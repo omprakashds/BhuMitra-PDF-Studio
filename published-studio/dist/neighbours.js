@@ -83,6 +83,25 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
    }
    continue
   }
+  // Preserve each verified exterior piece after an operator-approved cut.
+  // Only assign a new number to a genuinely unlabelled closed remainder.
+  if(opts.operator&&cut>epsilon&&pieces.length&&old.length<=1&&(pieces.length>1||!old.length)&&
+     pieces.every(f=>!seen.has(f)&&pointIn(f.points,f.pt)&&!blue.labels.some(l=>on(f.points,l)))&&
+     Number.isSafeInteger(last+pieces.length)){
+   const source=old[0],moved=relocate.has(source);
+   const survivor=source&&!covered.has(source)?pieces.find(f=>pointIn(f.points,source)):null;
+   const largest=pieces.reduce((a,b)=>a.size>=b.size?a:b);
+   if(!source||covered.has(source)||survivor){
+    for(const f of pieces){
+     const keep=f===survivor,relocated=moved&&f===largest,created=!keep&&!relocated;
+     seen.add(f);
+     neighbours.push({from:number,id:created?String(++last):number,created,relocated,
+      position:keep?{x:source.x,y:source.y}:f.pt,before:original,after:f.size,points:simple(f.points)})
+    }
+    errors.push('SS '+number+' would split into '+pieces.length+' remaining part(s). Check the proposed numbers.');
+    continue
+   }
+  }
   if(pieces.length!==1){
    errors.push('SS '+number+' would split into '+pieces.length+' pieces. Review the subdivision.');continue
   }

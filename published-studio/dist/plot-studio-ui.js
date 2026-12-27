@@ -39,7 +39,7 @@ function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[]){
 }
 export async function studio(opts){
  const {objects,refs,names,bm,vp,changes,ring,excel}=opts,land=state(changes);
- opts.factor=factor(opts.scale);
+ opts={...opts,operator:true,factor:factor(opts.scale)};
  const d=el('dialog','');d.className='landStudio';
  d.innerHTML=`<style>
  .landStudio{box-sizing:border-box;width:min(910px,96vw);max-height:92dvh;overflow:auto;border:1px solid #d6dbe6;border-radius:18px;background:white;padding:20px;color:#22254a;font:15px/1.45 system-ui;margin:auto;box-shadow:0 20px 70px #16173633}
@@ -54,8 +54,9 @@ export async function studio(opts){
  <footer><button id="cancel">Cancel</button><button id="apply" class="main" disabled>Confirm and apply</button></footer>`;
  const $=k=>d.querySelector('#'+k),out=d.querySelector('output'),review=$('review');
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
+ const selectionWarnings=[];
  let pending=null,rows=excel?.rows||[],cache=new Map(),readError='';
- const reset=()=>{review.replaceChildren();pending=null;$('apply').disabled=true;out.textContent=''};
+ const reset=()=>{selectionWarnings.length=0;$('apply').textContent='Confirm and apply';review.replaceChildren();pending=null;$('apply').disabled=true;out.textContent=''};
  const run=fn=>()=>{reset();try{fn()}catch(e){out.textContent=e.message}};
  $('close').onclick=$('cancel').onclick=()=>d.close();
  for(const k of ['RS','SS']){
@@ -75,7 +76,7 @@ export async function studio(opts){
  const selected=k=>{
   const ids=numbers($('ids').value);
   if(!ids.length)throw Error('Enter one or more '+k+' numbers.');
-  return ids.map(id=>({...source(get(k),id,k),links:rows.filter(r=>(k==='RS'?r.rs:r.ss)===id)}))
+  return ids.map(id=>({...source(get(k),id,k,selectionWarnings),links:rows.filter(r=>(k==='RS'?r.rs:r.ss)===id)}))
  };
  const arm=fn=>{pending=fn;$('apply').disabled=false};
  function maps(before,after){
@@ -111,6 +112,7 @@ export async function studio(opts){
    review.append(el('b',p.kind+' '+p.id),picture(p.points,[],[p.label],true));
    table(p.links.map(r=>({...r,to:r.ss,role:'Retain'})))
   }
+  if(selectionWarnings.length){review.append(el("article",selectionWarnings.join(" ")));$("apply").textContent="Apply with warnings"}
   arm(()=>next)
  });
  const mergedList=land.green.filter(g=>!g.linked);
@@ -208,19 +210,20 @@ export async function studio(opts){
  renderHeldDrawer();
  renderMergedDrawer();
  syncSummaryBar();
- function proposal(ps,parent,retained,trace=false,merged=null){
+ function proposal(ps,parent,retained,trace=false,merged=null,extraWarnings=[]){
   const context={...opts,trace,changes:retained||changes};
 
   const blue=get('SS'),p=merged||plan(context,blue,ps,rows,parent);
-  if(readError&&(merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated)))p.errors.push(readError);
-  if((merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated))&&!excel&&opts.savedGroup&&opts.savedGroup!==blue.group)p.errors.push('Check the worksheet layer in Excel Mapping first.');
+  p.warnings.push(...extraWarnings,...selectionWarnings);
+  if(readError&&(merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated)))p.warnings.push(readError);
+  if((merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated))&&!excel&&opts.savedGroup&&opts.savedGroup!==blue.group)p.warnings.push('Check the worksheet layer in Excel Mapping first.');
   if(blue.locked)p.errors.push('Unlock the Blue layer to apply this change.');
   const neighbours=p.neighbours;
   const labels=blue.labels.filter(l=>p.ids.includes(l.value)||neighbours.some(n=>n.from===l.value));
   const resultLabels=[...(p.keepLabel?labels.filter(l=>l.value===p.id):[{...labelPoint(ps),value:p.id}]),
    ...neighbours.map(n=>({...n.position,value:n.id}))];
   if(merged)review.append(el('article','RS '+parent.id+' → '+(p.ids.length?'SS ':'New SS ')+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')+' · Red originals stay unchanged'));
-  else if(trace)review.append(el('article','Copy RS '+parent.id+' to Blue · Keep SS '+p.id+(p.keepLabel?' · No renumbering':' · '+p.moves.length+' tail changes')));
+  else if(trace)review.append(el('article','Copy RS '+parent.id+' to Blue'+(p.ids.length?' · Keep SS ':' · New SS ')+p.id+(p.keepLabel?' · No renumbering':' · '+p.moves.length+' tail changes')));
   maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots,neighbours),picture(ps,p.after,resultLabels,true,[],[],neighbours));
   if(neighbours.length){
    review.append(el('article',neighbours.length+' closed SS neighbour'+(neighbours.length===1?'':'s')+(p.staged.joins?' · '+p.staged.joins+' short joins':'')+' · Blue outlines share the retained edge'));
@@ -251,39 +254,45 @@ export async function studio(opts){
    details.open=!!merged||(!p.keepLabel&&!!excel)||p.moves.length>0
   }
   review.append(details);
+  if(p.errors.length){
+   out.textContent=[...new Set(p.errors)].join('\n');return
+  }
+  if(p.discrepancy)p.warnings.push('Measured area differs from Excel by '+p.discrepancy.toFixed(5)+' dec. Source values stay unchanged.');
   if(merged&&p.targets?.length){
    const note=el('p','');review.append(note);
    const show=()=>{note.textContent='Excel target · '+p.target.toFixed(5)+' dec'+(p.actual?' · Difference '+(p.actual-p.target).toFixed(5)+' dec':'')};
    if(p.targets.length===1)show();
-   else if(!p.errors.length){
+   else{
     const select=el('select','');select.setAttribute('aria-label','How is SS Rakba entered?');
-    select.add(new Option('Choose how Excel lists SS Rakba',''));
+    select.add(new Option('Keep Excel values · decide total later',''));
     select.add(new Option('Each row is a share · '+p.targets[0]+' dec','0'));
     select.add(new Option('Same total repeated · '+p.targets[1]+' dec','1'));
-    const confirm=el('label',''),check=el('input','');check.type='checkbox';confirm.hidden=true;confirm.append(check,' Accept measured area and preserve Excel values');
-    const sync=()=>{pending=null;$('apply').disabled=true;p.reviewed=check.checked;if(p.targetChosen&&(!p.discrepancy||p.reviewed))arm(()=>applyPlan(context,p))};
-    check.onchange=sync;
     select.onchange=()=>{
-     p.targetChosen=select.value!=='';check.checked=false;confirm.hidden=true;note.textContent='';
-     if(p.targetChosen){p.target=p.targets[+select.value];const delta=p.actual-p.target;p.discrepancy=Math.abs(delta)>.01?delta:0;confirm.hidden=!p.discrepancy;show()}
-     sync()
+     p.targetChosen=select.value!=='';note.textContent='';
+     if(p.targetChosen){p.target=p.targets[+select.value];show()}
     };
-    review.append(select,confirm);return
+    review.append(select);
+    p.warnings.push('Repeated Rakba. You can apply the geometry and leave the Excel total undecided.')
    }
   }
-  if(p.errors.length)out.textContent='Manual review required\n'+p.errors.join('\n');
-  else if(p.discrepancy){
-   const line=el('article','Manual review · measured minus Excel '+p.discrepancy.toFixed(5)+' dec. '),check=el('input',''),label=el('label','');
-   check.type='checkbox';check.onchange=()=>{p.reviewed=check.checked;$('apply').disabled=!check.checked;pending=check.checked?()=>applyPlan(context,p):null};
-   label.append(check,' I verified the boundary and accept the area difference. Keep the Excel values.');line.append(label);review.append(line)
-  }else arm(()=>applyPlan(context,p))
+  const warned=p.warnings.length>0;
+  if(warned){
+   const warnings=el('article','');
+   warnings.style.background='#fff3d9';warnings.style.color='#773b06';
+   warnings.append(el('b','Check before applying'));
+   for(const msg of new Set(p.warnings))warnings.append(el('p',msg));
+   warnings.append(el('small','Apply updates the working map. Check neighbouring edges and numbers afterwards. PDF Undo restores the previous map.'));
+   review.append(warnings);
+   $('apply').textContent='Apply with warnings'
+  }
+  arm(()=>applyPlan(context,p,warned))
  }
  $('mergeRS').onclick=run(()=>{
   if($('kind').value!=='RS')throw Error('Choose RS and enter the adjacent Red numbers.');
   const p=mergeRS(opts,get('SS'),selected('RS'),rows);
   proposal(p.ring,p.parent,changes,true,p)
  });
- $('merge').onclick=run(()=>{if($('kind').value!=='SS')throw Error('Choose SS and enter the adjacent Blue numbers.');const plots=selected('SS');proposal(mergeRing(plots))});
+ $('merge').onclick=run(()=>{if($('kind').value!=='SS')throw Error('Choose SS and enter the adjacent Blue numbers.');const plots=selected('SS'),warnings=[];proposal(mergeRing(plots,opts,warnings),null,null,false,null,warnings)});
  $('cover').onclick=run(()=>{if($('kind').value!=='RS')throw Error('Choose RS and enter one Red plot number.');const ps=selected('RS');if(ps.length!==1)throw Error('Enter one RS number for the outline.');proposal(ps[0].points,ps[0],changes,true)});
  $('proposal').hidden=!excel?.ring;$('proposal').onclick=run(()=>proposal(excel.ring,{kind:'RS',id:excel.rs,points:excel.ring}));
  $('draw').hidden=!!excel;$('draw').onclick=()=>{if($('SS').value){d.close();opts.draw($('SS').value)}else out.textContent='Show a Blue layer first.'};
