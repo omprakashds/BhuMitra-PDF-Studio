@@ -4,9 +4,9 @@ export const bounds=points=>{
  for(const p of points){x=Math.min(x,p.x);y=Math.min(y,p.y);r=Math.max(r,p.x);b=Math.max(b,p.y)}
  return {x,y,width:r-x,height:b-y}
 };
-export function boundaryInfo(points,page){
+export function boundaryInfo(points,page,allowOutside=false){
  const vp=page.getViewport({scale:page.bm.scale});
- if(!validLoop(points)||points.some(p=>p.x<0||p.y<0||p.x>vp.width+.01||p.y>vp.height+.01))throw Error('Choose a closed boundary inside the map without crossing its sides.');
+ if(!validLoop(points)||!allowOutside&&points.some(p=>p.x<0||p.y<0||p.x>vp.width+.01||p.y>vp.height+.01))throw Error('Choose a closed boundary inside the map without crossing its sides.');
  const pdf=points.map(p=>{const [x,y]=vp.convertToPdfPoint(p.x,p.y);return {x,y}});
  const b=bounds(points),unit=25.4/72/page.bm.scale;
  return {pdf,box:bounds(pdf),mm:[b.width*unit,b.height*unit]}

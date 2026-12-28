@@ -15,7 +15,7 @@ const titles={rs:'RS',ss:'Kistwar SS',work:'Khanapuri SS'};
 const colours={rs:'#d3202c',ss:'#005cd6',work:'#000000'};
 export function filename(name,page,key,plan){
  const stem=(name||'BhuMitra').replace(/\.pdf$/i,'').replace(/[^\p{L}\p{M}\p{N}-]+/gu,'_').replace(/^_+|_+$/g,'').slice(0,95);
- return [stem||'BhuMitra',page>1?'Page_'+page:'',presets[key][2],plan.boundary?'Detail':'',plan.target?'1-'+plan.target:''].filter(Boolean).join('_')+'.pdf'
+ return [stem||'BhuMitra',page>1?'Page_'+page:'',presets[key][2],plan.multi?'Tiled_'+plan.tiles.length+'_sheets':'',plan.boundary?'Detail':'',plan.target?'1-'+plan.target:''].filter(Boolean).join('_')+'.pdf'
 }
 // Resolve each side independently from the original bytes. Only the working
 // side is allowed to receive editor patches or active survey linework.
