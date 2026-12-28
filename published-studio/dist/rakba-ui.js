@@ -8,6 +8,8 @@ import {blueEdit,inspectJoins} from './rakba-blue.js';
 import {batwara,deviation} from './rakba-batwara.js';
 import {autoMap,loadTable,records,match,example,headings,factor} from './rakba-import.js';
 import {indexLayer,readLabels} from './parcel-align.js';
+import {colour} from './align.js';
+import {adjustmentRows,adjustmentHeadings} from './adjustment-report.js';
 import {shareSizes} from './rakba-balance.js';
 import {generate,check} from './rakba-geometry.js';
 import {preview} from './rakba-map.js';
@@ -46,8 +48,8 @@ export function excelMapping(opts){
  <div><b>Recommended Excel format</b><table>${tableHTML}</table><button data-x="template">↓ Excel template</button> <button data-x="csv">↓ CSV</button></div>
  </section>
  <details data-x="setup"><summary>Map layers, scale and column mapping</summary>
- <div class="xm-line"><label>Red RS<select data-x="rs"></select></label><label>Blue SS<select data-x="ss"><option value="">No blue reference</option></select></label><label>Verified scale 1 : <input type="number" min="1" step="any" data-x="ratio" placeholder="From sheet legend"></label><button data-x="run">Recalculate</button></div>
- <div class="xm-line" data-x="columns"></div><p>Use a verified scale or calibrate the PDF by known distance or area. Changed boundaries or Rakba require a fresh review. Other drafts stay saved.</p></details>
+ <div class="xm-line"><label>Red RS<select data-x="rs"></select></label><label>Blue SS / updated KP<select data-x="ss"><option value="">No blue reference</option></select></label><label>Previous SS for report<select data-x="previous"><option value="@original">Original PDF Blue geometry · Workflow A</option></select></label><label>Verified scale 1 : <input type="number" min="1" step="any" data-x="ratio" placeholder="From sheet legend"></label><button data-x="run">Recalculate</button></div>
+ <div class="xm-line" data-x="columns"></div><p>Use a verified scale or calibrate the PDF by known distance or area. Changed boundaries or Rakba require a fresh review. Other drafts stay saved.</p><p>Adjustment Report: Workflow A compares the original PDF Blue geometry with the selected updated KP layer. For Workflow B, show the RS, Previous SS and updated KP vector layers in this PDF, then choose the Previous SS layer here and updated KP above. The RS-to-SS difference is reported separately from plot transfers.</p></details>
  <output data-x="msg" role="status"></output><progress data-x="bar" hidden></progress>
  <section data-x="results" hidden>
  <div data-x="stats" class="xm-stats"></div>
@@ -79,12 +81,13 @@ export function excelMapping(opts){
  <button class="primary" data-x="approve">Approve plot</button>
  <div class="xm-line"><button data-x="prev">Previous</button><button data-x="next">Next plot ›</button></div>
  <details data-x="history"><summary>Saved versions</summary><div></div></details></section></div>
- <footer><button data-x="audit">Survey check</button><button data-x="convert" hidden>Convert green approvals</button><button data-x="batch">Approve verified groups</button><button data-x="report">↓ Review Excel</button><button data-x="workspace" class="primary">View on map</button></footer>
+ <footer><button data-x="audit">Survey check</button><button data-x="convert" hidden>Convert green approvals</button><button data-x="batch">Approve verified groups</button><button data-x="report">↓ Review Excel</button><button data-x="adjustment">↓ Export Adjustment Report</button><button data-x="workspace" class="primary">View on map</button></footer>
  <small>Green is a preview. Approval replaces blue lines inside the RS with editable blue boundaries. New SS plots receive blue labels on approval. Red lines stay unchanged. All children of an RS must pass together. Confirm locations and any road or common land before approval.</small></section>`;
  desktopGuidance(d,'Excel Mapping has a wide column-mapping form and a row-by-row adjustment table. Desktop is best for choosing worksheet columns and reviewing Rakba matches; verify the proposal before applying. Smaller files can still be handled on mobile.','Excel Mapping में चौड़ा कॉलम चयन और पंक्ति-दर-पंक्ति समायोजन तालिका है। वर्कशीट कॉलम चुनने और रकबा मिलान देखने के लिए डेस्कटॉप बेहतर है; लागू करने से पहले प्रस्ताव जाँचें। छोटी फ़ाइलें मोबाइल पर भी इस्तेमाल की जा सकती हैं।');
  const $=k=>d.querySelector('[data-x="'+k+'"]'),svg=d.querySelector('svg');
  const ids=t=>[...new Set(refs[t].map(e=>e.o.group))];
  for(const [t,k] of [['red','rs'],['blue','ss']])for(const id of ids(t))$(k).add(new Option(names.get(id)||id,id));
+ for(const id of ids('blue'))$('previous').add(new Option((names.get(id)||id)+' · Workflow B',id));
  if(ids('blue').length)$('ss').selectedIndex=1;
  const trusted=opts.scale>0&&!state.unverified;
  if(trusted&&state.sourceRatio>0)$('ratio').placeholder='Current · '+dec(state.sourceRatio);
@@ -552,6 +555,30 @@ export function excelMapping(opts){
   }
   save('Rakba-review.xlsx',book([{name:'Plot review',rows:results},{name:'Source',rows:[['File',filename],['Metres per pixel',scale||'Unverified'],['Source row',...headings],...rows.filter(x=>!x.r.neighbor&&!x.r.surplus).map(({r})=>[r.row,...map.map(i=>r.original?.[i]||'')])]},{name:'Approval log',rows:[['RS','Approved','File','Method','Operator'],...history.map(h=>[h.id,h.when,h.filename,h.method,h.operator])]}]))
  });
+ function originalBlue(group){
+  const objects=(opts.baselineObjects||[]).filter(o=>o.type==='text'||o.group===group&&o.type==='line'&&!o.source)
+   .map(o=>o.type==='line'?{...o,points:o.original?.length?o.original:o.points,removed:false}:{...o,text:o.original??o.text});
+  const types=new Map(objects.filter(o=>o.type==='line').map(o=>[o,colour(o,names,bm.styles||{})]));
+  return indexLayer(objects,{types},names,bm,vp,group,'blue',null)
+ }
+ function exportAdjustmentNow(){
+  if(page!==live().page||bm.changes!==changes||blueGroup!==$('ss').value||JSON.parse(project)[2]!==$('rs').value)
+   throw Error('The map or layers changed. Recalculate before exporting the adjustment report.');
+  const sourceGroup=$('previous').value;
+  if(sourceGroup!=='@original'&&sourceGroup===blueGroup)
+   throw Error('Choose Original Blue geometry or a different Previous SS layer.');
+  const previous=sourceGroup==='@original'?originalBlue(blueGroup):indexLayer(opts.objects,opts.refs,names,bm,vp,sourceGroup,'blue',null);
+  const current=indexLayer(opts.objects,opts.refs,names,bm,vp,blueGroup,'blue',null);
+  const rsPlots=groups.map(g=>{
+   const values=[...new Set(g.rows.filter(r=>!r.neighbor&&!r.surplus&&Number.isFinite(r.parent)).map(r=>r.parent))];
+   if(values.length!==1)throw Error('RS '+g.id+' needs one consistent RS Map Rakba in the mapped worksheet.');
+   return {id:g.id,ring:g.ring,rakba:values[0]}
+  });
+  const output=adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0});
+  save('SS-KP-adjustment-report.xlsx',book([{name:'Adjustment Report',rows:[adjustmentHeadings,...output]}]));
+  say('Exported '+output.length+' adjustment rows. Transfers are based on SS/KP polygon overlaps.')
+ }
+ $('adjustment').onclick=()=>task(exportAdjustmentNow);
  function hide(){
   if(working||!d.open)return;
   scroll=d.scrollTop;priorView={scale:live().scale,objects:opts.objects};
@@ -568,6 +595,10 @@ export function excelMapping(opts){
  document.addEventListener('visibilitychange',background);
  document.body.append(d);d.showModal();task(restore);
  return {
+  exportAdjustmentReport(){
+   if(!ready||changes!==opts.changes||priorView&&priorView.objects!==opts.objects)return false;
+   return task(exportAdjustmentNow)
+  },
   resume(){
    if(d.open)return true;
    if(!ready||changes!==opts.changes||priorView?.objects!==opts.objects||priorView.scale!==live().scale)return false;
