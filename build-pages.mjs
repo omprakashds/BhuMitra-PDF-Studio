@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
-const version='studio-v124';
+const version='studio-v125';
 const qv='?v='+version;
 const cacheName='naapi-field-'+version;
 const chunks='_next/static/chunks';

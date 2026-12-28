@@ -82,7 +82,7 @@ export function excelMapping(opts){
  <button class="primary" data-x="approve">Approve plot</button>
  <div class="xm-line"><button data-x="prev">Previous</button><button data-x="next">Next plot ›</button></div>
  <details data-x="history"><summary>Saved versions</summary><div></div></details></section></div>
- <footer><button data-x="audit">Survey check</button><button data-x="convert" hidden>Convert green approvals</button><button data-x="batch">Approve verified groups</button><button data-x="report">↓ Review Excel</button><button data-x="adjustment">↓ Export Adjustment Report</button><button data-x="workspace" class="primary">View on map</button></footer>
+ <footer><output class="xm-adjustment-status" data-x="adjustmentStatus" role="status" aria-live="polite"></output><button data-x="audit">Survey check</button><button data-x="convert" hidden>Convert green approvals</button><button data-x="batch">Approve verified groups</button><button data-x="report">↓ Review Excel</button><button data-x="adjustment">↓ Export Adjustment Report</button><button data-x="workspace" class="primary">View on map</button></footer>
  <small>Green is a preview. Approval replaces blue lines inside the RS with editable blue boundaries. New SS plots receive blue labels on approval. Red lines stay unchanged. All children of an RS must pass together. Confirm locations and any road or common land before approval.</small></section>`;
  desktopGuidance(d,'Excel Mapping has a wide column-mapping form and a row-by-row adjustment table. Desktop is best for choosing worksheet columns and reviewing Rakba matches; verify the proposal before applying. Smaller files can still be handled on mobile.','Excel Mapping में चौड़ा कॉलम चयन और पंक्ति-दर-पंक्ति समायोजन तालिका है। वर्कशीट कॉलम चुनने और रकबा मिलान देखने के लिए डेस्कटॉप बेहतर है; लागू करने से पहले प्रस्ताव जाँचें। छोटी फ़ाइलें मोबाइल पर भी इस्तेमाल की जा सकती हैं।');
  const $=k=>d.querySelector('[data-x="'+k+'"]'),svg=d.querySelector('svg');
@@ -113,7 +113,8 @@ export function excelMapping(opts){
  async function task(fn){
   if(working){say('Please wait for the current Excel Mapping step to finish.');return}
   working=true;$('bar').hidden=false;d.classList.add('xm-busy');say('');
-  try{await fn()}catch(e){say(e.message||String(e))}
+  if(fn===exportAdjustmentNow)$('adjustmentStatus').textContent='Starting adjustment report…';
+  try{await fn()}catch(e){const message=e.message||String(e);say(message);if(fn===exportAdjustmentNow)$('adjustmentStatus').textContent=message}
   finally{working=false;$('bar').hidden=true;d.classList.remove('xm-busy')}
  }
  const pause=()=>new Promise(r=>setTimeout(r,0));
@@ -563,24 +564,25 @@ export function excelMapping(opts){
   return indexLayer(objects,{types},names,bm,vp,group,'blue',null)
  }
  async function exportAdjustmentNow(){
+  const reportStatus=message=>{$('adjustmentStatus').textContent=message;say(message)};
   if(page!==live().page||bm.changes!==changes||blueGroup!==$('ss').value||JSON.parse(project)[2]!==$('rs').value)
    throw Error('The map or layers changed. Recalculate before exporting the adjustment report.');
-  say('Preparing the adjustment report…');await pause();
+  reportStatus('Preparing the adjustment report…');await pause();
   const sourceGroup=$('previous').value;
   if(sourceGroup!=='@original'&&sourceGroup===blueGroup)
    throw Error('Choose Original Blue geometry or a different Previous SS layer.');
-  say('Indexing the previous SS geometry…');await pause();
+  reportStatus('Indexing the previous SS geometry…');await pause();
   const previous=sourceGroup==='@original'?originalBlue(blueGroup):indexLayer(opts.objects,opts.refs,names,bm,vp,sourceGroup,'blue',null);
-  say('Indexing the updated KP geometry…');await pause();
+  reportStatus('Indexing the updated KP geometry…');await pause();
   const current=indexLayer(opts.objects,opts.refs,names,bm,vp,blueGroup,'blue',null);
   const rsPlots=groups.map(g=>{
    const values=[...new Set(g.rows.filter(r=>!r.neighbor&&!r.surplus&&Number.isFinite(r.parent)).map(r=>r.parent))];
    if(values.length!==1)throw Error('RS '+g.id+' needs one consistent RS Map Rakba in the mapped worksheet.');
    return {id:g.id,ring:g.ring,rakba:values[0]}
   });
-  const output=await adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0,progress:say});
+  const output=await adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0,progress:reportStatus});
   save('SS-KP-adjustment-report.xlsx',book([{name:'Adjustment Report',rows:[adjustmentHeadings,...output]}]));
-  say('Exported '+output.length+' adjustment rows. Transfers are based on SS/KP polygon overlaps.')
+  reportStatus('Downloaded '+output.length+' adjustment rows using SS/KP polygon overlaps.')
  }
  $('adjustment').onclick=()=>task(exportAdjustmentNow);
  function hide(){
