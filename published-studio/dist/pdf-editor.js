@@ -7,7 +7,7 @@ import {layerKey} from './parcel-align.js';
 import {reviewPlots} from './parcel-review.js';
 import {layerPen} from './line-style.js';
 import {motion,splitMotion} from "./point-motion.js";
-import {segments,nearby,redPoint,viableMatches,nearestLine,candidates,aligned} from './align.js';
+import {segments,nearby,redPoint,pointTargets,nudgePoint,viableMatches,nearestLine,candidates,aligned} from './align.js';
 import {newStroke} from './drawn-line.js';
 import {checkPath,sharedRemoval,grips,gripAt,splitAt,bendGroup,bend,span,connected,offsetPath,nearestSide,deletion} from './path-edit.js';
 import * as gis from "./gis.js";
@@ -54,6 +54,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></div></details></section>
  <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button><button type="button" data-id="boundaryLock" hidden>Lock plot</button>
  <section data-id="cutSummary" hidden><span></span><input type="number" step="any" min="0" placeholder="Target (dec)" aria-label="Target Rakba in decimal"><button type="button">Fit target</button><output aria-live="polite"></output></section></div>
+ <div class="point-tools" data-id="fineBar" role="group" aria-label="Adjust corner" hidden>
+ <select data-id="fineStep" aria-label="Point step"></select>
+ <button data-step="-1,0" aria-label="Move left">←</button><button data-step="0,-1" aria-label="Move up">↑</button><button data-step="0,1" aria-label="Move down">↓</button><button data-step="1,0" aria-label="Move right">→</button>
+ <button data-id="fineRed">Snap to red</button><output data-id="fineInfo" aria-live="polite"></output><button data-id="fineApply" class="apply">Apply</button><button data-id="fineCancel">Cancel</button></div>
  <button type="button" hidden data-id="detached" style="color:#a33122;background:#fff1ec"></button><span data-id="hint" role="status"></span>`;
  const drawer=document.createElement('div');
  drawer.className='bm-pdf-drawer';
@@ -828,6 +832,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   visible=objects.filter(o=>o.group===$('layer').value&&($('mode').value==='any'||$('mode').value===o.type))
  }
  function select(o){
+  clearFine();
   if(o?.type==='line'&&edgeIndex>=o.points.length-(o.closed?0:1))edgeIndex=0;
   if(!same(selection,o)||!o){edgeIndex=0;vertex=-1;pin=null}
   if(o?.type==='line'&&!o.draw)reference=o;
@@ -967,6 +972,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  }
  function moveHistory(forward){
   if(busy||drag)return;
+  if(fine?.next){$('fineCancel').click();return}
   if(!sketch)return forward?step(redo,history):step(history,redo);
   const {points,future}=sketch,from=forward?future:points;
   if(!from.length)return;
@@ -1013,9 +1019,92 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }
   meter(pts.length<3?[]:validLoop(pts)?[{name:'If closed',pixels:area(pts)}]:[{name:'Check boundary'}],-1,distance);
  }
- const point=p=>drag?.moves?.get(nodeId(p))||p;
+ let fine=null;
+ const fineBar=$('fineBar');
+ function clearFine(){
+  if(fine){
+   $('boundaryLock').disabled=busy||!!live().open;
+   $('add').disabled=busy||!ring||!validLoop(ring)||offset;
+  }
+  fine=null;fineBar.hidden=true
+ }
+ function startFine(){
+  clearFine();
+  if(!native||busy||locked()||protectedRing||selection?.type!=='line'||selection.filled||vertex<0||selection.bends?.some(([a,b])=>a<=vertex&&vertex<=b||b===selection.points.length&&vertex===0))return;
+  const origin=selection.points[vertex];
+  if(!origin)return;
+  const blue=refs.types.get(selection)==='blue';
+  const hits=blue?pointTargets(origin,refs.red,56/zoom):[];
+  fine={origin,position:origin,hits,cursor:-1,object:selection,index:vertex};
+  $('fineRed').hidden=!blue;
+  $('fineRed').textContent='Snap to red';
+  $('fineApply').disabled=true;
+  $('fineInfo').textContent='Point '+(vertex+1);
+  const steps=$('fineStep'),units=scale>0?'m':'px';
+  if(steps.dataset.unit!==units){
+   steps.dataset.unit=units;steps.replaceChildren();
+   for(const [label,v] of scale>0?[['1 cm',.01],['5 cm',.05],['10 cm',.1],['0.5 m',.5],['1 m',1]]:[['0.1 px',.1],['1 px',1],['5 px',5]])steps.add(new Option(label,v));
+   steps.selectedIndex=1
+  }
+  fineBar.hidden=false;
+  hint('Use the arrows to adjust this point. Apply saves the preview.')
+ }
+ function previewPoint(q,hit=null){
+  if(!fine||busy||drag||locked()||protectedRing)return;
+  const f=fine;
+  try{
+   f.motion??=motion({selection,visible,types:refs.types,pts:[f.origin],ring,bm,vp});
+   const trial=f.motion.fit(new Map([[nodeId(f.origin),q]]),true);
+   if(trial.limited)throw Error('This position would cross or collapse an edge.');
+   const next=trial.moves&&applySide(changes,f.motion.lines,trial.moves);
+   if(next){
+    if(touchesHeld(changes,next,objects))throw Error('This point belongs to a retained plot.');
+    if(gis.lockedPlotConflict(live().plots,changes,next,guardObjects))throw Error('A locked plot shares this boundary.');
+    if(!gis.permitPdf(bm,changes,next,guardObjects))throw Error('Outside the locked boundary.')
+   }
+   f.position=q;f.moves=trial.moves;f.redPoint=hit;f.next=next;
+   const distance=length(f.origin,q);
+   $('fineInfo').textContent=(hit?hit.kind+' '+(f.cursor+1)+'/'+f.hits.length:'Move')+' · '+(scale>0?(distance*scale).toFixed(3)+' m':distance.toFixed(2)+' px');
+   hint('Preview only. Apply saves this point and its connected edges.');
+   draw()
+  }catch(error){
+   f.position=f.origin;f.moves=f.redPoint=f.next=null;
+   $('fineInfo').textContent='No change';
+   draw();hint(error.message)
+  }
+ }
+ $('fineRed').onclick=()=>{
+  if(!fine)return;
+  if(!fine.hits.length){hint('No other Red target nearby. Show Red or zoom out and reselect this corner.');return}
+  fine.cursor=(fine.cursor+1)%fine.hits.length;
+  const hit=fine.hits[fine.cursor];
+  $('fineRed').textContent=fine.hits.length>1?'Next red':'Snap to red';
+  previewPoint(hit.point,hit)
+ };
+ for(const b of fineBar.querySelectorAll('[data-step]'))b.onclick=()=>{
+  if(!fine)return;
+  const [dx,dy]=b.dataset.step.split(',').map(Number);
+  previewPoint(nudgePoint(fine.position,dx,dy,+$('fineStep').value/(scale||1),live().viewport().rotation||0))
+ };
+ $('fineCancel').onclick=()=>{clearFine();vertex=-1;pin=null;draw();hint('Point preview cancelled.')};
+ $('fineApply').onclick=()=>{
+  if(!fine?.next||busy||drag||locked()||protectedRing||fine.object!==selection||fine.index!==vertex)return;
+  const next=fine.next;
+  clearFine();vertex=-1;pin=null;
+  if(!commit(next))draw()
+ };
+ const point=p=>(drag||fine)?.moves?.get(nodeId(p))||p;
 
  function draw(){
+  if(fine&&(fine.object!==selection||fine.index!==vertex||!native||busy||locked()||protectedRing||sketch||aligning||offset||tool()))clearFine();
+  if(fine){
+   $('fineApply').disabled=!fine.next;
+   $('boundaryLock').disabled=!!fine.next||!!live().open;
+   $('add').disabled=!!fine.next||!ring||!validLoop(ring)
+  }
+  paintSelection(drag||fine)
+ }
+ function paintSelection(drag){
   const w=view.clientWidth,h=view.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
   if(!w||!h||selection&&!selection.points)return;
   if(view.width!==Math.round(w*dpr)||view.height!==Math.round(h*dpr)){view.width=Math.round(w*dpr);view.height=Math.round(h*dpr)}
@@ -1042,7 +1131,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(tool()){renderWork();return}
   const o=selection;
   const usable=o?.type==='line'&&!busy&&!offset&&!locked()&&!protectedRing;
-  $('drop').disabled=!usable||vertex<0;
+  $('drop').disabled=!usable||vertex<0||!!fine?.next;
   $('straight').hidden=!usable||!o.bends?.some(([a,b])=>a<=edgeIndex&&edgeIndex<b);
   if(!o){if(offset)drawOffset();$('area').textContent=objects.length?'':'No vector objects';return}
   const points=drag?.shape?.points||o.points.map(point);
@@ -1217,6 +1306,11 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Update text before moving or selecting another object.');return}
   const at=coords(e),p=world(at),radius=(e.pointerType==='touch'?17:9)/zoom;
   if(e.target.closest('button,input,select,a'))return;
+  if(fine?.next){
+   e.preventDefault();e.stopImmediatePropagation();stage.setPointerCapture(e.pointerId);
+   beginPan(e,at);hint('Apply or cancel the point preview before selecting another point.');return
+  }
+  if(fine)clearFine();
   if(aligning||sketch){
    e.preventDefault();e.stopImmediatePropagation();dialog.querySelector(':focus')?.blur();stage.setPointerCapture(e.pointerId);
    drag={id:e.pointerId,alignTap:true,lineTap:!!sketch,at,p,r:e.pointerType==='touch'?22/zoom:13/zoom,viewport:live().viewport()};
@@ -1397,6 +1491,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    const source=offsetSource();sign=source.closed?(source.points&&inside(source.points,drag.p)?1:-1):(sideOf(nearestSide(source,drag.p),drag.p)||sign);
    drag=null;draw();return
   }
+  if(!drag.started&&drag.pts?.length===1&&selection?.type==='line'&&length(coords(e),drag.at)<dragThreshold(e)){
+   drag=null;startFine();draw();return
+  }
   if(!drag.moves){const limited=drag.limited;drag=null;draw();if(limited&&!$('length').value.trim())hint('No movement available here. Check the locked outline or adjacent edges.');return}
   if(e.altKey&&(drag.snap||drag.redPoint))move(e);
   if(!drag.moves){drag=null;draw();return}
@@ -1504,6 +1601,12 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
  });
  watch(window,'keydown',e=>{
+  if(fine?.next&&e.key==='Escape'&&fineBar.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();$('fineCancel').click();return}
+  if(fine&&!e.target.closest('input,textarea,select,[contenteditable],.studio-dialog')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+   const index=['ArrowLeft','ArrowUp','ArrowDown','ArrowRight'].indexOf(e.key);
+   const b=index>=0?fineBar.querySelectorAll('[data-step]')[index]:e.key==='Escape'?$('fineCancel'):e.key==='Enter'&&!e.target.closest('button')?$('fineApply'):null;
+   if(b){e.stopImmediatePropagation();e.preventDefault();b.click();return}
+  }
   if(sketch&&!busy&&!e.target.closest('.studio-dialog')&&!e.target.matches('input,textarea,select')){
    const action=e.key==='Escape'?'cancelLine':e.key==='Enter'&&!e.target.matches('button')?'finishLine':
     ['Backspace','Delete'].includes(e.key)?'undo':(e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())?(e.shiftKey||e.key.toLowerCase()==='y'?'redo':'undo'):e.key==='F8'?'ortho':null;

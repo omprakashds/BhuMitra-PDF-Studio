@@ -110,3 +110,15 @@ console.log('Corner and edge snap, stable target selection, ambiguity, continuou
   }
  }
 }
+
+import {pointTargets,nudgePoint} from '../dist/align.js';
+const manual=pointTargets(p(38,5),parallel,10);
+assert.deepEqual(manual.map(h=>h.point),[p(38,0),p(38,10)]);
+assert.equal(pointTargets(p(38,5),parallel,4).length,0);
+assert.equal(pointTargets(p(2,2),[horizontal,vertical],8).filter(h=>h.kind==='Corner').length,1);
+const through={a:p(30,-10),b:p(30,20)};
+const manualJunction=pointTargets(p(31,2),[horizontal,through],6).find(h=>h.kind==='Junction');
+assert.deepEqual(manualJunction.point,p(30,0));
+assert(!pointTargets(p(31,2),[horizontal,{...through,o:{group:'other'}}],6).some(h=>h.kind==='Junction'));
+assert.deepEqual(nudgePoint(p(4,3),1,0,.05,0),p(4.05,3));
+assert.deepEqual(nudgePoint(p(4,3),1,0,.05,Math.PI/2),p(4,2.95));

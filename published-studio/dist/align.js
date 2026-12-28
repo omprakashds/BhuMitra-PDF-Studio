@@ -186,3 +186,38 @@ export function viableMatches(hits,validate){
  }
  return {options,reason}
 }
+
+// Manual selection keeps distinct alternatives, even where Auto-align
+// intentionally avoids picking between two equally close Red edges.
+export function pointTargets(p,lines,r){
+ const unique=new Map(),near=[];
+ function add(target,point,kind){
+  const distance=length(p,point),key=nodeId(point);
+  if(distance>r||distance<1e-5)return;
+  const rank=kind==='Line'?1:0;
+  const old=unique.get(key);
+  if(!old||rank<old.rank)unique.set(key,{target,point,kind,distance,rank,corner:!rank})
+ }
+ for(const line of localLines(lines,p,r)){
+  const q=projectPoint(p,line.a,line.b);
+  if(length(p,q)>r)continue;
+  add(line,line.a,'Corner');add(line,line.b,'Corner');add(line,q,'Line');
+  near.push(line)
+ }
+ // Bound intersection work on dense sheets and consider nearest lines first.
+ const local=near.sort((a,b)=>length(p,projectPoint(p,a.a,a.b))-length(p,projectPoint(p,b.a,b.b))).slice(0,40);
+ local.forEach((l,i)=>{
+  for(const other of local.slice(0,i)){
+   if(other.o?.group!==l.o?.group)continue;
+   const hit=intersection(l.a,l.b,other.a,other.b);
+   if(hit)add(l,{x:hit.x,y:hit.y},'Junction')
+  }
+ });
+ return [...unique.values()].sort((a,b)=>a.distance-b.distance||a.rank-b.rank)
+}
+
+// Directions are screen-relative even when the sheet is rotated.
+export function nudgePoint(p,dx,dy,step,rotation){
+ const c=Math.cos(rotation),s=Math.sin(rotation);
+ return {x:p.x+step*(dx*c+dy*s),y:p.y+step*(dy*c-dx*s)}
+}

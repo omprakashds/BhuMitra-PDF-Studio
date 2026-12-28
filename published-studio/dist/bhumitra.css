@@ -1014,3 +1014,9 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .pdf-meter [data-id=cutSummary] span{flex:1 1 200px}
 .pdf-dock .pdf-meter [data-id=cutSummary] input{width:116px;min-width:0;padding:5px;font-size:16px}
 .pdf-meter [data-id=cutSummary] [hidden],.pdf-meter [data-id=cutSummary][hidden]{display:none!important}
+.pdf-dock .point-tools:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:5px;background:#eef0ff;border-radius:8px}
+.pdf-dock .point-tools [hidden],.pdf-dock .point-tools[hidden]{display:none!important}
+.pdf-dock .point-tools :is(button,select){width:auto;max-width:none;min-height:36px;padding:4px 8px}
+.pdf-dock .point-tools [data-step]{min-width:37px;font-size:18px}
+.pdf-dock .point-tools output{font-size:13px;color:#252660;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.pdf-dock .point-tools :is(button,select){min-height:40px}.pdf-dock .point-tools output{flex-basis:100%}}
