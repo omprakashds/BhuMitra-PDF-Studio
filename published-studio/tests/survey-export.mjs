@@ -40,7 +40,7 @@ const ss=await check('kistwar',['Kistwar SS']);
 assert.match(ss,/10 100 m 100 100 l S/);assert.match(ss,/\(105\)/);assert.doesNotMatch(ss,/\(106\)|0 1 0 RG/);
 const worked=await check('khanapuri',['Khanapuri SS']);
 assert.match(worked,new RegExp('10 '+Number((100+moved).toFixed(7))+' m 100 100 l'));
-assert.match(worked,/0 0 0 RG/);assert.match(worked,/0 0 0 rg/);assert.match(worked,/3 Tr/);assert.doesNotMatch(worked,/UNAPPROVED/);assert.doesNotMatch(worked,/0 1 0 RG/);
+assert.match(worked,/0 0 0 RG/);assert.match(worked,/0 0 0 rg/);assert.match(worked,/3 Tr/);assert.match(worked,/\/ActualText \(\)/);assert.doesNotMatch(worked,/UNAPPROVED/);assert.doesNotMatch(worked,/0 1 0 RG/);
 await check('compare',['Kistwar SS','Khanapuri SS']);
 await check('rscompare',['RS Map','Khanapuri SS']);
 await assert.rejects(surveyExport({...request,preset:'compare',selection:{}}),/Choose the original SS/);

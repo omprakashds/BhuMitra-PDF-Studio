@@ -118,7 +118,7 @@ function rewrite(s,res,env,outer='base',initial={m:identity},depth=0){
    if(!allow(group,g.fill))raw=' ';
    else if(edit){
     if(op==='Tj'&&args[0]?.startsWith('(')&&!args[0].includes('\\')&&/^[ -~]+$/.test(args[0])&&args[0].slice(1,-1)!==o.original)throw Error('Cannot verify label position.');
-    raw=' q 3 Tr '+raw+' Q ';if(edit.text!=='')env.labels.push(o);env.done.add(o.key);env.count++
+    raw=env.forceInk?' /Span << /ActualText () >> BDC q 3 Tr '+raw+' Q EMC ':' q 3 Tr '+raw+' Q ';if(edit.text!=='')env.labels.push(o);env.done.add(o.key);env.count++
    }else {
     env.count++;
     const code=env.sheetInk?
