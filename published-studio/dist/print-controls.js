@@ -65,7 +65,7 @@ export function printControls(dialog,mm,save,exportPdf,{page,live,ring}){
   save.disabled=preview.disabled=!valid||(!!field&&!field.querySelector('.layer-choices input:checked'))
  };
  el.oninput=update;el.onchange=update;preview.onclick=()=>exportPdf(true);
- return {read,update,preview}
+ return {read,update,preview,setPreset(on){mono.parentElement.hidden=original.parentElement.hidden=on}}
 }
 export async function previewPage(data){
  const {getDocument}=await import('./_next/static/chunks/pdf-D_emt0Ul.js');
