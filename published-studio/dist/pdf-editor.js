@@ -16,7 +16,7 @@ import {makeLabels,labelBar} from './label-tools.js';
 import {labelObject} from './map-labels.js';
 import {plan,replacePaths} from './linework.js';
 import {modify} from './modify.js';
-import {magnifier,drawPin,navigation} from './precision.js';
+import {magnifier,drawPin,navigation,dragThreshold} from './precision.js';
 import {constrain,targets,setCad} from './cad.js';
 import {sheetDistance,closestEdge,sideOf,inside,createOffset} from './pdf-offset.js';
 import {validLoop,renderer,commitText,commitVertex,length,area,nodeId,ringFor,pick,projectPoint,edges} from './pdf-objects.js';
@@ -52,7 +52,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <label>Length <input data-id="length" aria-label="Exact length" placeholder="Free" inputmode="decimal" size="6"></label>
  <select data-id="units" aria-label="Exact length unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
  <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></div></details></section>
- <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button>
+ <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button><button type="button" data-id="boundaryLock" hidden>Lock plot</button>
  <section data-id="cutSummary" hidden><span></span><input type="number" step="any" min="0" placeholder="Target (dec)" aria-label="Target Rakba in decimal"><button type="button">Fit target</button><output aria-live="polite"></output></section></div>
  <button type="button" hidden data-id="detached" style="color:#a33122;background:#fff1ec"></button><span data-id="hint" role="status"></span>`;
  const drawer=document.createElement('div');
@@ -253,6 +253,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!busy&&a.config!==renderedConfig){stopLine();labels.stop();selection=ring=null;render()}
   syncPen(a);
   if(!cadModes.includes(a.mode)&&marker){marker=null;draw()}
+  if(native&&ring&&lockPlots!==a.plots){syncBoundaryLock();draw()}
   const token=[v.tx,v.ty,v.scale,v.rotation,stage.clientWidth,stage.clientHeight,a.scale,a.plots.length].join('/');
   scale=a.scale;
   if(!native){
@@ -268,7 +269,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   raf=requestAnimationFrame(tick)
  }
 
- let vertex=-1,pin=null,panCandidate=null;
+ let vertex=-1,pin=null;
  const lens=magnifier(stage,page,vp,base,()=>({v:live().viewport(),config:live().config,changes}));
  let guide=null,proposal=null,box=null,batch=[];
  $('units').onchange=()=>{$('shiftUnit').textContent=$('units').selectedOptions[0].text};
@@ -427,7 +428,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   labels.start(null,boundary);draw();$('caption').focus();$('caption').select()
  };
  $('stopLabel').onclick=()=>{labels.stop();select(null)};
- const beginPan=navigation(stage,live,()=>native,()=>{box=drag=panCandidate=null;draw()},watch);
+ const beginPan=navigation(stage,live,()=>native,()=>{box=drag=null;draw()},watch);
  $('focus').onclick=()=>selection&&live().focusObject(selection.points);
  $('fit').onclick=()=>live().focusObject();
  dialog.gis=()=>({lines:busy?null:objects.filter(o=>o.type==='line'),group:$('layer').value,ring:native&&ring&&validLoop(ring)?ring:null,polys:objects.filter(o=>o.group===$('layer').value&&o.type==='line'&&o.closed).map(o=>o.points)});
@@ -770,6 +771,25 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   const {next}=choice;
   if(commit(next))clearMatch()
  };
+ let lockPlots,protectedRing=false;
+ function syncBoundaryLock(){
+  const b=$('boundaryLock');
+  lockPlots=live().plots;
+  b.hidden=!native||!ring||offset||!!sketch||!!tool()||!validLoop(ring);
+  const plot=!b.hidden&&workedBoundary(ring);
+  protectedRing=!!plot?.locked;
+  b.disabled=busy||!!live().open;
+  b.textContent=protectedRing?'Unlock plot':plot?'Lock plot':'Add & lock';
+  b.title=protectedRing?'Allow boundary edits':'Protect this boundary in Worked Plots';
+  b.setAttribute('aria-pressed',String(protectedRing));
+  if(protectedRing){pin=null;vertex=-1}
+ }
+ $('boundaryLock').onclick=()=>{
+  if(busy||drag||!ring||live().open)return;
+  const plot=workedBoundary(ring);
+  if(!plot){if(useBoundary(false,true))hint('Locked in Worked Plots. Select the plot to unlock.');return}
+  if(live().setBoundaryLock(plot.id,!plot.locked))hint(plot.locked?'Plot unlocked.':'Plot locked. Shared edges are protected.')
+ };
  const controls=()=>{
   for(const b of [...dialog.querySelectorAll('button,select,input'),...drawer.querySelectorAll('button,select,input')])b.disabled=busy;
   syncHistory();
@@ -788,6 +808,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    hint('Layer locked. Open Layers and clear Lock to edit. You can still select, measure or copy a boundary to Plots.')
   }
   $('add').disabled=busy||!ring||!validLoop(ring)||offset;
+  syncBoundaryLock();
   live().setPdfBoundary(native&&!$('add').disabled);
  };
  // Search follows a new edit layer. Keep a manual search override across
@@ -1020,7 +1041,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(aligning){paintAlign();return}
   if(tool()){renderWork();return}
   const o=selection;
-  const usable=o?.type==='line'&&!busy&&!offset&&!locked();
+  const usable=o?.type==='line'&&!busy&&!offset&&!locked()&&!protectedRing;
   $('drop').disabled=!usable||vertex<0;
   $('straight').hidden=!usable||!o.bends?.some(([a,b])=>a<=edgeIndex&&edgeIndex<b);
   if(!o){if(offset)drawOffset();$('area').textContent=objects.length?'':'No vector objects';return}
@@ -1205,12 +1226,27 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!dialog.pickActive&&!tool()&&!offset&&!labels.active()){
    e.preventDefault();e.stopImmediatePropagation();stage.setPointerCapture(e.pointerId);beginPan(e,at);return
   }
-  if(locked()){
-   e.preventDefault();e.stopImmediatePropagation();
-   const hit=pick(visible,p,radius)||visible.find(o=>o.closed&&inside(o.points,p));
-   select(hit||null);stage.setPointerCapture(e.pointerId);beginPan(e,at);return
-  }
+  // Commit a pick only after a stationary release. A pinch cancels this callback.
+  const pickOnTap=()=>{
+   const list=visible;
+   e.preventDefault();e.stopImmediatePropagation();stage.setPointerCapture(e.pointerId);
+   beginPan(e,at,()=>{
+    if(!native||busy||visible!==list||!dialog.pickActive)return;
+    let hit=pick(visible,p,radius),smallest=vp.width*vp.height*.96;
+    if(!hit)for(const o of visible)if(o.closed&&o.type==='line'&&inside(o.points,p)){
+     const size=area(o.points);if(size<smallest){smallest=size;hit=o}
+    }
+    if(!same(selection,hit))select(hit||null);
+    if(hit?.type==='line'&&!pieces.length){
+     const adjacent=neighbourRing(changes,visible,hit,p);
+     if(adjacent||hit.closed&&ring!==hit.points){ring=adjacent||hit.points;controls();draw()}
+    }
+    if(protectedRing)hint('Plot locked. Tap Unlock plot to edit.')
+   })
+  };
+  if(locked())return pickOnTap();
   if(tool()){e.preventDefault();e.stopImmediatePropagation();workPick(e,p,radius);return}
+  if(!offset&&(!selection||protectedRing))return pickOnTap();
   const byPin=pin&&length(pin,at)<19;
   if(!offset&&!byPin){
    const grip=selection?.type==='line'&&gripAt(selection,p,radius,zoom);
@@ -1228,13 +1264,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }
   const held=byPin?selection.points[vertex]:selection?.type==='line'&&selection.points.find((v,i)=>!selection.bends?.some(([a,b])=>a<i&&i<b)&&length(p,v)<=radius);
   let obj=held?selection:pick(visible,p,radius);
-  if(!obj&&!offset){
-   let smallest=Infinity;
-   for(const o of visible)if(o.closed&&o.type==='line'&&inside(o.points,p)){
-    const n=area(o.points);if(n<smallest&&n<vp.width*vp.height*.96){obj=o;smallest=n}
-   }
-  }
-  if(!obj&&!(offset&&selection)){select(null);e.stopImmediatePropagation();stage.setPointerCapture(e.pointerId);beginPan(e,at);return}
+  if(!offset&&!same(selection,obj))return pickOnTap();
   e.stopImmediatePropagation();e.preventDefault();
   stage.setPointerCapture(e.pointerId);
   const start={id:e.pointerId,at,p};
@@ -1246,13 +1276,6 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    drag={...start,side:true};return
   }
   if(!obj)return
-  const changed=!same(selection,obj);
-  if(changed)select(obj);
-  if(obj.type==='line'&&!held&&!pieces.length&&!tool()&&!offset){
-   const adjacent=neighbourRing(changes,visible,obj,p);
-   if(adjacent||obj.closed&&ring!==obj.points){ring=adjacent||obj.points;controls();draw()}
-  }
-  if(changed){beginPan(e,at);return}
   if(obj.type==='line'){
    edgeIndex=closestEdge(obj,p);
    const index=byPin?vertex:obj.points.findIndex((v,i)=>!obj.bends?.some(([a,b])=>a<i&&i<b)&&length(v,p)<=radius);
@@ -1274,13 +1297,15 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!drag||drag.id!==e.pointerId)return;
   const here=coords(e);let q=world(here);
   if(drag.alignTap){
-   if(length(here,drag.at)>5||drag.panned){
+   if(length(here,drag.at)>=dragThreshold(e)||drag.panned){
     drag.panned=true;hoverEdge=null;
     const v=drag.viewport;
     live().setView({...v,tx:v.tx+here.x-drag.at.x,ty:v.ty+here.y-drag.at.y})
    }
    return
   }
+  if(!drag.started&&length(here,drag.at)<dragThreshold(e))return;
+  drag.started=true;
   if(drag.bending){
    drag.shape=drag.junction=null;
    if(length(here,drag.at)<2){draw();return}
@@ -1356,7 +1381,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(drag?.id!==e.pointerId)return;
   if(drag.alignTap){
    const tap=drag;drag=null;
-   if(!tap.panned&&!busy){
+   if(!tap.panned&&!busy&&length(coords(e),tap.at)<dragThreshold(e)){
     if(tap.lineTap&&sketch)placeLine(tap.p,e.pointerType==='touch');
     else if(aligning)chooseAlign(tap.p,tap.r)
    }
@@ -1433,19 +1458,22 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   survey();return true
  };
  $('add').onclick=()=>useBoundary(false);
- function useBoundary(divide){
+ function workedBoundary(points){
+  const signature=pts=>pts.map(nodeId).sort().join('|');
+  const sig=signature(points),group=$('layer').value;
+  return live().plots.find(p=>!p.onSheet&&(!p.foundLayer||p.foundLayer===group)&&p.points.length===points.length&&signature(p.points)===sig)
+ }
+ function useBoundary(divide,lock=false){
   if(!ring||!validLoop(ring)||busy)return false;
   const points=ring.map(({x,y})=>({x,y}));
-  const signature=pts=>pts.map(nodeId).sort().join('|');
-  const sig=signature(points);
-  const existing=live().plots.find(p=>p.points.length===points.length&&signature(p.points)===sig);
+  const existing=workedBoundary(points);
   if(existing){
    if(!divide){hint('Already added. Choose it in Plots.');return false}
    if(existing.locked){hint('Unlock this plot before dividing it.');return false}
    live().choose(existing.id);return true
   }
   const numbers=objects.filter(o=>o.group===$('layer').value&&o.type==='text'&&/^[०-९0-9]+(?:[/.-][०-९0-9]+)?$/.test(o.text.trim())&&inside(points,{x:(o.points[0].x+o.points[2].x)/2,y:(o.points[0].y+o.points[2].y)/2}));
-  if(live().add(points,numbers.length===1?numbers[0].text.trim():'',layerPen(bm,$('layer').value,names.get($('layer').value)||'',objects,selection),$('layer').value)){
+  if(live().add(points,numbers.length===1?numbers[0].text.trim():'',layerPen(bm,$('layer').value,names.get($('layer').value)||'',objects,selection),$('layer').value,lock)){
    select(null);hint('Added an editable copy. Select another boundary or open Plots to edit and merge.');return true
   }
   hint('Finish the open plot or check the selected outline.');return false

@@ -33,6 +33,7 @@ export function drawPin(ctx,p,dpr,stage){
  ctx.beginPath();ctx.arc(anchor.x,anchor.y,4,0,2*Math.PI);ctx.fillStyle='white';ctx.fill();ctx.restore();
  return anchor
 }
+export const dragThreshold=e=>e.pointerType==="touch"?8:e.pointerType==="pen"?3:4;
 export function navigation(stage,live,isActive,cancel,watch){
  const fingers=new Map();let pinch=false,pan=null;
  function pair(){const [a,b]=fingers.values();return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:length(a,b)}}
@@ -53,14 +54,21 @@ export function navigation(stage,live,isActive,cancel,watch){
     e.stopImmediatePropagation();return
    }
   }
-  if(pan?.id===e.pointerId){const p=at(e);translate(p.x-pan.p.x,p.y-pan.p.y);pan.p=p;e.stopImmediatePropagation()}
+  if(pan?.id===e.pointerId){const p=at(e);
+   if(!pan.tap||length(p,pan.p)>=pan.threshold){
+    pan.tap=null;translate(p.x-pan.p.x,p.y-pan.p.y);pan.p=p
+   }
+   e.stopImmediatePropagation()}
  });
  function release(e){
   fingers.delete(e.pointerId);
   if(pinch||pan?.id===e.pointerId)e.stopImmediatePropagation();
   if(!fingers.size)pinch=false;
-  if(pan?.id===e.pointerId)pan=null
+  if(pan?.id===e.pointerId){
+   const end=pan;pan=null;
+   if(end.tap&&e.type==='pointerup'&&length(at(e),end.p)<end.threshold)end.tap()
+  }
  }
  watch(stage,'pointerup',release);watch(stage,'pointercancel',release);
- return (e,p)=>{pan={id:e.pointerId,p}}
+ return (e,p,tap)=>{pan={id:e.pointerId,p:at(e),threshold:dragThreshold(e),tap}}
 }

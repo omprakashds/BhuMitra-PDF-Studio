@@ -255,9 +255,14 @@ async function bmRestore(file){
    W('Blue SS boundaries updated · PDF Undo reverses the line edit')
   }
  },
- add:(points,label,pen,foundLayer)=>{
+ setBoundaryLock:(id,locked)=>{
+  if(J.openPlotId||!J.plots.some(p=>p.id===id))return false;
+  Av(id,locked);
+  return true
+ },
+ add:(points,label,pen,foundLayer,locked=false)=>{
   if(J.openPlotId||pn(points))return false;
-  const plot={id:Uu(),name:Gu(J.plots,label),points,foundLayer,color:Wu(J.plots),region:null,notes:""};
+  const plot={id:Uu(),name:Gu(J.plots,label),points,foundLayer,locked,color:Wu(J.plots),region:null,notes:""};
   if(pen&&Si.current?.bm){
    const bm=Si.current.bm;
    bm.pens['draw/'+plot.id]={...pen,reference:JSON.stringify(points)};
