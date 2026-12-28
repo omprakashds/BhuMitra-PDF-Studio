@@ -37,3 +37,42 @@ for(const mode of ['red','blue',{layers:refs},{layers:refs.slice(1)}]){
  if(red)assert.match(raw,/Red BDC[^]*600 250 l S [^]*EMC/);
 }
 console.log('Edited strokes stay inside the original layer with colour separation')
+
+import {surveyPDF,filename,mapChoices} from '../dist/survey-export.js';
+import {newStroke} from '../dist/drawn-line.js';
+import {layout as paperPlan} from '../dist/print-layout.js';
+{
+ const [rs,ss]=mapChoices([[refs[0],{name:'Red'}],[refs[1],{name:'Blue'}]],[]);
+ const sources={rs,ss,work:ss};
+ const changes=newStroke({},[{x:40,y:40},{x:70,y:80}],false,refs[1],'#00ff00',.25);
+ const plan=paperPlan([841,1189],{paper:'A0',source:1000,target:4000});
+ assert.equal(filename('Dhawai (428).pdf',1,'compareSS',plan),'Dhawai_428_Kistwar_vs_Khanapuri_1-4000.pdf');
+ for(const key of ['rsMap','kistwar','khanapuri','compareSS','compareRS']){
+  const bytes=await surveyPDF({data,page,key,sources,changes,objects:[],plots:[],plan,dashed:true});
+  const doc=await PDFDocument.load(bytes),out=doc.getPage(0),n=PDFName.of;
+  assert.equal(out.getWidth(),841*72/25.4);
+  const oc=doc.catalog.lookup(n('OCProperties')),ids=oc.lookup(n('OCGs')).asArray();
+  const names=ids.map(id=>doc.context.lookup(id).lookup(n('Name')).decodeText());
+  const compare=key.startsWith('compare'),red=['rsMap','compareRS'].includes(key);
+  assert.deepEqual(names,compare?[red?'RS':'Kistwar SS','Khanapuri SS']:[red?'RS':key==='kistwar'?'Kistwar SS':'Khanapuri SS']);
+  const forms=out.node.Resources().lookup(n('XObject')).entries().map(([,ref])=>Buffer.from(lib.decodePDFRawStream(doc.context.lookup(ref)).decode()).toString());
+  assert.equal(forms.length,names.length);
+  for(const [i,stream] of forms.entries()){
+   assert.equal(stream.includes('40 40 m 70 80 l'),names[i]==='Khanapuri SS');
+   assert.equal(stream.includes('[4 2] 0 d'),key==='compareSS'&&i===0);
+   assert.match(stream,names[i]==='Khanapuri SS'?/0 0 0 RG/:names[i]==='RS'?/0\.827451 0\.1254902 0\.172549 RG/:/0 0\.3607843 0\.8392157 RG/);
+   assert(!stream.includes('/OC /'))
+  }
+ }
+}
+{
+ const sheet={kind:'pdf',page:1,pdfPage:page,file:new Blob([data]),name:'Copied SS',layerIds:[refs[1]],renderScale:1,placement:{x:25,y:70,rotation:0,scale:1}};
+ const items=mapChoices([[refs[0],{name:'RS'}],[refs[1],{name:'SS'}]],[sheet]);
+ const sources={ss:items.find(s=>s.sheet),work:items[1]};
+ const bytes=await surveyPDF({data,page,key:'compareSS',sources,changes:{},objects:[],plots:[],plan:paperPlan([841,1189])});
+ const doc=await PDFDocument.load(bytes),out=doc.getPage(0);
+ const streams=out.node.Contents().asArray().map(ref=>Buffer.from(lib.decodePDFRawStream(doc.context.lookup(ref)).decode()).toString()).join(' ');
+ assert.match(streams,/25\.0+ 70\.0+ cm/);
+ assert.equal((streams.match(/ BDC/g)||[]).length,2);
+}
+console.log('Survey presets, independent comparison layers, copied sheet placement and worked ink passed');

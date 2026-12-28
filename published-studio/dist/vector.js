@@ -106,7 +106,7 @@ function rewrite(s,res,env,outer='base',initial={m:identity},depth=0){
    if(env.sheetInk&&(st||fl)&&!clip){
     // Preserve white paper, label halos and knockout shapes.
     const paint=(st&&!g.whiteStroke?env.sheetInk+' RG ':'')+(fl&&!g.whiteFill?env.sheetInk+' rg ':'');
-    if(paint)raw=' q '+paint+raw+' Q '
+    if(paint)raw=' q '+paint+(st&&env.dashed?'[4 2] 0 d ':'')+raw+' Q '
    }else if(st&&!clip){
     const code=paintCode(ctx,res,env.styles[group],env.unit,g.m,false,env.mono);
     if(code)raw=' q '+code+raw+' Q '
@@ -149,10 +149,10 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
  const color=['red','blue'].includes(mode)?mode:null,layer=color||['all','drawing','plots'].includes(mode)?null:new Set(typeof mode==='string'?[mode]:mode.layers);
  if(layer&&!layer.size)throw Error('Select at least one PDF layer.');
  const survey=mode==='drawing'||mode==='plots'||mode.survey;
- const styles=options.original?{}:page.bm.styles||{},mono=!!options.mono;
+ const styles=options.original||options.surveyInk?{}:page.bm.styles||{},mono=!!options.mono;
  const sheetInk=!mono&&!options.original&&/^#[0-9a-f]{6}$/i.test(options.sheetInk)?
   [1,3,5].map(i=>num(parseInt(options.sheetInk.slice(i,i+2),16)/255)).join(' '):null;
- const env={sheetInk,flatten:options.flatten,styles,mono,unit:(page.userUnit||1)*(options.plan?.factor||1),doc:file,vp,color,layer,changes,objects,text:new Map(),lines:[],done:new Set(),labels:[],count:0};
+ const env={sheetInk,dashed:options.dashed,flatten:options.flatten,styles,mono,unit:(page.userUnit||1)*(options.plan?.factor||1),doc:file,vp,color,layer,changes,objects,text:new Map(),lines:[],done:new Set(),labels:[],count:0};
  const keys=Object.keys(changes);
  env.inherited=new Set(objects.filter(o=>o.inherit).map(o=>o.source));
  for(const o of objects){
@@ -188,7 +188,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
     const [r,g,b]=[1,3,5].map(i=>parseInt(ink.slice(i,i+2),16));
     if(!(color==='red'?r>Math.max(g,b)+20:b>Math.max(g,r)+20))continue
    }
-   const code=paintCode(ctx,res,{ink,width,opacity:style?.opacity},env.unit,[1,0,0,1],false,mono);
+   const code=paintCode(ctx,res,{ink:options.surveyInk?options.sheetInk:ink,width,opacity:style?.opacity},env.unit,[1,0,0,1],false,mono);
    const path=o.points.map((q,i)=>vp.convertToPdfPoint(q.x,q.y).map(num).join(' ')+(i?' l':' m')).join(' ');
    let cmd='q 1 J 1 j '+code+(width===0?'0 w ':'')+path+(o.closed?' h':'')+' S Q';
    if(!env.flatten&&o.group!=='base'&&mode!=='plots'){
@@ -217,7 +217,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
    color:/^#[a-f0-9]{6}$/i.test(o.color)?o.color:'#111111'});
   return false
  });
- if(printed.length){await printLabels(file,p,printed.map(l=>({...l,group:env.flatten?'base':l.group,color:mono?'#000000':l.color,opacity:styles[l.group]?.opacity})),vp,page.bm,fontLoader);env.count+=printed.length}
+ if(printed.length){await printLabels(file,p,printed.map(l=>({...l,group:env.flatten?'base':l.group,color:options.surveyInk?options.sheetInk:mono?'#000000':l.color,opacity:styles[l.group]?.opacity})),vp,page.bm,fontLoader);env.count+=printed.length}
  if(color||layer||mode==='plots')node.delete(N('Annots'));
  // Keep only printed groups in the viewer layer list, even though PDF
  // resources may still reference unused source groups after filtering.
@@ -230,7 +230,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
 
  const pos=p=>vp.convertToPdfPoint(p.x,p.y),factor=1/(page.bm.scale*page.userUnit);
  for(const o of env.labels){
-  const [x,y]=pos(o.points[0]),[u,v]=pos(o.points[1]),h=/^#[a-f0-9]{6}$/i.test(o.color)?o.color:'#111111';
+  const [x,y]=pos(o.points[0]),[u,v]=pos(o.points[1]),h=options.surveyInk?options.sheetInk:/^#[a-f0-9]{6}$/i.test(o.color)?o.color:'#111111';
   out.drawText(o.text,{x,y,size:o.h*factor,rotate:degrees(Math.atan2(v-y,u-x)*180/Math.PI),color:rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255))})
  }
  if(!options.blankBase&&mode!=='plots'&&!layer&&!color){
@@ -250,7 +250,7 @@ export async function write(data,page,mode,changes,objects,plots,masks=[],measur
   const path=points.map((pt,i)=>{const [x,y]=pos(pt);return (i?'L':'M')+num(x)+' '+num(-y)}).join(' ')+(closed?' Z':'');
   out.drawSvgPath(path,{x:0,y:0,borderWidth:.8/page.userUnit,borderColor:mono?rgb(0,0,0):color});env.count++
  }
- if(mode!=='plots'&&!color)for(const o of objects)if(o.source&&!o.draw&&!o.inherit&&(!layer||layer.has(o.group)))draw(o.points,o.closed,rgb(0,.47,.39));
+ if(mode!=='plots'&&!color)for(const o of objects)if(o.source&&!o.draw&&!o.inherit&&(!layer||layer.has(o.group)))draw(o.points,o.closed,options.surveyInk?rgb(0,0,0):rgb(0,.47,.39));
  if(survey)for(const p of plots)if(!p.draw)draw(p.points,true,rgb(.1,.25,.8));
  if(survey)for(const line of measures){
   if(!line.pts?.length)continue;

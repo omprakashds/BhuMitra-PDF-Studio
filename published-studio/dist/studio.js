@@ -1,12 +1,13 @@
 import {surveyLines} from './line-style.js';
 import {printControls,previewPage} from './print-controls.js';
 import {renderer} from './pdf-objects.js';
+const detectedSources=new WeakMap();
 export async function showPrint(page,changes=page.bm.changes,current,live,ring){
  const doc=page.bm.doc,v=page.getViewport({scale:1}),mm=[v.width,v.height].map(n=>n*25.4/72);
  const groups=[...await doc.getOptionalContentConfig()];
  if(groups.length&&(changes.copies?.some(c=>c.draw?.group==="base")||Object.values(page.bm.pens||{}).some(p=>p.group==="base"))&&!groups.some(([k])=>k==="base"))groups.push(["base",{name:"Page content",visible:true}]);
  const dialog=document.createElement('dialog');dialog.className='studio-dialog';
- dialog.innerHTML='<h2>Print &amp; export vector PDF</h2><strong>Page '+page.pageNumber+' · '+mm.map(n=>n.toFixed(1)).join(' × ')+' mm'+(Math.abs(Math.min(...mm)-841)<2&&Math.abs(Math.max(...mm)-1189)<2?' · A0':'')+'</strong><label>Print content<select><option value="all">Full page · all source layers</option><option value="drawing">Full page + survey plots and Batwara</option><option value="plots">Survey plots and Batwara only</option><option value="layers">Choose PDF layers</option><optgroup label="Separate solid vector colours"><option value="red">Red only</option><option value="blue">Blue only</option></optgroup></select></label><fieldset hidden><legend>Layers to print</legend><div class="layer-choices"></div><label><input type="checkbox" id="survey"> Include survey plots and Batwara</label></fieldset><p>Print the saved PDF at Actual size (100%). Colour separation uses source colours and excludes images. Layer styles affect vector strokes and text. Scans retain their resolution.</p><label><input type="checkbox" id="lines"> Include measurement lines with survey plots</label><output role="status"></output><footer><button>Cancel</button><button class="primary">Download PDF</button></footer>';
+ dialog.innerHTML='<h2>Print &amp; export vector PDF</h2><strong>Page '+page.pageNumber+' · '+mm.map(n=>n.toFixed(1)).join(' × ')+' mm'+(Math.abs(Math.min(...mm)-841)<2&&Math.abs(Math.max(...mm)-1189)<2?' · A0':'')+'</strong><label>Map type<select><option value="all">Full page · all source layers</option><option value="drawing">Full page + survey plots and Batwara</option><option value="plots">Survey plots and Batwara only</option><option value="layers">Choose PDF layers</option><optgroup label="Separate solid vector colours"><option value="red">Red only</option><option value="blue">Blue only</option></optgroup></select></label><fieldset hidden><legend>Layers to print</legend><div class="layer-choices"></div><label><input type="checkbox" id="survey"> Include survey plots and Batwara</label></fieldset><p>Print the saved PDF at Actual size (100%). Colour separation uses source colours and excludes images. Layer styles affect vector strokes and text. Scans retain their resolution.</p><label><input type="checkbox" id="lines"> Include measurement lines with survey plots</label><output role="status"></output><footer><button>Cancel</button><button class="primary">Download PDF</button></footer>';
  document.body.append(dialog);
  const sel=dialog.querySelector('select'),box=dialog.querySelector('fieldset'),msg=dialog.querySelector('output'),[cancel,save]=dialog.querySelectorAll('button');
  const lines=dialog.querySelector('#lines'),survey=dialog.querySelector('#survey'),checks=[];
@@ -53,8 +54,82 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
   if(!groups.length)choice('Base PDF',{base:true});
   sheets.forEach((s,i)=>choice('Sheet '+(i+1)+' · '+s.name+(s.layer?' (copied layer)':''),{sheet:s}))
  }
+ const allSheets=live?.()?.sheets||[];
+ const {presets,mapChoices,filename,surveyPDF}=await import('./survey-export.js');
+ const originals=[],cached=detectedSources.get(page);
+ if(groups.length&&!cached){
+  // Read source colours even if a layer has been restyled in the editor.
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  const viewport=page.getViewport({scale:Math.min(1,900/Math.max(v.width,v.height))});
+  canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+  ctx.bmEdits=renderer({},originals);
+  try{await page.render({canvas,canvasContext:ctx,viewport,intent:'print',bmEditor:true}).promise}
+  catch{originals.length=0}finally{canvas.width=1}
+ }
+ const items=mapChoices(groups,allSheets,originals);
+ if(cached){
+  for(const s of items)if(s.ids&&cached.has(s.key))s.role=cached.get(s.key)
+ }else if(originals.length)detectedSources.set(page,new Map(items.filter(s=>s.ids).map(s=>[s.key,s.role])));
+ originals.length=0;
+ const custom=document.createElement('optgroup');custom.label='Advanced export';
+ for(const o of [...sel.options])if(o.value!=='map')custom.append(o);
+ sel.replaceChildren(...Object.entries(presets).map(([id,[label]])=>new Option(label,id)),new Option('Current Map View · layers and sheets','map'),custom);
+ sel.value='khanapuri';
+ const card=document.createElement('section');card.className='survey-print';
+ card.innerHTML='<div></div><small></small><label hidden><input type="checkbox"> Dashed Kistwar boundaries</label><details><summary>Map sources</summary></details>';
+ sel.parentElement.after(card);
+ const info=card.querySelector('div'),warning=card.querySelector('small'),details=card.querySelector('details'),dash=card.querySelector('input');
+ const selectors={},key=page.bm.key+':survey-sources';
+ let saved={};
+ try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
+ for(const role of ['rs','ss','work']){
+  const lbl=document.createElement('label'),pick=document.createElement('select');
+  lbl.append({rs:'Original RS',ss:'Original SS',work:'Worked SS'}[role],pick);details.append(lbl);
+  pick.add(new Option('Choose a map…',''));
+  for(const s of items)pick.add(new Option(s.name,s.key));
+  const found=items.filter(s=>s.role===(role==='work'?'ss':role));
+  pick.value=saved[role]||(found.length===1?found[0].key:'');
+  if(!pick.value)pick.value='';
+  selectors[role]=pick;
+  pick.onchange=()=>{
+   if(role==='ss'&&!selectors.work.value)selectors.work.value=pick.value;
+   sync()
+  }
+ }
+ let pending=false;
+ const sync=()=>{
+  const preset=presets[sel.value],roles=preset?.[3]||[];
+  card.hidden=!preset;
+  for(const label of dialog.querySelectorAll('.paper-options input[type=checkbox]'))label.parentElement.hidden=!!preset;
+  for(const p of dialog.querySelectorAll(':scope > p'))p.hidden=!!preset;
+  if(!preset)return;
+  const copied=roles.includes('work')&&selectors.work.value.startsWith('sheet:');
+  info.textContent=preset[1]+(copied?' The copied sheet uses its own PDF. Edits to the base map stay separate.':'');
+  dash.parentElement.hidden=sel.value!=='compareSS';
+  for(const [r,s] of Object.entries(selectors))s.parentElement.hidden=!roles.includes(r);
+  const missing=roles.some(r=>!selectors[r].value);
+  if(missing)details.open=true;
+  warning.textContent=missing?'Choose the source below once for this PDF.':roles.includes('work')&&pending?'Unfinished Excel proposals are excluded. Only changes applied to the map will print.':'';
+ };
+ const getSources=()=>{
+  const sources={};
+  for(const r of presets[sel.value][3]){
+   const s=items.find(s=>s.key===selectors[r].value);
+   if(!s)throw Error('Choose the map source first.');
+   sources[r]=s
+  }
+  if(sources.rs&&sources.rs===sources.work)throw Error('Choose different maps for RS and worked SS.');
+  return sources
+ };
+ import('./rakba-save.js').then(async({database})=>{
+  const db=await database();
+  const req=db.transaction('projects').objectStore('projects').get('excel-session/1/'+page.bm.key+'/progress');
+  req.onsuccess=()=>{pending=!!(req.result?.pending||req.result?.drafts?.size);sync()};
+  db.close()
+ }).catch(()=>{});
  const controls=printControls(dialog,mm,save,exportPdf,{page,live,ring});
  const toggle=()=>{
+  sync();
   mapBox.hidden=sel.value!=='map';
   box.hidden=sel.value!=='layers';
   lines.parentElement.hidden=!(['plots','drawing'].includes(sel.value)||!box.hidden&&survey.checked);
@@ -66,13 +141,15 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
  cancel.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
  save.onclick=()=>exportPdf(false);
  async function exportPdf(preview){
-  controls.preview.disabled=true;
+  const selected=sel.value,preset=presets[selected];
+  sel.disabled=true;controls.preview.disabled=true;
+  for(const pick of Object.values(selectors))pick.disabled=true;
   save.disabled=true;msg.textContent='Preparing page…';
   try{
-   const options=controls.read();
+   const options=controls.read(),sources=preset?getSources():null;
    const {write}=await import('./vector.js'),objects=[];
    if(sel.value==='map'&&mapChecks.every(x=>!x.input.checked))throw Error('Choose a layer or sheet.');
-   if(Object.keys(changes).some(k=>k!=='labels')){
+   if((!preset||sources.work&&!sources.work.sheet)&&Object.keys(changes).some(k=>k!=='labels')){
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),vp=page.getViewport({scale:page.bm.scale});
     canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);ctx.bmEdits=renderer(changes,objects);
     await page.render({canvas,canvasContext:ctx,viewport:vp,intent:'print',bmEditor:true}).promise;canvas.width=1
@@ -90,10 +167,16 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
     options.map=true;
     mode=layers.length?{layers}:'all'
    }
-   const data=await write(await doc.getData(),page,sel.value==='layers'?{layers:checks.filter(c=>c.checked).map(c=>c.value),survey:survey.checked}:mode,changes,objects,plots,window.studioErase||[],measures,undefined,options);
+   const data=preset?await surveyPDF({data:await doc.getData(),page,key:selected,sources,changes,objects,plots,plan:options.plan,dashed:dash.checked}):await write(await doc.getData(),page,sel.value==='layers'?{layers:checks.filter(c=>c.checked).map(c=>c.value),survey:survey.checked}:mode,changes,objects,plots,window.studioErase||[],measures,undefined,options);
+   if(preset){
+    for(const [r,s] of Object.entries(sources)){
+     if(s.sheet)delete saved[r];else saved[r]=s.key
+    }
+    try{localStorage.setItem(key,JSON.stringify(saved))}catch{}
+   }
    if(preview){await previewPage(data);msg.textContent='';return}
-   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));a.download='BhuMitra-'+page.pageNumber+'-'+(options.plan.boundary?'detail-':'')+(options.plan.target?'1-'+options.plan.target+'-':'')+(sel.value==='layers'?checks.filter(c=>c.checked).map(c=>c.parentElement.textContent).join('-').slice(0,80):sel.selectedOptions[0].text).replace(/[^a-z0-9ऀ-ॿ]+/gi,'-')+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);dialog.close()
-  }catch(err){msg.textContent=err.message+' No image conversion was performed.'}finally{toggle()}
+   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));a.download=preset?filename(live?.()?.fileName,page.pageNumber,selected,options.plan):'BhuMitra-'+page.pageNumber+'-'+(options.plan.boundary?'detail-':'')+(options.plan.target?'1-'+options.plan.target+'-':'')+(sel.value==='layers'?checks.filter(c=>c.checked).map(c=>c.parentElement.textContent).join('-').slice(0,80):sel.selectedOptions[0].text).replace(/[^a-z0-9ऀ-ॿ]+/gi,'-')+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);dialog.close()
+  }catch(err){msg.textContent=err.message+' No image conversion was performed.'}finally{sel.disabled=false;for(const pick of Object.values(selectors))pick.disabled=false;toggle()}
  };
  if(window.studioErase?.length)msg.textContent='Eraser boxes on the base sheet are visual masks. Underlying content can still be recovered.';
  dialog.showModal()

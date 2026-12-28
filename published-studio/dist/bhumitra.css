@@ -1004,3 +1004,8 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .wp-exports .field-tools summary{font-size:13px}
 .wp-exports .field-tools input{max-width:100%}
 .wp-exports button:disabled{opacity:.55;cursor:default}
+.print-panel .survey-print{background:#eff8f6;color:#14554e;padding:12px 14px;border-radius:10px;font-size:14px;line-height:1.45}
+.print-panel .survey-print summary{font-weight:600;cursor:pointer;margin-top:6px}
+.print-panel .survey-print small:not(:empty){display:block;color:#864408;margin:6px 0}
+.print-panel .survey-print select{width:100%;max-width:100%;min-width:0}
+.print-panel [hidden]{display:none!important}

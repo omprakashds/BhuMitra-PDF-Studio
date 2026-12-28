@@ -117,7 +117,7 @@ export function excelMapping(opts){
   if(!ready||!table||!store||retired)return saving;
   const book=dirtyBook?{filename,table,source,choices,map,rs:$('rs').value,ss:blueGroup,scale,ratio:$('ratio').value}:null;
   dirtyBook=false;
-  const progress={plot:rowKey(active),drafts:drafts(groups),mode:$('mode').value,query:$('query').value,filter:$('filter').value,scroll:$('list').scrollTop};
+  const progress={pending:groups.some(g=>!g.approved&&!g.studioStatus&&g.item),plot:rowKey(active),drafts:drafts(groups),mode:$('mode').value,query:$('query').value,filter:$('filter').value,scroll:$('list').scrollTop};
   $('memory').textContent='Saving…';
   saving=saving.then(()=>store.save(book,progress)).then(()=>{
    $('memory').textContent='Saved on this device'

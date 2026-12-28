@@ -40,6 +40,23 @@ Getting Started
 
 Important: Always verify map calibration and boundaries against the original survey document. Raster-derived measurements are estimates.
 
+### Download a survey PDF
+
+Go to **Worked Plots → Exports & backup → Vector PDF** and select a **Map type**.
+
+| Map type | Included in the PDF |
+| --- | --- |
+| Khanapuri Map (default) | Worked SS boundaries and numbers in black, including applied Excel changes |
+| RS Map | Original RS in red |
+| SS Map (Kistwar) | Original SS in blue |
+| Kistwar vs Khanapuri | Original SS in blue and worked SS in black, with optional dashed Kistwar boundaries |
+| RS vs Khanapuri | Original RS in red and worked SS in black |
+| Current Map View | Selected visible layers and sheets, including copied layers |
+
+Use **Map sources** if a survey map cannot be identified automatically. A copied sheet uses its own PDF and placement. To include edits made on the base map, choose the base SS as the worked source.
+
+Use **Preview PDF** to check the outline and paper size. Print at actual size (100%) to keep the chosen export scale. To switch comparison layers individually, open the downloaded file in a viewer with a PDF Layers panel.
+
 Designed for Survey Work
 
 BhuMitra focuses on practical cadastral workflows:

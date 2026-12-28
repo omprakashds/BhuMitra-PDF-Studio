@@ -119,6 +119,7 @@
  "/shared-side.js",
  "/sheet-traces.js",
  "/studio.js",
+ "/survey-export.js",
  "/survey-check.js",
  "/survey-worker.js",
  "/sw.js",

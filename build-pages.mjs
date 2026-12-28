@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
-const version='studio-v112';
+const version='studio-v113';
 const qv='?v='+version;
 const cacheName='naapi-field-'+version;
 const chunks='_next/static/chunks';
@@ -46,6 +46,7 @@ for(const file of fs.readdirSync(out,{recursive:true})){
   if(file==='index.html'){
    s=s.replace(`href="${base}/phone.css"`,`href="${base}/phone.css${qv}"`).replace(`href="${base}/bhumitra.css"`,`href="${base}/bhumitra.css${qv}"`);
   }
+  if(file.endsWith('/page-B0C3LDIf.js'))s=s.replace('studioView.current={setPdfTools','studioView.current={fileName:U,setPdfTools');
   if(file==='offline.js'){
    s=s.replace('path!=="/"','path!=="'+base+'/"').replaceAll('"naapi-field-19"',JSON.stringify(cacheName));
   }
