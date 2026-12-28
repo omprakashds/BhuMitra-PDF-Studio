@@ -19,7 +19,10 @@ function overlapArea(a,b){
 
 function identify(index,rsPlots){
  return index.cells.map(cell=>{
-  const labels=index.labels.filter(label=>inside(cell.points,label));
+  const labels=index.labels.filter(label=>{
+   const box=cell.box;
+   return (!box||label.x>=box.x&&label.x<=box.x+box.width&&label.y>=box.y&&label.y<=box.y+box.height)&&inside(cell.points,label)
+  });
   const id=labels.length===1?labels[0].value:null;
   const anchor=labels.length===1?labels[0]:centre(cell.points);
   const owners=rsPlots.filter(rs=>inside(rs.ring,anchor));
@@ -27,15 +30,19 @@ function identify(index,rsPlots){
  })
 }
 
-export function adjustmentRows({previous,current,rsPlots,scale}){
+export async function adjustmentRows({previous,current,rsPlots,scale,progress=()=>{}}){
  if(!(scale>0)||!Number.isFinite(scale))throw Error('Verify the map scale before exporting the adjustment report.');
  if(!rsPlots.length)throw Error('No mapped RS plots are ready. Import and map the RS Rakba list first.');
  if(rsPlots.some(rs=>!rs.ring?.length||!Number.isFinite(rs.rakba)||rs.rakba<0))
   throw Error('Each mapped RS plot needs a usable boundary and RS Map Rakba.');
  const f=scale*scale/40.468564224;
+ progress('Reading plot labels and boundaries…');
+ await new Promise(resolve=>setTimeout(resolve,0));
  const old=identify(previous,rsPlots),now=identify(current,rsPlots);
  const rows=[];
  for(const rs of rsPlots){
+  progress('Comparing SS and KP polygons under RS '+rs.id+'…');
+  await new Promise(resolve=>setTimeout(resolve,0));
   const before=old.filter(c=>c.owner===rs.id),after=now.filter(c=>c.owner===rs.id);
   if(!before.length||!after.length)throw Error('RS '+rs.id+' needs at least one identified plot in both SS layers.');
   if([...before,...after].some(c=>c.unresolved))throw Error('RS '+rs.id+' has an SS/KP boundary without one clear plot label or RS parent. Add or correct the labels, then recalculate.');
@@ -49,17 +56,22 @@ export function adjustmentRows({previous,current,rsPlots,scale}){
   const tolerance=Math.max(.00005,Math.max(...[...before,...after].map(c=>area(c.points)*f))*0.0000001);
   const transfer=new Map(before.map(a=>[a,new Map()]));
   const oldSums=new Map(before.map(c=>[c,0])),newSums=new Map(after.map(c=>[c,0]));
+  let compared=0;
   for(const a of before)for(const b of after){
    const n=overlapArea(a,b)*f;
    if(n>tolerance){transfer.get(a).set(b,n);oldSums.set(a,oldSums.get(a)+n);newSums.set(b,newSums.get(b)+n)}
+   if(++compared%100===0)await new Promise(resolve=>setTimeout(resolve,0));
   }
   for(const c of before)if(Math.abs(oldSums.get(c)-area(c.points)*f)>tolerance)
    throw Error('RS '+rs.id+' previous SS plot '+c.id+' is not fully covered by the updated KP layer. Check for gaps, overlaps or missing plots.');
   for(const c of after)if(Math.abs(newSums.get(c)-area(c.points)*f)>tolerance)
    throw Error('RS '+rs.id+' KP plot '+c.id+' is not fully covered by the previous SS layer. Check for new area, gaps or overlaps.');
-  for(const list of [before,after])for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++)
+  let checked=0;
+  for(const list of [before,after])for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
    if(overlapArea(list[i],list[j])*f>tolerance)
     throw Error('RS '+rs.id+' has overlapping parcels within one layer. Resolve the overlap before exporting.');
+   if(++checked%100===0)await new Promise(resolve=>setTimeout(resolve,0));
+  }
 
   const beforeById=new Map(before.map(c=>[c.id,c])),afterById=new Map(after.map(c=>[c.id,c]));
   const previousTotal=before.reduce((n,c)=>n+area(c.points)*f,0),difference=rs.rakba-previousTotal;

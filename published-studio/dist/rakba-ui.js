@@ -111,7 +111,7 @@ export function excelMapping(opts){
  if(!ids('red').length)say('Show a red vector layer in Layers and reopen Excel Mapping.');
  else if(!scale)say('The scale is unverified. You can import now. Confirm the sheet scale to generate proposals.');
  async function task(fn){
-  if(working)return;
+  if(working){say('Please wait for the current Excel Mapping step to finish.');return}
   working=true;$('bar').hidden=false;d.classList.add('xm-busy');say('');
   try{await fn()}catch(e){say(e.message||String(e))}
   finally{working=false;$('bar').hidden=true;d.classList.remove('xm-busy')}
@@ -562,20 +562,23 @@ export function excelMapping(opts){
   const types=new Map(objects.filter(o=>o.type==='line').map(o=>[o,colour(o,names,bm.styles||{})]));
   return indexLayer(objects,{types},names,bm,vp,group,'blue',null)
  }
- function exportAdjustmentNow(){
+ async function exportAdjustmentNow(){
   if(page!==live().page||bm.changes!==changes||blueGroup!==$('ss').value||JSON.parse(project)[2]!==$('rs').value)
    throw Error('The map or layers changed. Recalculate before exporting the adjustment report.');
+  say('Preparing the adjustment report…');await pause();
   const sourceGroup=$('previous').value;
   if(sourceGroup!=='@original'&&sourceGroup===blueGroup)
    throw Error('Choose Original Blue geometry or a different Previous SS layer.');
+  say('Indexing the previous SS geometry…');await pause();
   const previous=sourceGroup==='@original'?originalBlue(blueGroup):indexLayer(opts.objects,opts.refs,names,bm,vp,sourceGroup,'blue',null);
+  say('Indexing the updated KP geometry…');await pause();
   const current=indexLayer(opts.objects,opts.refs,names,bm,vp,blueGroup,'blue',null);
   const rsPlots=groups.map(g=>{
    const values=[...new Set(g.rows.filter(r=>!r.neighbor&&!r.surplus&&Number.isFinite(r.parent)).map(r=>r.parent))];
    if(values.length!==1)throw Error('RS '+g.id+' needs one consistent RS Map Rakba in the mapped worksheet.');
    return {id:g.id,ring:g.ring,rakba:values[0]}
   });
-  const output=adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0});
+  const output=await adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0,progress:say});
   save('SS-KP-adjustment-report.xlsx',book([{name:'Adjustment Report',rows:[adjustmentHeadings,...output]}]));
   say('Exported '+output.length+' adjustment rows. Transfers are based on SS/KP polygon overlaps.')
  }
