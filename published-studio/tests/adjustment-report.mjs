@@ -99,3 +99,13 @@ assert(gap.review.some(r=>r[2]==='2'&&r[3].includes('4 dec')));
 console.log('Whole-sheet transfers, outside labels, partial coverage and missing neighbours passed');
 assert.deepEqual(adjustmentSheets(span).at(-1).rows.find(r=>r[0]==='125'),
  ['125',50,'81',50,50,0,100,100,'124','124','']);
+const {changedPlots}=await import('../dist/adjustment-report.js');
+assert.equal(changedPlots(same).rows.length,0);
+assert.equal(changedPlots(merge).rows.length,2);
+assert.equal(changedPlots(split).rows.length,2);
+assert.equal(changedPlots(edge).rows.length,2);
+assert.equal(changedPlots(span).rows.length,0);
+const slide=await run(idx(['1',0,15],['2',15,35],['3',35,60],['4',60,100]),[parent],
+ idx(['1',0,10],['2',10,30],['3',30,60],['4',60,100]));
+assert.deepEqual(changedPlots(slide).rows.map(r=>r[2]),['1','2','3']);
+assert.equal(changedPlots(slide).rows[1][4],100);

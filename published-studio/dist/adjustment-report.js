@@ -140,6 +140,7 @@ export async function adjustmentRows({previous,current,rsPlots,scale,progress=()
    progress('Comparing SS and KP areas · '+(i+1)+' / '+old.items.length);await pause();tick=performance.now()
   }
  }
+ const changed=new Map();
  const unassigned={id:'',entries:[],coverage:[]};
  for(const id of new Set([...now.byId.keys(),...old.byId.keys()])){
   const a=old.byId.get(id)?.[0],b=now.byId.get(id)?.[0];
@@ -207,9 +208,26 @@ export async function adjustmentRows({previous,current,rsPlots,scale,progress=()
     describe(gain),(gain.length||kp&&!kp.incomplete||retired)?round(total(gain)):'',
     (kp?'':'SS '+id+(loss.length?' → KP ':''))+describe(loss),
     (loss.length||ss&&!ss.incomplete||fresh)?round(total(loss)):'',kp?round(kp.size):retired?0:''])
+   // Compare footprint, not just net Rakba. Equal gains and losses can
+   // move a boundary without changing the area. Ignore sub-display noise.
+   const common=ss?.links.find(link=>link.id===id)?.n??0;
+   const moved=ss&&kp&&round(Math.max(ss.size,kp.size)-common)>0;
+   if(moved||fresh||retired||round(total(gain))>0||round(total(loss))>0)
+    changed.set(id,rows.at(-1))
   }
  }
- return {rows,review,coverage,comparison,skipped:parents.filter(rs=>rs.check).length}
+ return {rows,review,coverage,comparison,changed,skipped:parents.filter(rs=>rs.check).length}
+}
+
+// Filter after the full comparison so neighbours and RS totals stay accurate.
+export function changedPlots(result){
+ const has=id=>result.changed.has(id);
+ const rows=[...result.changed.values()];
+ const groups=new Set(rows.map(r=>r[0]).filter(Boolean));
+ const review=result.review.filter(([rs,layer,id])=>layer==='RS'?groups.has(rs):
+  String(id).split(/, | → /).some(has));
+ return {rows,review,comparison:result.comparison.filter(r=>has(r[2])),
+  coverage:result.coverage.filter(r=>has(r[2])),groups:groups.size}
 }
 
 export function adjustmentSheets({rows,review,comparison=[]}){

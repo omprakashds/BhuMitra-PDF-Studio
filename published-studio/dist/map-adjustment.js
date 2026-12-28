@@ -2,7 +2,7 @@ import {renderer} from './pdf-objects.js';
 import {labelObject} from './map-labels.js';
 import {indexLayer} from './parcel-align.js';
 import {colour} from './align.js';
-import {adjustmentRows,adjustmentSheets,originalObjects,rsFromMap} from './adjustment-report.js';
+import {changedPlots,adjustmentRows,adjustmentSheets,originalObjects,rsFromMap} from './adjustment-report.js';
 import {r as book} from './_next/static/chunks/colourNames-BoETVYye.js';
 
 function role(name){
@@ -66,7 +66,7 @@ export async function fromMap({objects,names,bm,vp,scale,progress=()=>{}}){
 }
 
 const active=new WeakSet();
-export async function downloadMapAdjustment(page,layers,live,progress){
+export async function downloadMapAdjustment(page,layers,live,progress,onlyChanged=false){
  if(active.has(page))return;
  active.add(page);
  const bm=page.bm,changes=bm.changes,scale=live().scale;
@@ -90,11 +90,15 @@ export async function downloadMapAdjustment(page,layers,live,progress){
   for(const label of changes.labels||[])objects.push(labelObject(label,bm.scale*(page.userUnit||1)));
   const result=await fromMap({objects,names,bm,vp,scale,progress});
   if(live().page!==page||live().scale!==scale||bm.changes!==changes)throw Error('Map changed during export. Click the report again.');
+  const report=onlyChanged?changedPlots(result):result;
+  const check=result.review.length?' See the full report for unresolved boundaries.':'';
+  if(onlyChanged&&!report.rows.length){progress('No confirmed plot changes found.'+check);return}
   const link=document.createElement('a');
-  link.href=URL.createObjectURL(book(adjustmentSheets(result)));
-  link.download='BhuMitra-SS-KP-adjustment-report.xlsx';
+  link.href=URL.createObjectURL(book(adjustmentSheets(report)));
+  link.download=onlyChanged?'BhuMitra-SS-KP-changed-plots.xlsx':'BhuMitra-SS-KP-adjustment-report.xlsx';
   document.body.append(link);
   try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
+  if(onlyChanged){progress(report.rows.length+' changed plots exported.'+check);return}
   progress(result.groups+' RS groups checked.'+
    (result.review.length?' See Needs Review for '+result.review.length+' checks.':' All groups balanced.')+(result.coverage.length?' RS Coverage lists measured portions.':''))
  }finally{canvas.width=canvas.height=1;active.delete(page)}

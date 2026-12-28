@@ -81,7 +81,7 @@ export function excelMapping(opts){
  <button class="primary" data-x="approve">Approve plot</button>
  <div class="xm-line"><button data-x="prev">Previous</button><button data-x="next">Next plot ›</button></div>
  <details data-x="history"><summary>Saved versions</summary><div></div></details></section></div>
- <footer><output class="xm-adjustment-status" data-x="adjustmentStatus" role="status" aria-live="polite"></output><button data-x="audit">Survey check</button><button data-x="convert" hidden>Convert green approvals</button><button data-x="batch">Approve verified groups</button><button data-x="report">↓ Review Excel</button><button data-x="adjustment">↓ Export Adjustment Report</button><button data-x="workspace" class="primary">View on map</button></footer>
+ <footer><output class="xm-adjustment-status" data-x="adjustmentStatus" role="status" aria-live="polite"></output><button data-x="audit">Survey check</button><button data-x="convert" hidden>Convert green approvals</button><button data-x="batch">Approve verified groups</button><button data-x="report">↓ Review Excel</button><label><input type="checkbox" data-x="changedOnly"> Changed plots only</label><button data-x="adjustment">↓ Export Adjustment Report</button><button data-x="workspace" class="primary">View on map</button></footer>
  <small>Green is a preview. Approval replaces blue lines inside the RS with editable blue boundaries. New SS plots receive blue labels on approval. Red lines stay unchanged. All children of an RS must pass together. Confirm locations and any road or common land before approval.</small></section>`;
  desktopGuidance(d,'Excel Mapping has a wide column-mapping form and a row-by-row adjustment table. Desktop is best for choosing worksheet columns and reviewing Rakba matches; verify the proposal before applying. Smaller files can still be handled on mobile.','Excel Mapping में चौड़ा कॉलम चयन और पंक्ति-दर-पंक्ति समायोजन तालिका है। वर्कशीट कॉलम चुनने और रकबा मिलान देखने के लिए डेस्कटॉप बेहतर है; लागू करने से पहले प्रस्ताव जाँचें। छोटी फ़ाइलें मोबाइल पर भी इस्तेमाल की जा सकती हैं।');
  const $=k=>d.querySelector('[data-x="'+k+'"]'),svg=d.querySelector('svg');
@@ -557,7 +557,7 @@ export function excelMapping(opts){
   save('Rakba-review.xlsx',book([{name:'Plot review',rows:results},{name:'Source',rows:[['File',filename],['Metres per pixel',scale||'Unverified'],['Source row',...headings],...rows.filter(x=>!x.r.neighbor&&!x.r.surplus).map(({r})=>[r.row,...map.map(i=>r.original?.[i]||'')])]},{name:'Approval log',rows:[['RS','Approved','File','Method','Operator'],...history.map(h=>[h.id,h.when,h.filename,h.method,h.operator])]}]))
  });
  async function exportAdjustmentNow(){
-  await downloadMapAdjustment(page,[],live,message=>{$('adjustmentStatus').textContent=message;say(message)})
+  await downloadMapAdjustment(page,[],live,message=>{$('adjustmentStatus').textContent=message;say(message)},$('changedOnly').checked)
  }
  $('adjustment').onclick=()=>task(exportAdjustmentNow);
  function hide(){
