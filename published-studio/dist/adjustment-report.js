@@ -44,7 +44,7 @@ function flag(review,parents,layer,id,reason){
 
 // Resolve the label and the RS relationship independently. Even if the RS
 // label test fails, a valid SS/KP polygon can still account for a transfer.
-async function indexPlots(index,parents,layer,f,review,progress){
+async function indexPlots(index,parents,layer,f,review,progress,outlines){
  const used=new Set(),items=[],byId=new Map(),near=search(parents);
  let tick=performance.now();
  for(const [i,c] of index.cells.entries()){
@@ -69,6 +69,7 @@ async function indexPlots(index,parents,layer,f,review,progress){
   const touched=valid?item.shares:local;
   if(reason){
    flag(review,touched,layer,key,reason);
+   if(valid)outlines.push({item,reason,warning:review.at(-1)});
    if(layer==='SS')for(const rs of touched)rs.partial=true;
    continue
   }
@@ -111,6 +112,34 @@ async function indexPlots(index,parents,layer,f,review,progress){
 const total=list=>list.reduce((sum,v)=>sum+v.n,0);
 const describe=list=>list.map(x=>x.id+' ('+round(x.n)+' dec)').join('; ');
 
+// A worked PDF may reverse the winding or start at another vertex.
+// Pair only identical edge sets with the same label issue, never by area.
+function compareOutlines(outlines,review){
+ const groups=new Map(),rows=[],paired=new Set();
+ for(const part of outlines){
+  const {item,reason,warning}=part;
+  const pts=item.points.map(p=>p.x+','+p.y);
+  const edges=pts.map((a,i)=>[a,pts[(i+1)%pts.length]].sort().join('/')).sort();
+  const labels=reason==='Missing plot number'?'':item.key.split(', ').sort().join(',');
+  const id=JSON.stringify([reason,labels,warning[0].split(', ').sort(),edges]);
+  if(!groups.has(id))groups.set(id,{SS:[],KP:[]});
+  groups.get(id)[item.layer].push(part)
+ }
+ for(const {SS,KP} of groups.values()){
+  if(SS.length===1&&KP.length===1){
+   const a=SS[0],b=KP[0];
+   a.warning[1]='SS/KP';
+   if(a.item.key!==b.item.key)a.warning[2]=a.item.key+' → '+b.item.key;
+   paired.add(b.warning);
+   rows.push([a.item.key,b.item.key,round(a.item.size),round(b.item.size),a.warning[0],a.reason+' · identical boundary'])
+  }else for(const {item,warning,reason} of [...SS,...KP]){
+   const old=item.layer==='SS',n=round(item.size);
+   rows.push([old?item.key:'',old?'':item.key,old?n:'',old?'':n,warning[0],reason])
+  }
+ }
+ return {outlines:rows,review:review.filter(r=>!paired.has(r))}
+}
+
 export async function adjustmentRows({previous,current,rsPlots,scale,progress=()=>{}}){
  if(!(scale>0)||!Number.isFinite(scale))throw Error('Verify the map scale before exporting the adjustment report.');
  if(!rsPlots.length)throw Error('No measurable RS boundaries on this page.');
@@ -119,8 +148,9 @@ export async function adjustmentRows({previous,current,rsPlots,scale,progress=()
   rakba:Number.isFinite(rakba)&&rakba>=0?rakba:null,entries:[],coverage:[]}));
  const valid=parents.filter(p=>p.box);
  progress('Checking plot numbers and RS boundaries…');await pause();
- const old=await indexPlots(previous,valid,'SS',f,review,progress);
- const now=await indexPlots(current,valid,'KP',f,review,progress);
+ const portions=[],outlines=[];
+ const old=await indexPlots(previous,valid,'SS',f,review,progress,outlines);
+ const now=await indexPlots(current,valid,'KP',f,review,progress,outlines);
 
  // Compute on the full sheet BEFORE grouping by original RS. A shared edge
  // can legitimately move land between plots whose labels are in different RS.
@@ -173,12 +203,21 @@ export async function adjustmentRows({previous,current,rsPlots,scale,progress=()
    if(rs.rakba===null)flag(review,[rs],'RS','','Missing RS Rakba. Difference left blank.');
    if(!rs.entries.length){
     const related=rs.coverage.length;
-    flag(review,[rs],'RS','',related?'No unique whole plot assigned. See RS Coverage for measured portions.':'No SS or KP boundary detected.');
+    // A label may be across the RS edge. Accept a portion summary only
+    // when both independent coverages balance and no plot is ambiguous.
+    const pieces=layer=>rs.coverage.filter(x=>x.item.layer===layer);
+    const before=pieces('SS'),after=pieces('KP');
+    const complete=rs.box&&rs.rakba>0&&before.length&&after.length&&
+     !rs.coverage.some(x=>x.item.bad)&&[before,after].every(parts=>Math.abs(total(parts)-rs.rakba)<=tolerance);
+    const detail=parts=>parts.map(x=>x.item.key+' ('+round(x.n)+')').join('; ');
+    if(complete)portions.push([rs.id,round(rs.rakba),round(total(before)),round(total(after)),detail(before),detail(after)]);
+    else flag(review,[rs],'RS','',related?'No unique whole plot assigned. See RS Coverage for measured portions.':'No SS or KP boundary detected.');
     const ids=rs.coverage.filter(x=>x.item.layer==='KP'&&!x.item.bad).map(x=>x.item.key);
     const note=ids.length?'KP '+ids.join(', ')+' · see RS Coverage':related?'See RS Coverage':'No outline';
-    rows.push([...base,note,...Array(8).fill('')])
+    rows.push([...base,complete?'Portions · '+ids.join(', ')+' · see RS Portions':note,
+     '',complete?round(total(before)):'',complete?round(rs.rakba-total(before)):'',...Array(5).fill('')])
    }
-   if(rs.check||rs.coverage.some(x=>x.item.shares.length>1)){
+   if(!rs.entries.length||rs.check||rs.coverage.some(x=>x.item.shares.length>1)){
     // Compare only unambiguous numbers. Unlabelled or conflicting outlines
     // stay separate, even if their local outline indices happen to match.
     const pairs=new Map();
@@ -216,7 +255,7 @@ export async function adjustmentRows({previous,current,rsPlots,scale,progress=()
     changed.set(id,rows.at(-1))
   }
  }
- return {rows,review,coverage,comparison,changed,skipped:parents.filter(rs=>rs.check).length}
+ return {rows,...compareOutlines(outlines,review),coverage,comparison,changed,portions,skipped:parents.filter(rs=>rs.check).length}
 }
 
 // Filter after the full comparison so neighbours and RS totals stay accurate.
@@ -230,12 +269,14 @@ export function changedPlots(result){
   coverage:result.coverage.filter(r=>has(r[2])),groups:groups.size}
 }
 
-export function adjustmentSheets({rows,review,comparison=[]}){
+export function adjustmentSheets({rows,review,comparison=[],portions=[],outlines=[]}){
  const sheets=[{name:'Adjustment Report',rows:[adjustmentHeadings,...rows]}];
  if(review.length)sheets.push({name:'Needs Review',rows:[['RS Plot No.','Layer','Plot or outline','Reason'],...review]});
  if(comparison.length)sheets.push({name:'RS Coverage',rows:[['RS Plot No.','RS Map Rakba','Plot or outline',
   'Original SS inside RS (dec)','Worked KP inside RS (dec)','Change inside RS (dec)',
   'Whole SS (dec)','Whole KP (dec)','SS assigned RS','KP assigned RS','Note'],...comparison]});
+ if(portions.length)sheets.push({name:'RS Portions',rows:[['RS Plot No.','RS Map Rakba','Original inside RS (dec)','Worked inside RS (dec)','SS numbers and portions (dec)','KP numbers and portions (dec)'],...portions]});
+ if(outlines.length)sheets.push({name:'Measured outlines',rows:[['SS labels or outline','KP labels or outline','SS dec (excluded)','KP dec (excluded)','RS boundaries touched','Check before assigning'],...outlines]});
  return sheets
 }
 export const adjustmentHeadings=[

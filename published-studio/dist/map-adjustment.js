@@ -1,5 +1,6 @@
 import {renderer} from './pdf-objects.js';
 import {labelObject} from './map-labels.js';
+import {length} from './pdf-objects.js';
 import {indexLayer} from './parcel-align.js';
 import {colour} from './align.js';
 import {changedPlots,adjustmentRows,adjustmentSheets,originalObjects,rsFromMap} from './adjustment-report.js';
@@ -40,11 +41,26 @@ export function mapSources(objects,names){
  return {rs,ss,kp:kp||ss}
 }
 
+// A PDF may explicitly close the path and then issue closepath again.
+// Remove zero-length edges and exact out-and-back spurs on a private copy.
+export function reportPath(o){
+ if(o.type!=='line'||!o.closed||o.filled)return o;
+ const points=[];
+ for(const p of o.points){
+  if(points.length&&length(p,points.at(-1))===0)continue;
+  if(points.length>=2&&length(p,points.at(-2))===0)points.pop();
+  else points.push(p)
+ }
+ while(points.length>1&&length(points[0],points.at(-1))===0)points.pop();
+ while(points.length>3&&length(points[1],points.at(-1))===0){points.shift();points.pop()}
+ return points.length>=3&&points.length!==o.points.length?{...o,points}:o
+}
+
 export async function fromMap({objects,names,bm,vp,scale,progress=()=>{}}){
  if(!(scale>0&&Number.isFinite(scale)))throw Error('No verified scale on this map. Set the map scale in Setup before measuring Rakba.');
  const {rs,ss,kp}=mapSources(objects,names);
  function index(source,type,original){
-  const list=original?originalObjects(objects,source.id):objects.filter(o=>!o.removed);
+  const list=(original?originalObjects(objects,source.id):objects.filter(o=>!o.removed)).map(reportPath);
   const types=new Map();
   for(const o of list)if(o.group===source.id&&o.type==='line'&&
     (!source.mixed||colour(o,new Map(),{})===type))types.set(o,type);

@@ -97,7 +97,7 @@ assert.equal(gap.rows[1][10],46);
 assert.equal(gap.rows[1][9],'');
 assert(gap.review.some(r=>r[2]==='2'&&r[3].includes('4 dec')));
 console.log('Whole-sheet transfers, outside labels, partial coverage and missing neighbours passed');
-assert.deepEqual(adjustmentSheets(span).at(-1).rows.find(r=>r[0]==='125'),
+assert.deepEqual(adjustmentSheets(span).find(s=>s.name==='RS Coverage').rows.find(r=>r[0]==='125'),
  ['125',50,'81',50,50,0,100,100,'124','124','']);
 const {changedPlots}=await import('../dist/adjustment-report.js');
 assert.equal(changedPlots(same).rows.length,0);
@@ -109,3 +109,20 @@ const slide=await run(idx(['1',0,15],['2',15,35],['3',35,60],['4',60,100]),[pare
  idx(['1',0,10],['2',10,30],['3',30,60],['4',60,100]));
 assert.deepEqual(changedPlots(slide).rows.map(r=>r[2]),['1','2','3']);
 assert.equal(changedPlots(slide).rows[1][4],100);
+import {reportPath} from '../dist/map-adjustment.js';
+const originalRing=box(0,50);
+const doubleClose=path('blue',[...originalRing,originalRing[0]]);
+assert.deepEqual(reportPath(doubleClose).points,originalRing);
+assert.equal(doubleClose.points.length,5);
+assert.deepEqual(reportPath(path('red',[originalRing[0],{x:14,y:5},...originalRing])).points,originalRing);
+assert.equal(span.review.length,0);
+assert.deepEqual(span.portions,[['125',50,50,50,'81 (50)','81 (50)']]);
+const short=await run(idx(['81',0,95]),two,spanning);
+assert.equal(short.portions.length,0);
+assert(short.review.some(r=>r[0]==='125'));
+const blank={cells:[{points:box(0,50)}],labels:[]};
+const reverse={cells:[{points:box(0,50).reverse()}],labels:[]};
+const paired=await run(reverse,[parent],blank);
+assert.equal(paired.outlines.length,1);
+assert.equal(paired.review.filter(r=>r[1]==='SS/KP').length,1);
+assert.equal((await run({cells:[{points:box(50,100)}],labels:[]},[parent],blank)).outlines.length,2);
