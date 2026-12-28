@@ -25,7 +25,7 @@ function identify(index,rsPlots){
   });
   const id=labels.length===1?labels[0].value:null;
   const anchor=labels.length===1?labels[0]:centre(cell.points);
-  const owners=rsPlots.filter(rs=>inside(rs.ring,anchor));
+  const owners=rsPlots.filter(rs=>rs.ring?.length&&inside(rs.ring,anchor));
   return {...cell,id,owner:owners.length===1?owners[0].id:null,unresolved:labels.length!==1||owners.length!==1}
  })
 }
@@ -33,26 +33,25 @@ function identify(index,rsPlots){
 export async function adjustmentRows({previous,current,rsPlots,scale,progress=()=>{}}){
  if(!(scale>0)||!Number.isFinite(scale))throw Error('Verify the map scale before exporting the adjustment report.');
  if(!rsPlots.length)throw Error('No mapped RS plots are ready. Import and map the RS Rakba list first.');
- if(rsPlots.some(rs=>!rs.ring?.length||!Number.isFinite(rs.rakba)||rs.rakba<0))
-  throw Error('Each mapped RS plot needs a usable boundary and RS Map Rakba.');
  const f=scale*scale/40.468564224;
  progress('Reading plot labels and boundaries…');
  await new Promise(resolve=>setTimeout(resolve,0));
  const old=identify(previous,rsPlots),now=identify(current,rsPlots);
- const rows=[];
+ const rows=[];let skipped=0;
  for(const rs of rsPlots){
   progress('Comparing SS and KP polygons under RS '+rs.id+'…');
   await new Promise(resolve=>setTimeout(resolve,0));
+  const stub=[rs.id,round(rs.rakba),'','','','','','','','',''];
+  if(!rs.ring?.length){rows.push(stub);skipped++;continue}
   const before=old.filter(c=>c.owner===rs.id),after=now.filter(c=>c.owner===rs.id);
-  if(!before.length||!after.length)throw Error('RS '+rs.id+' needs at least one identified plot in both SS layers.');
-  if([...before,...after].some(c=>c.unresolved))throw Error('RS '+rs.id+' has an SS/KP boundary without one clear plot label or RS parent. Add or correct the labels, then recalculate.');
+  if(!before.length||!after.length||[...before,...after].some(c=>c.unresolved)){rows.push(stub);skipped++;continue}
+  let duplicate=false;
   for(const list of [before,after]){
    const seen=new Set();
-   for(const c of list){
-    if(seen.has(c.id))throw Error('RS '+rs.id+' contains duplicate plot label '+c.id+'. Resolve the duplicate before exporting.');
-    seen.add(c.id)
-   }
+   for(const c of list){if(seen.has(c.id)){duplicate=true;break}seen.add(c.id)}
+   if(duplicate)break
   }
+  if(duplicate){rows.push(stub);skipped++;continue}
   const tolerance=Math.max(.00005,Math.max(...[...before,...after].map(c=>area(c.points)*f))*0.0000001);
   const transfer=new Map(before.map(a=>[a,new Map()]));
   const oldSums=new Map(before.map(c=>[c,0])),newSums=new Map(after.map(c=>[c,0]));
@@ -74,7 +73,7 @@ export async function adjustmentRows({previous,current,rsPlots,scale,progress=()
   }
 
   const beforeById=new Map(before.map(c=>[c.id,c])),afterById=new Map(after.map(c=>[c.id,c]));
-  const previousTotal=before.reduce((n,c)=>n+area(c.points)*f,0),difference=rs.rakba-previousTotal;
+  const previousTotal=before.reduce((n,c)=>n+area(c.points)*f,0),difference=Number.isFinite(rs.rakba)?rs.rakba-previousTotal:'';
   const label=(id,n)=>id+' ('+round(n)+' dec)';
   for(const kp of after){
    const prior=beforeById.get(kp.id),incoming=[];
@@ -98,7 +97,7 @@ export async function adjustmentRows({previous,current,rsPlots,scale,progress=()
    rows.push([rs.id,round(rs.rakba),'',round(area(prior.points)*f),round(previousTotal),round(difference),'',0,outgoing.map(x=>label(x.id,x.n)).join('; '),round(outgoing.reduce((n,x)=>n+x.n,0)),''])
   }
  }
- return rows
+ return {rows,skipped}
 }
 
 export const adjustmentHeadings=[

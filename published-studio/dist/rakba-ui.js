@@ -577,12 +577,11 @@ export function excelMapping(opts){
   const current=indexLayer(opts.objects,opts.refs,names,bm,vp,blueGroup,'blue',null);
   const rsPlots=groups.map(g=>{
    const values=[...new Set(g.rows.filter(r=>!r.neighbor&&!r.surplus&&Number.isFinite(r.parent)).map(r=>r.parent))];
-   if(values.length!==1)throw Error('RS '+g.id+' needs one consistent RS Map Rakba in the mapped worksheet.');
-   return {id:g.id,ring:g.ring,rakba:values[0]}
+   return {id:g.id,ring:g.ring,rakba:values.length===1?values[0]:null}
   });
-  const output=await adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0,progress:reportStatus});
+  const {rows:output,skipped}=await adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0,progress:reportStatus});
   save('SS-KP-adjustment-report.xlsx',book([{name:'Adjustment Report',rows:[adjustmentHeadings,...output]}]));
-  reportStatus('Downloaded '+output.length+' adjustment rows using SS/KP polygon overlaps.')
+  reportStatus('Downloaded '+output.length+' adjustment rows using SS/KP polygon overlaps.'+(skipped?' '+skipped+' RS plots need a boundary or matching labels and are shown with blank detail fields.':''))
  }
  $('adjustment').onclick=()=>task(exportAdjustmentNow);
  function hide(){
