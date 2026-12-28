@@ -1029,4 +1029,9 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .wp-class-field>span{display:flex;align-items:center;gap:4px}
 .wp-class-field select{box-sizing:border-box;width:100%;min-width:0;font-size:12px;padding:5px 6px}
 .wp-class-mode{grid-column:1/-1}
+.classification-optin{display:flex;align-items:flex-start;gap:9px;margin:8px 10px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff;cursor:pointer}
+.classification-optin input{flex:0 0 auto;margin-top:3px;accent-color:var(--green)}
+.classification-optin span{display:grid;gap:3px;min-width:0}
+.classification-optin strong{font-size:12px}
+.classification-optin small{color:var(--muted);font-size:11px;line-height:1.35}
 @media(max-width:600px){.pdf-dock .point-tools :is(button,select){min-height:40px}.pdf-dock .point-tools output{flex-basis:100%}}

@@ -1709,6 +1709,33 @@ select:focus-visible {
   box-shadow: 0 2px 8px rgba(0, 122, 99, 0.12);
 }
 
+.classification-optin {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.classification-optin input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--green);
+}
+
+.classification-optin span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.classification-optin strong { font-size: 12px; }
+.classification-optin small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+
 .plot-classification-row {
   display: grid;
   grid-template-columns: 1fr 1fr 0.85fr;

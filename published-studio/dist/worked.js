@@ -167,7 +167,9 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
  const isHi=typeof document!=='undefined'&&document.documentElement.lang==='hi';
  const t=s=>isHi?(HI_WP[s]||s):s;
  const h=R.createElement,btn=(text,onClick,disabled=false,extra={})=>h('button',{type:'button',onClick,disabled,...extra},text);
- const byClass=p=>p.classificationColorOptIn===true&&p.colorMode==='classification';
+ const [classToolsEnabled,setClassToolsEnabled]=R.useState(()=>{try{return localStorage.getItem('bm-classification-tools')==='true'}catch{return false}});
+ R.useEffect(()=>{const onToggle=e=>setClassToolsEnabled(typeof e.detail==='boolean'?e.detail:false);window.addEventListener('bm-classification-tools',onToggle);return()=>window.removeEventListener('bm-classification-tools',onToggle)},[]);
+ const byClass=p=>classToolsEnabled&&p.classificationColorOptIn===true&&p.colorMode==='classification';
  const classUpdate=(plot,land,feature)=>{
   const manualColor=plot.manualColor||(plot.colorMode==='classification'?'':plot.color)||'#008369';
   const classificationColorOptIn=byClass(plot)&&!!(land||feature);
@@ -177,8 +179,16 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
   })
  };
  R.useEffect(()=>{
-  for(const p of plots)if(p.colorMode==='classification'&&!byClass(p))classify?.(p.id,{classificationColorOptIn:false,colorMode:'manual',color:p.manualColor||'#008369'})
- },[plots,classify]);
+  for(const p of plots){
+   const legacyAuto=p.colorMode==='classification'&&p.classificationColorOptIn!==true;
+   if(p.classificationColorOptIn!==true&&!legacyAuto)continue;
+   const hasClass=!!(p.landClass||p.featureClass),enabled=classToolsEnabled&&p.classificationColorOptIn===true&&hasClass;
+   const manualColor=p.manualColor||(legacyAuto?'':p.color)||'#008369';
+   const color=enabled?(FEATURE_COLORS[p.featureClass]||LAND_COLORS[p.landClass]||manualColor):manualColor;
+   const colorMode=enabled?'classification':'manual';
+   if(legacyAuto||p.colorMode!==colorMode||p.color!==color)classify?.(p.id,{manualColor,classificationColorOptIn:p.classificationColorOptIn===true,color,colorMode})
+  }
+ },[classToolsEnabled,plots,classify]);
  const [editing,setEditing]=R.useState(false),[error,setError]=R.useState(''),[renaming,renameId]=R.useState(null),[revision,refresh]=R.useReducer(n=>n+1,0);
  R.useEffect(()=>{window.addEventListener('bm-map-limit',refresh);return()=>window.removeEventListener('bm-map-limit',refresh)},[]);
  const {rows,count,worked,notice}=R.useMemo(()=>register(plots,open,scale),[plots,open,scale]);
@@ -271,13 +281,13 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
     page?.bm&&!ring&&h('small',null,t('Lock the Mauja outline to see its scaled area.')))),
    h('div',{className:'wp-line'},h('input',{type:'search',value:filter,placeholder:t('Search worked plots'),'aria-label':t('Search worked plots'),onChange:e=>search(e.target.value)}),
     h('select',{value:unit,onChange:e=>setUnit(e.target.value),title:'Map label unit','aria-label':'Map label unit'},...Object.keys(units).map(k=>h('option',{key:k,value:k},isHi?(units[k].hi||units[k].en):units[k].en)))),
-   plots.length>0&&h('p',{className:'wp-class-note'},t('These are your manual map annotations. Verify land status against official records; colors are a visual key.')),
+   classToolsEnabled&&plots.length>0&&h('p',{className:'wp-class-note'},t('These are your manual map annotations. Verify land status against official records; colors are a visual key.')),
    (()=>{
     const entries=[
      ...LAND_CLASSES.filter(([v])=>plots.some(p=>byClass(p)&&p.landClass===v&&!p.featureClass)).map(([v,label])=>({label:t('Land class')+': '+t(label),color:LAND_COLORS[v]})),
      ...FEATURE_CLASSES.filter(([v])=>plots.some(p=>byClass(p)&&p.featureClass===v)).map(([v,label])=>({label:t('Map feature')+': '+t(label),color:FEATURE_COLORS[v]})),
     ];
-    return entries.length?h('div',{className:'wp-class-key',role:'note','aria-label':isHi?'वर्ग रंग संकेत':'Classification color key'},...entries.map((entry,i)=>h('span',{key:i},h('i',{style:{backgroundColor:entry.color}}),entry.label))):null
+    return classToolsEnabled&&entries.length?h('div',{className:'wp-class-key',role:'note','aria-label':isHi?'वर्ग रंग संकेत':'Classification color key'},...entries.map((entry,i)=>h('span',{key:i},h('i',{style:{backgroundColor:entry.color}}),entry.label))):null
    })(),
    chosen.length>1&&btn((isHi?'चुने हुए मिलाएँ (':'Merge selected (')+chosen.length+')',()=>{if(confirm(isHi?'चुने हुए प्लॉट को एक सीमा में मिलाएँ?':'Merge the selected plots into one boundary?'))merge()},chosen.length!==checked.length||chosen.some(r=>r.plot.locked)),
    !visible.length&&h('p',null,t(rows.length?'No matching plots.':'Draw a plot or use Add to Plots in Edit PDF.')),
@@ -285,7 +295,7 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
    ...visible.slice(start,start+size).map(({plot:p,status,sqm})=>h('article',{key:p.id,'data-latest':p.id===latest?'':undefined,className:p.id===active?'wp-current':''},
     h('div',{className:'wp-line'},h('input',{type:'checkbox',checked:checked.includes(p.id),disabled:(p.locked&&!checked.includes(p.id))||p.id===open,onChange:()=>toggle(p.id),'aria-label':'Select '+p.name}),
      btn(p.name,()=>focus(p),false,{className:'wp-name',title:t('Open on map')}),h('b',null,dec(sqm))),
-    h('div',{className:'wp-classification','aria-label':t('Land class')+' · '+p.name},
+    classToolsEnabled&&h('div',{className:'wp-classification','aria-label':t('Land class')+' · '+p.name},
      ...[
       ['landClass','Land class',LAND_CLASSES],['featureClass','Map feature',FEATURE_CLASSES]
      ].map(([field,label,items])=>h('label',{key:field,className:'wp-class-field',title:p.locked?t('Unlock this plot before changing its classification.'):''},

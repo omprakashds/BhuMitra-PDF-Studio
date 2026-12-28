@@ -108,8 +108,14 @@ const SCALE_NOTES = {
   600: 'Large-scale urban survey',
 };
 
+function loadClassificationToolsPreference() {
+  try { return localStorage.getItem('bhumitra.classification-tools') === 'true'; }
+  catch { return false; }
+}
+
 const state = {
   lang: 'en',
+  classificationToolsEnabled: loadClassificationToolsPreference(),
   projectId: `proj-${Date.now()}`,
   projectName: '',
   projectNotes: '',
@@ -991,7 +997,7 @@ function drawLoadedSheets() {
 function drawPolygonPlot(plot, isSel, ftPerPx) {
   const pts = plot.pts;
   if (!pts || pts.length < 3) return;
-  const colors = plotColors(plot);
+  const colors = plotColors(plot, '#007a63', state.classificationToolsEnabled);
   const color = colors.fill;
 
   ctx.save();
@@ -2248,11 +2254,11 @@ function buildPlotCardEl(p, ftPerPx) {
 
   const colorPick = document.createElement('input');
   colorPick.type = 'color';
-  colorPick.value = plotColors(p).stroke;
+  colorPick.value = plotColors(p, '#007a63', state.classificationToolsEnabled).stroke;
   colorPick.className = 'plot-color-picker';
   colorPick.title = t(state.lang, 'manualPlotColor');
   colorPick.setAttribute('aria-label', `${t(state.lang, 'manualPlotColor')} · ${p.name}`);
-  colorPick.disabled = usesClassificationColor(p);
+  colorPick.disabled = usesClassificationColor(p, state.classificationToolsEnabled);
   colorPick.addEventListener('focus', () => pushUndo());
   colorPick.addEventListener('click', (ev) => ev.stopPropagation());
   colorPick.addEventListener('input', () => {
@@ -2302,7 +2308,7 @@ function buildPlotCardEl(p, ftPerPx) {
   const classModeOption = new Option(t(state.lang, 'classificationColor'), 'classification');
   classModeOption.disabled = !(p.landClass || p.featureClass);
   colorModeSel.add(classModeOption);
-  colorModeSel.value = usesClassificationColor(p) ? 'classification' : 'manual';
+  colorModeSel.value = usesClassificationColor(p, state.classificationToolsEnabled) ? 'classification' : 'manual';
 
   const applyClassChange = () => {
     pushUndo();
@@ -2314,7 +2320,7 @@ function buildPlotCardEl(p, ftPerPx) {
     p.classificationColorOptIn = hasClass && p.classificationColorOptIn === true;
     p.colorMode = p.classificationColorOptIn ? 'classification' : 'manual';
     colorModeSel.value = p.colorMode;
-    colorPick.disabled = usesClassificationColor(p);
+    colorPick.disabled = usesClassificationColor(p, state.classificationToolsEnabled);
     persistProject();
     renderAll();
   };
@@ -2327,7 +2333,7 @@ function buildPlotCardEl(p, ftPerPx) {
     pushUndo();
     p.colorMode = colorModeSel.value;
     p.classificationColorOptIn = p.colorMode === 'classification';
-    colorPick.disabled = usesClassificationColor(p);
+    colorPick.disabled = usesClassificationColor(p, state.classificationToolsEnabled);
     persistProject();
     renderAll();
   });
@@ -2380,7 +2386,9 @@ function buildPlotCardEl(p, ftPerPx) {
   });
   actions.append(statusSel);
 
-  card.append(top, meta, classification, actions);
+  card.append(top, meta);
+  if (state.classificationToolsEnabled) card.append(classification);
+  card.append(actions);
   return card;
 }
 
@@ -2513,7 +2521,7 @@ function renderClassificationLegend() {
   if (!legend) return;
   legend.replaceChildren();
   const entries = [];
-  const classified = state.plots.filter(usesClassificationColor);
+  const classified = state.plots.filter((p) => usesClassificationColor(p, state.classificationToolsEnabled));
   const landValues = new Set(classified.map((p) => p.landClass).filter(Boolean));
   const featureValues = new Set(classified.map((p) => p.featureClass).filter(Boolean));
   LAND_CLASSES.filter(({ value }) => value !== 'unclassified' && landValues.has(value)).forEach(({ value, key }) => {
@@ -2523,7 +2531,7 @@ function renderClassificationLegend() {
     entries.push({ label: t(state.lang, key), color: FEATURE_CLASS_COLORS[value], prefix: t(state.lang, 'mapFeature') });
   });
   legend.hidden = entries.length === 0;
-  if (notice) notice.hidden = state.plots.length === 0;
+  if (notice) notice.hidden = !state.classificationToolsEnabled || state.plots.length === 0;
   entries.forEach(({ label, color, prefix }) => {
     const item = document.createElement('span');
     item.className = 'classification-legend-item';
@@ -3388,6 +3396,19 @@ function bindEvents() {
     btn.addEventListener('click', () => $(btn.dataset.closeDialog).close());
   });
 
+  const classificationToolsToggle = $('classificationToolsToggle');
+  classificationToolsToggle.checked = state.classificationToolsEnabled;
+  classificationToolsToggle.addEventListener('change', () => {
+    state.classificationToolsEnabled = classificationToolsToggle.checked;
+    try { localStorage.setItem('bhumitra.classification-tools', String(state.classificationToolsEnabled)); } catch { /* preference remains available for this session */ }
+    state.plots.forEach((p) => {
+      if (p.classificationColorOptIn === true) {
+        p.colorMode = state.classificationToolsEnabled && (p.landClass || p.featureClass) ? 'classification' : 'manual';
+      }
+    });
+    renderAll();
+  });
+
   // Panel toggles
   $('toggleSetupBtn').addEventListener('click', () => {
     const hidden = $('workbench').classList.toggle('hide-setup');
@@ -3585,8 +3606,8 @@ function bindEvents() {
       landClassSource: shared('landClassSource'),
       featureClass: shared('featureClass'),
       featureClassSource: shared('featureClassSource'),
-      classificationColorOptIn: selected.every((p) => usesClassificationColor(p)),
-      colorMode: selected.every((p) => usesClassificationColor(p))
+      classificationColorOptIn: selected.every((p) => p.classificationColorOptIn === true) && Boolean(shared('landClass') || shared('featureClass')),
+      colorMode: state.classificationToolsEnabled && selected.every((p) => p.classificationColorOptIn === true) && Boolean(shared('landClass') || shared('featureClass'))
         ? (selected[0].colorMode || 'manual')
         : 'manual',
     });

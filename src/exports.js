@@ -191,7 +191,7 @@ export async function exportVectorPdf(state, opts = {}) {
     for (const p of state.plots) {
       const pts = p.pts;
       if (!pts || pts.length < 3) continue;
-      const stroke = blackOnly ? rgb(0, 0, 0) : hexToRgb01(plotColors(p).stroke);
+      const stroke = blackOnly ? rgb(0, 0, 0) : hexToRgb01(plotColors(p, '#007a63', state.classificationToolsEnabled).stroke);
       for (let i = 0; i < pts.length; i++) {
         const a = pts[i];
         const b = pts[(i + 1) % pts.length];
@@ -318,7 +318,7 @@ export function exportPlotCardPng(plot, state) {
   ctx.beginPath();
   plot.pts.forEach((p, i) => (i === 0 ? ctx.moveTo(ox + (p.x - minX) * scale, oy + (p.y - minY) * scale) : ctx.lineTo(ox + (p.x - minX) * scale, oy + (p.y - minY) * scale)));
   ctx.closePath();
-  const colors = plotColors(plot);
+  const colors = plotColors(plot, '#007a63', state.classificationToolsEnabled);
   ctx.fillStyle = `${colors.fill}24`; ctx.fill();
   ctx.strokeStyle = colors.stroke; ctx.lineWidth = 2.5; ctx.stroke();
 
@@ -358,7 +358,7 @@ export function exportXlsxRegister(state) {
       'Land Class Source': p.landClassSource || '',
       'Map Feature': featureClassLabel(p),
       'Feature Class Source': p.featureClassSource || '',
-      'Color Mode': usesClassificationColor(p) ? 'By class' : 'Manual',
+      'Color Mode': usesClassificationColor(p, state.classificationToolsEnabled) ? 'By class' : 'Manual',
       Status: p.locked ? 'Locked' : 'Open',
       Sides: p.pts.length,
       Decimal: Number(sqFtToArea(sqft, 'decimal', state.units).toFixed(4)),
