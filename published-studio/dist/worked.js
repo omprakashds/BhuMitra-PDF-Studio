@@ -167,13 +167,18 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
  const isHi=typeof document!=='undefined'&&document.documentElement.lang==='hi';
  const t=s=>isHi?(HI_WP[s]||s):s;
  const h=R.createElement,btn=(text,onClick,disabled=false,extra={})=>h('button',{type:'button',onClick,disabled,...extra},text);
+ const byClass=p=>p.classificationColorOptIn===true&&p.colorMode==='classification';
  const classUpdate=(plot,land,feature)=>{
   const manualColor=plot.manualColor||(plot.colorMode==='classification'?'':plot.color)||'#008369';
+  const classificationColorOptIn=byClass(plot)&&!!(land||feature);
   classify?.(plot.id,{
    landClass:land||'',landClassSource:land?'manual':'',featureClass:feature||'',featureClassSource:feature?'manual':'',
-   manualColor,color:FEATURE_COLORS[feature]||LAND_COLORS[land]||manualColor,colorMode:land||feature?'classification':'manual'
+   manualColor,classificationColorOptIn,color:classificationColorOptIn?(FEATURE_COLORS[feature]||LAND_COLORS[land]||manualColor):manualColor,colorMode:classificationColorOptIn?'classification':'manual'
   })
  };
+ R.useEffect(()=>{
+  for(const p of plots)if(p.colorMode==='classification'&&!byClass(p))classify?.(p.id,{classificationColorOptIn:false,colorMode:'manual',color:p.manualColor||'#008369'})
+ },[plots,classify]);
  const [editing,setEditing]=R.useState(false),[error,setError]=R.useState(''),[renaming,renameId]=R.useState(null),[revision,refresh]=R.useReducer(n=>n+1,0);
  R.useEffect(()=>{window.addEventListener('bm-map-limit',refresh);return()=>window.removeEventListener('bm-map-limit',refresh)},[]);
  const {rows,count,worked,notice}=R.useMemo(()=>register(plots,open,scale),[plots,open,scale]);
@@ -269,8 +274,8 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
    plots.length>0&&h('p',{className:'wp-class-note'},t('These are your manual map annotations. Verify land status against official records; colors are a visual key.')),
    (()=>{
     const entries=[
-     ...LAND_CLASSES.filter(([v])=>plots.some(p=>p.colorMode==='classification'&&p.landClass===v&&!p.featureClass)).map(([v,label])=>({label:t('Land class')+': '+t(label),color:LAND_COLORS[v]})),
-     ...FEATURE_CLASSES.filter(([v])=>plots.some(p=>p.colorMode==='classification'&&p.featureClass===v)).map(([v,label])=>({label:t('Map feature')+': '+t(label),color:FEATURE_COLORS[v]})),
+     ...LAND_CLASSES.filter(([v])=>plots.some(p=>byClass(p)&&p.landClass===v&&!p.featureClass)).map(([v,label])=>({label:t('Land class')+': '+t(label),color:LAND_COLORS[v]})),
+     ...FEATURE_CLASSES.filter(([v])=>plots.some(p=>byClass(p)&&p.featureClass===v)).map(([v,label])=>({label:t('Map feature')+': '+t(label),color:FEATURE_COLORS[v]})),
     ];
     return entries.length?h('div',{className:'wp-class-key',role:'note','aria-label':isHi?'वर्ग रंग संकेत':'Classification color key'},...entries.map((entry,i)=>h('span',{key:i},h('i',{style:{backgroundColor:entry.color}}),entry.label))):null
    })(),
@@ -290,7 +295,7 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
      )),
      h('label',{className:'wp-class-field wp-class-mode',title:p.locked?t('Unlock this plot before changing its classification.'):''},
       h('span',null,t('Plot color mode')),
-      h('select',{value:p.colorMode==='classification'?'classification':'manual',disabled:!!p.locked||!(p.landClass||p.featureClass),'aria-label':t('Plot color mode')+' · '+p.name,onChange:e=>classify?.(p.id,{manualColor:p.manualColor||p.color||'#008369',colorMode:e.target.value,color:e.target.value==='classification'?(FEATURE_COLORS[p.featureClass]||LAND_COLORS[p.landClass]||p.color):(p.manualColor||p.color||'#008369')})},
+      h('select',{value:byClass(p)?'classification':'manual',disabled:!!p.locked||!(p.landClass||p.featureClass),'aria-label':t('Plot color mode')+' · '+p.name,onChange:e=>{const enabled=e.target.value==='classification',manualColor=p.manualColor||p.color||'#008369';classify?.(p.id,{manualColor,classificationColorOptIn:enabled,colorMode:enabled?'classification':'manual',color:enabled?(FEATURE_COLORS[p.featureClass]||LAND_COLORS[p.landClass]||manualColor):manualColor})}},
        h('option',{value:'manual'},t('Manual')),h('option',{value:'classification'},t('By class')))
      )
     ),

@@ -18,7 +18,7 @@ import {
   formatCompoundBKD,
   areaUnitLabel,
 } from './units.js';
-import { plotColors } from './classification.js';
+import { plotColors, usesClassificationColor } from './classification.js';
 
 const LAND_CLASS_LABELS = {
   government: 'Government',
@@ -358,7 +358,7 @@ export function exportXlsxRegister(state) {
       'Land Class Source': p.landClassSource || '',
       'Map Feature': featureClassLabel(p),
       'Feature Class Source': p.featureClassSource || '',
-      'Color Mode': p.colorMode === 'classification' ? 'By class' : 'Manual',
+      'Color Mode': usesClassificationColor(p) ? 'By class' : 'Manual',
       Status: p.locked ? 'Locked' : 'Open',
       Sides: p.pts.length,
       Decimal: Number(sqFtToArea(sqft, 'decimal', state.units).toFixed(4)),

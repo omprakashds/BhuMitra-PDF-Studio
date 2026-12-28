@@ -29,7 +29,7 @@ export function surveyPen(bm,key){
  const p=resolvePen(bm?.pens?.[key],bm?.styles);
  return p&&{...p,weight:p.width*72/25.4*bm.scale}
 }
-const classInk=p=>p.colorMode==='classification'
+const classInk=p=>p.classificationColorOptIn===true&&p.colorMode==='classification'
  ? ({canal:'#0284c7',road:'#475569',building:'#a16207',water:'#0ea5e9',other:'#be185d'}[p.featureClass]||
     {government:'#7c3aed',raiyati:'#007a63',bandobasti:'#d97706'}[p.landClass]||null)
  : null;

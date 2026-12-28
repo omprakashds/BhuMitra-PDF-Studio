@@ -9,6 +9,7 @@ import {
   LAND_CLASS_COLORS,
   FEATURE_CLASS_COLORS,
   plotColors,
+  usesClassificationColor,
 } from './classification.js';
 import {
   LENGTH_UNITS,
@@ -1394,6 +1395,7 @@ function addPlot(pts, name, color, layer = '', metadata = {}) {
     featureClass: '',
     featureClassSource: '',
     colorMode: 'manual',
+    classificationColorOptIn: false,
     ...metadata,
   };
   state.plots.push(plot);
@@ -1623,6 +1625,7 @@ function runBatwaraSplit(plot, splitParts, labels = null) {
     featureClass: plot.featureClass || '',
     featureClassSource: plot.featureClassSource || '',
     colorMode: plot.colorMode || 'manual',
+    classificationColorOptIn: plot.classificationColorOptIn === true,
   }));
   state.plots.splice(idx, 1, ...created);
   state.selectedPlotId = created[0].id;
@@ -2249,12 +2252,13 @@ function buildPlotCardEl(p, ftPerPx) {
   colorPick.className = 'plot-color-picker';
   colorPick.title = t(state.lang, 'manualPlotColor');
   colorPick.setAttribute('aria-label', `${t(state.lang, 'manualPlotColor')} · ${p.name}`);
-  colorPick.disabled = p.colorMode === 'classification';
+  colorPick.disabled = usesClassificationColor(p);
   colorPick.addEventListener('focus', () => pushUndo());
   colorPick.addEventListener('click', (ev) => ev.stopPropagation());
   colorPick.addEventListener('input', () => {
     p.color = colorPick.value;
     p.colorMode = 'manual';
+    p.classificationColorOptIn = false;
     colorModeSel.value = 'manual';
     colorPick.disabled = false;
     drawCanvas();
@@ -2298,7 +2302,7 @@ function buildPlotCardEl(p, ftPerPx) {
   const classModeOption = new Option(t(state.lang, 'classificationColor'), 'classification');
   classModeOption.disabled = !(p.landClass || p.featureClass);
   colorModeSel.add(classModeOption);
-  colorModeSel.value = p.colorMode === 'classification' ? 'classification' : 'manual';
+  colorModeSel.value = usesClassificationColor(p) ? 'classification' : 'manual';
 
   const applyClassChange = () => {
     pushUndo();
@@ -2306,9 +2310,11 @@ function buildPlotCardEl(p, ftPerPx) {
     p.landClassSource = p.landClass ? 'manual' : '';
     p.featureClass = featureSel.value === 'unclassified' ? '' : featureSel.value;
     p.featureClassSource = p.featureClass ? 'manual' : '';
-    p.colorMode = (p.landClass || p.featureClass) ? 'classification' : 'manual';
+    const hasClass = !!(p.landClass || p.featureClass);
+    p.classificationColorOptIn = hasClass && p.classificationColorOptIn === true;
+    p.colorMode = p.classificationColorOptIn ? 'classification' : 'manual';
     colorModeSel.value = p.colorMode;
-    colorPick.disabled = p.colorMode === 'classification';
+    colorPick.disabled = usesClassificationColor(p);
     persistProject();
     renderAll();
   };
@@ -2320,7 +2326,8 @@ function buildPlotCardEl(p, ftPerPx) {
   colorModeSel.addEventListener('change', () => {
     pushUndo();
     p.colorMode = colorModeSel.value;
-    colorPick.disabled = p.colorMode === 'classification';
+    p.classificationColorOptIn = p.colorMode === 'classification';
+    colorPick.disabled = usesClassificationColor(p);
     persistProject();
     renderAll();
   });
@@ -2506,7 +2513,7 @@ function renderClassificationLegend() {
   if (!legend) return;
   legend.replaceChildren();
   const entries = [];
-  const classified = state.plots.filter((p) => p.colorMode === 'classification');
+  const classified = state.plots.filter(usesClassificationColor);
   const landValues = new Set(classified.map((p) => p.landClass).filter(Boolean));
   const featureValues = new Set(classified.map((p) => p.featureClass).filter(Boolean));
   LAND_CLASSES.filter(({ value }) => value !== 'unclassified' && landValues.has(value)).forEach(({ value, key }) => {
@@ -3578,7 +3585,8 @@ function bindEvents() {
       landClassSource: shared('landClassSource'),
       featureClass: shared('featureClass'),
       featureClassSource: shared('featureClassSource'),
-      colorMode: selected.every((p) => (p.colorMode || 'manual') === (selected[0].colorMode || 'manual'))
+      classificationColorOptIn: selected.every((p) => usesClassificationColor(p)),
+      colorMode: selected.every((p) => usesClassificationColor(p))
         ? (selected[0].colorMode || 'manual')
         : 'manual',
     });
