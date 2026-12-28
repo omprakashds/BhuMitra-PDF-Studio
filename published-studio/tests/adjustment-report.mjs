@@ -30,7 +30,7 @@ assert.equal(mixed.rows[0][10],100);
 assert(mixed.review.some(r=>r[2]==='9'&&r[1]==='KP'));
 assert(mixed.review.some(r=>r[0]==='4'&&r[3].includes('coverage')));
 const sheets=adjustmentSheets(mixed);
-assert.equal(sheets.length,2);assert(sheets[0].rows.every(r=>r.length===11));
+assert.deepEqual(sheets.map(s=>s.name),['Adjustment Report','Needs Review','RS Coverage']);assert(sheets[0].rows.every(r=>r.length===11));
 assert((await book(sheets).arrayBuffer()).byteLength>2000);
 assert.equal((await run(idx(['2',0,50],['2',50,100]))).skipped,1);
 assert.equal((await run({...previous,labels:previous.labels.slice(1)})).skipped,1);
@@ -68,3 +68,34 @@ assert.equal(three.rows[0][10],100);
 assert.throws(()=>mapSources([...map,path('spare',box(10,50))],new Map([...names,['spare','Blue']])),/Multiple SS/);
 await assert.rejects(fromMap({...params,objects:map,scale:0}),/scale/);
 console.log('Map-only export using measured RS, original SS, edited Blue and separate black KP passed');
+
+// Different RS parents must not hide an otherwise valid transfer.
+const two=[{id:'124',ring:box(0,50),rakba:50},{id:'125',ring:box(50,100),rakba:50}];
+const edge=await run(idx(['81',0,60],['82',60,100]),two,idx(['81',0,50],['82',50,100]));
+assert.equal(edge.skipped,0);
+assert.deepEqual(edge.rows[0],['124',50,'81',50,50,0,'82 (10 dec)',10,'',0,60]);
+assert.deepEqual(edge.rows[1],['125',50,'82',50,50,0,'',0,'81 (10 dec)',10,40]);
+// One whole parcel, with its number inside 124, covers all of 125 as well.
+const spanning={cells:[{points:box(0,100)}],labels:[{value:'81',x:22,y:5}]};
+const span=await run(spanning,two,spanning);
+assert.equal(span.rows.filter(r=>r[2]==='81').length,1);
+assert.equal(span.rows[0][10],100);
+assert.deepEqual(span.coverage.filter(r=>r[0]==='125'),[['125','SS','81',50,100,'124'],['125','KP','81',50,100,'124']]);
+// A label outside Red cannot invalidate the other measured plots in the same RS.
+const outside=idx(['1865',0,70],['1866',70,150]);
+const multi=await run(outside,[{id:'1246',ring:box(0,80),rakba:80},{id:'1247',ring:box(80,90),rakba:10},{id:'1248',ring:box(90,100),rakba:10}],outside);
+assert.equal(multi.rows.find(r=>r[0]==='1246')[10],70);
+assert.equal(multi.rows.find(r=>r[2]==='1866')[10],80);
+assert.equal(multi.rows.find(r=>r[2]==='1866')[0],'');
+assert.equal(multi.coverage.filter(r=>r[2]==='1866').length,6);
+// Preserve measurements even if an outer edge changed without a known donor.
+const gap=await run(idx(['01',0,50],['2',50,96]));
+assert.equal(gap.rows.length,2);
+assert.equal(gap.rows[0][10],50);
+assert.equal(gap.rows[1][3],50);
+assert.equal(gap.rows[1][10],46);
+assert.equal(gap.rows[1][9],'');
+assert(gap.review.some(r=>r[2]==='2'&&r[3].includes('4 dec')));
+console.log('Whole-sheet transfers, outside labels, partial coverage and missing neighbours passed');
+assert.deepEqual(adjustmentSheets(span).at(-1).rows.find(r=>r[0]==='125'),
+ ['125',50,'81',50,50,0,100,100,'124','124','']);

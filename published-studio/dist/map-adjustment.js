@@ -95,7 +95,7 @@ export async function downloadMapAdjustment(page,layers,live,progress){
   link.download='BhuMitra-SS-KP-adjustment-report.xlsx';
   document.body.append(link);
   try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
-  progress((result.groups-result.skipped)+' of '+result.groups+' RS groups calculated from the map.'+
-   (result.review.length?' See Needs Review for '+result.review.length+' checks.':' All groups balanced.'))
+  progress(result.groups+' RS groups checked.'+
+   (result.review.length?' See Needs Review for '+result.review.length+' checks.':' All groups balanced.')+(result.coverage.length?' RS Coverage lists measured portions.':''))
  }finally{canvas.width=canvas.height=1;active.delete(page)}
 }
