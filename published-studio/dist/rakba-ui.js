@@ -21,7 +21,8 @@ const dec=x=>Number.isFinite(x)?+x.toFixed(5):'—';
 const el=(type,text)=>{const n=document.createElement(type);n.textContent=text;return n};
 function save(name,blob){
  const a=document.createElement('a');a.download='BhuMitra-'+name;a.href=URL.createObjectURL(blob);
- a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ document.body.append(a);
+ try{a.click()}finally{const url=a.href;a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 }
 const tableHTML=example.slice(0,4).map((row,i)=>'<tr>'+row.map(v=>i?'<td>'+v+'</td>':'<th>'+v+'</th>').join('')+'</tr>').join('');
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -49,7 +50,7 @@ export function excelMapping(opts){
  </section>
  <details data-x="setup"><summary>Map layers, scale and column mapping</summary>
  <div class="xm-line"><label>Red RS<select data-x="rs"></select></label><label>Blue SS / updated KP<select data-x="ss"><option value="">No blue reference</option></select></label><label>Previous SS for report<select data-x="previous"><option value="@original">Original PDF Blue geometry · Workflow A</option></select></label><label>Verified scale 1 : <input type="number" min="1" step="any" data-x="ratio" placeholder="From sheet legend"></label><button data-x="run">Recalculate</button></div>
- <div class="xm-line" data-x="columns"></div><p>Use a verified scale or calibrate the PDF by known distance or area. Changed boundaries or Rakba require a fresh review. Other drafts stay saved.</p><p>Adjustment Report: Workflow A compares the original PDF Blue geometry with the selected updated KP layer. For Workflow B, show the RS, Previous SS and updated KP vector layers in this PDF, then choose the Previous SS layer here and updated KP above. The RS-to-SS difference is reported separately from plot transfers.</p></details>
+ <div class="xm-line" data-x="columns"></div><p>Use a verified scale or calibrate the PDF by known distance or area. Changed boundaries or Rakba require a fresh review. Other drafts stay saved.</p><p>Adjustment Report: Workflow A compares the original PDF Blue geometry with the selected updated KP layer. For Workflow B, show the RS, Previous SS and updated KP vector layers in this PDF, then choose the Previous SS layer here and updated KP above. The RS-to-SS difference is reported separately from plot transfers. RS Map Rakba comes from the mapped Excel RS Rakba value; plot numbers come from layer labels; previous and final Rakba are measured from polygon geometry at the verified scale. Excel SS Rakba values guide mapping proposals and are not substituted for measured geometry.</p></details>
  <output data-x="msg" role="status"></output><progress data-x="bar" hidden></progress>
  <section data-x="results" hidden>
  <div data-x="stats" class="xm-stats"></div>
