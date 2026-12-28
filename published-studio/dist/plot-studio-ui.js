@@ -8,8 +8,8 @@ import {factor,records} from './rakba-import.js';
 import {database} from './rakba-save.js';
 import {journal} from './rakba-session.js';
 const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
-function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[],junctions=[]){
- const b=bounds([...ring,...neighbours.flatMap(n=>n.points)]),pad=Math.max(b.width,b.height)*.15;
+function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[],junctions=[],connections=[],openEnds=[]){
+ const b=bounds([...ring,...neighbours.flatMap(n=>n.points),...openEnds,...connections.flat()]),pad=Math.max(b.width,b.height)*.15;
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox',[b.x-pad,b.y-pad,b.width+2*pad,b.height+2*pad].join(' '));
  function add(tag,attrs){
@@ -30,11 +30,13 @@ function picture(ring,lines,labels,after,trim=[],parents=[],neighbours=[],juncti
   add('text',{x:q.x,y:q.y-pad*.33,'text-anchor':'middle','font-size':pad*.26,fill:'#ae233b',stroke:'white','stroke-width':pad*.06,'paint-order':'stroke'}).textContent='RS '+parent.id
  }
  if(after)for(const n of neighbours){
-  const shape=path(n.points,'#335dc1',1.8,true);
-  shape.setAttribute('fill','#4169ce14')
+  const shape=path(n.points,n.repaired?'#b56500':'#00806e',1.8,true);
+  shape.setAttribute('fill',n.repaired?'#f59e0b22':'#00806e10')
  }
  path(ring,after?'#00806e':'#313064',2.6,true).setAttribute('stroke-dasharray',after?'none':'5 4');
  for(const p of junctions)add('circle',{cx:p.x,cy:p.y,r:pad*.105,fill:'#005c50',stroke:'white','stroke-width':pad*.035});
+ for(const [p] of connections)add('circle',{cx:p.x,cy:p.y,r:pad*.16,fill:'#f7a614',stroke:'#924400','stroke-width':pad*.04});
+ for(const p of openEnds)add('circle',{cx:p.x,cy:p.y,r:pad*.21,fill:'#fff3ef',stroke:'#c63222','stroke-width':pad*.095});
  for(const l of labels)add('text',{x:l.x,y:l.y,'text-anchor':'middle','dominant-baseline':'middle','font-size':pad*.32,fill:'#17254c',stroke:'white','stroke-width':pad*.06,'paint-order':'stroke'}).textContent=l.value;
  return svg
 }
@@ -225,16 +227,26 @@ export async function studio(opts){
    ...neighbours.map(n=>({...n.position,value:n.id}))];
   if(merged)review.append(el('article','RS '+parent.id+' → '+(p.ids.length?'SS ':'New SS ')+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')+' · Red originals stay unchanged'));
   else if(trace)review.append(el('article','Copy RS '+parent.id+' to Blue'+(p.ids.length?' · Keep SS ':' · New SS ')+p.id+(p.keepLabel?' · No renumbering':' · '+p.moves.length+' tail changes')));
-  maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots,neighbours),picture(ps,p.after,resultLabels,true,[],[],neighbours,p.staged?.junctions));
+  maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots,neighbours),picture(ps,p.after,resultLabels,true,[],[],neighbours,p.staged?.junctions,p.staged?.connections,p.staged?.openEnds));
+  const fixes=p.staged?.connections?.length,open=p.staged?.openEnds?.length;
+  if(fixes||open){
+   const legend=el('div','');
+   for(const [n,title,color] of [[fixes,fixes===1?'automatic repair':'automatic repairs','#8b4900'],[open,open===1?'open end to check':'open ends to check','#ac281e']]){
+    if(!n)continue;
+    const item=el('span','● '+n+' '+title);
+    item.style.color=color;item.style.marginRight='12px';legend.append(item)
+   }
+   review.append(legend)
+  }
   const count=p.staged?.junctions?.length;
   if(count)review.append(el('small','● '+count+' shared junction'+(count===1?'':'s')+' on the new outline'));
   if(neighbours.length){
-   review.append(el('article',neighbours.length+' closed SS neighbour'+(neighbours.length===1?'':'s')+(p.staged.joins?' · '+p.staged.joins+' short joins':'')+' · Blue outlines share the retained edge'));
+   review.append(el('article',neighbours.length+' closed SS neighbour'+(neighbours.length===1?'':'s')+' · Blue outlines share the retained edge'));
    const summary=el('details','');
    summary.append(el('summary','Neighbour areas · '+(opts.factor?'decimal':'px² · set scale for decimal')));
    const value=a=>a==null?'Open':(a*(opts.factor||1)).toFixed(opts.factor?5:2);
    for(const n of neighbours){
-    summary.append(el('p','SS '+n.from+' · '+value(n.before)+' → '+value(n.after)));
+    summary.append(el('p','SS '+n.from+(n.repaired?' · Repaired':' · Closed')+' · '+value(n.before)+' → '+value(n.after)));
     if(n.created||n.relocated)review.append(el('p',n.created?'New SS '+n.id+' for land remaining from SS '+n.from+'. Confirm this number before applying.':'SS '+n.id+' stays with its remaining land. Its label will move outside the RS outline.'))
    }
    review.append(summary)

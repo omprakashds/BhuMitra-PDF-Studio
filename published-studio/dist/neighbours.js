@@ -1,3 +1,5 @@
+import {localLines} from './shared-side.js';
+import {scanGaps} from './repair-gaps.js';
 // Rebuild logical SS parcels from the same vector edges that will be committed.
 // A shared RS arc is stored once. Each adjoining parcel walks its own closed loop.
 import {area,validLoop,length,projectPoint,edges} from './pdf-objects.js';
@@ -29,6 +31,39 @@ function follows(ps,p,q){
   })
  })
 }
+// A divider can meet the new outline yet stop short at its opposite end.
+// Test short repairs on the clipped graph. A connection must contribute
+// to a real exterior parcel sharing a side with the exact RS outline.
+const followsPath=(f,ps)=>edges({points:ps}).every(([a,b])=>follows(f.points,a,b));
+const beside=(f,ring)=>edges({points:f.points,closed:true}).some(([a,b])=>on(ring,a)&&follows(ring,a,b));
+function finishCuts(opts,blue,ring,local,faces){
+ const group=blue.group,objects=local.map(o=>({...o,group}));
+ const config={objects,group,refs:{types:new Map(objects.map(o=>[o,'blue']))},
+  bm:{...opts.bm,changes:opts.changes},page:opts.page||{},vp:opts.vp};
+ const {candidates}=scanGaps(config,.25,true);
+ let paths=candidates.map(c=>c.points).filter(ps=>ps.every(p=>!on(ring,p)&&!inside(ring,p)));
+ if(!paths.length)return [];
+ const valid=f=>{
+  if(!beside(f,ring)||overlap(f.points,ring)>tolerance(f.size))return false;
+  const ls=blue.labels.filter(l=>pointIn(f.points,l));
+  return ls.length===1&&blue.labels.filter(l=>l.value===ls[0].value).length===1&&
+   !blue.labels.some(l=>on(f.points,l))
+ };
+ // Reject a shortcut through a valid single-label parcel, and reject
+ // tentative joins whose closure depended on another discarded join.
+ paths=paths.filter(([p,q])=>!faces.some(f=>pointIn(f.points,{x:(p.x+q.x)/2,y:(p.y+q.y)/2})&&
+  blue.labels.filter(l=>pointIn(f.points,l)).length===1));
+ while(paths.length){
+  const trial=outlines([...local,...paths.map(points=>({type:'line',points}))],Infinity,Infinity,true);
+  const accepted=paths.filter(ps=>{
+   const touching=trial.filter(f=>followsPath(f,ps));
+   return touching.length&&touching.some(f=>beside(f,ring))&&touching.every(valid)
+  });
+  if(accepted.length===paths.length)return accepted;
+  paths=accepted
+ }
+ return []
+}
 export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
  const held=(opts.changes.land?.held||[]).filter(h=>h.kind==='SS'&&h.group===blue.group);
  for(const h of held)if(near(bounds(h.points),bounds(ring))&&overlap(h.points,ring)>tolerance(area(h.points)))
@@ -38,10 +73,34 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
  if(repairs.some(r=>r.blocked))errors.push('A loose Blue end has no safe join. Check it before applying.');
  const joins=repairs.filter(r=>!r.blocked),geometry=[];
  const when=new Date().toISOString();
- const {next,junctions}=blueEdit(opts,blue.group,[{id:'Studio '+id,when,ring,parts:[ring],rows:[]}],joins,geometry);
+ const zone={id:'Studio '+id,when,ring,parts:[ring],rows:[]};
  const boxes=[bounds(ring),...cells.map(c=>c.box)];
- const local=geometry.filter(o=>{const b=bounds(o.points);return boxes.some(box=>near(box,b))});
- const faces=outlines(local,Infinity,Infinity,true).map(f=>({...f,box:bounds(f.points),pt:labelPoint(f.points)}));
+ const radius=.25*72/25.4*(opts.bm.scale||1)*(opts.page?.userUnit||1);
+ function build(connections){
+  geometry.length=0;
+  const data=blueEdit(opts,blue.group,[{...zone,connections}],joins,geometry);
+  const scope=boxes.slice();
+  for(const o of geometry)if(o.remnant&&!o.closed&&[o.points[0],o.points.at(-1)].some(p=>on(ring,p)))scope.push(bounds(o.points));
+  const region=scope.map(b=>({x:b.x-radius,y:b.y-radius,width:b.width+2*radius,height:b.height+2*radius}));
+  const local=geometry.filter(o=>{const b=bounds(o.points);return region.some(box=>near(box,b))});
+  const faces=outlines(local,Infinity,Infinity,true).map(f=>({...f,box:bounds(f.points),pt:labelPoint(f.points)}));
+  return {...data,local,faces}
+ }
+ let graph=build([]),connections=[];
+ if(opts.operator&&graph.local.some(o=>o.remnant&&!o.closed)){
+  try{
+   const found=finishCuts(opts,blue,ring,graph.local,graph.faces);
+   if(found.length){
+    const trial=build(found);
+    if(found.every(ps=>trial.faces.some(f=>beside(f,ring)&&followsPath(f,ps)))&&
+       trial.faces.some(f=>Math.abs(f.size-area(ring))<tolerance(f.size)&&Math.abs(overlap(f.points,ring)-f.size)<tolerance(f.size))){
+     graph=trial;connections=found
+    }
+   }
+  }catch{errors.push('Could not verify a short gap repair. Check the adjoining outlines.')}
+ }
+ const {next,junctions,local,faces}=graph;
+ const openEnds=repairs.filter(r=>r.blocked).map(r=>r.p);
  const areaRS=area(ring),tol=tolerance(areaRS);
  const exact=faces.filter(f=>Math.abs(f.size-areaRS)<tol&&near(f.box,boxes[0])&&Math.abs(overlap(f.points,ring)-areaRS)<tol);
  if(exact.length!==1)errors.push('The retained outline did not close exactly. Check intersecting Blue lines.');
@@ -54,6 +113,8 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
    const [a,b]=ps;
    if(!on(ring,a))continue;
    if(!outside.some(f=>follows(f.points,a,b))){
+    const far=ps.at(-1);
+    openEnds.push(!on(ring,far)&&!local.some(t=>t!==o&&edges(t).some(([u,v])=>length(far,projectPoint(far,u,v))<1e-5))?far:a);
     errors.push('A trimmed Blue line has no closed neighbour. Review the loose end.');
    }
   }
@@ -125,8 +186,8 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
  }
  // A loose end may have prevented the original line network from forming a cell.
  // Require the repaired parcel to exist on the actual new graph.
- for(const j of joins){
-  const joined=outside.filter(f=>on(f.points,j.target));
+ for(const j of [...joins,...connections.map(path=>({path}))]){
+  const joined=outside.filter(f=>j.path?followsPath(f,j.path):on(f.points,j.target));
   if(!joined.length)errors.push('The proposed join leaves an open Blue line. Check the adjacent plot.');
   for(const f of joined){
    if(seen.has(f))continue;
@@ -137,10 +198,21 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
    neighbours.push({from:l.value,id:l.value,created:false,position:{x:l.x,y:l.y},before:null,after:f.size,points:simple(f.points)})
   }
  }
+ // Include a previously open neighbour whose missing side was supplied
+ // by the new boundary, even when there was no original face to match.
+ if(opts.operator)for(const f of outside){
+  if(seen.has(f)||!beside(f,ring)||overlap(f.points,ring)>tolerance(f.size))continue;
+  const ls=blue.labels.filter(l=>pointIn(f.points,l));
+  if(ls.length!==1||blue.labels.some(l=>l!==ls[0]&&l.value===ls[0].value)||blue.labels.some(l=>on(f.points,l)))continue;
+  const l=ls[0];
+  if(neighbours.some(n=>n.id===l.value)||l.value===id)continue;
+  neighbours.push({from:l.value,id:l.value,created:false,position:{x:l.x,y:l.y},before:null,after:f.size,points:simple(f.points)})
+ }
  if(!cells.length&&!neighbours.length)errors.push('No closed Blue neighbours could be verified. Check the source linework.');
  if(neighbours.length&&audit(neighbours.map(f=>f.points),null,true,true).excess>tol)errors.push('Rebuilt neighbours overlap. Review the Blue boundaries.');
+ for(const n of neighbours)n.repaired=connections.some(ps=>followsPath(n,ps))||joins.some(j=>on(n.points,j.target));
  if(joins.length)notes.push(joins.length+' short Blue ends joined to the RS boundary.');
- return {next,junctions,original:opts.changes,when,neighbours,joins:joins.length,after:local.map(o=>simple(o.closed?[...o.points,o.points[0]]:o.points))};
+ return {next,junctions,original:opts.changes,when,neighbours,openEnds,connections:[...connections,...joins.map(j=>[j.p,j.target])],joins:joins.length+connections.length,after:local.map(o=>simple(o.closed?[...o.points,o.points[0]]:o.points))};
 }
 
 // A PDF path may form part of several parcels. Resolve the clicked edge on
@@ -242,6 +314,46 @@ export function refit(opts,blue,ring,id){
    }
   }
  }
- return {next,junctions,original:opts.changes,when,neighbours,joins:bridges.length,replaced:old.points,
+ return {next,junctions,original:opts.changes,when,neighbours,connections:bridges,joins:bridges.length,replaced:old.points,
   after:local.map(o=>simple(o.closed?[...o.points,o.points[0]]:o.points))}
+}
+
+// Compare the saved PDF graph with its previous version. Only inspect tips
+// next to changed Blue segments. Old gaps elsewhere are not new warnings.
+export function detachedTips(before,after){
+ const eligible=e=>!e.o.filled&&!e.o.draw?.independent;
+ const key=({o,a,b})=>o.group+'|'+[a.x+','+a.y,b.x+','+b.y].sort().join('|');
+ const changed=new Map(),oldPaths=new Map();
+ for(const e of before.blue)if(eligible(e)){
+  changed.set(key(e),e);
+  if(e.o.key)oldPaths.set(e.o.key+'|'+e.o.index,e.o)
+ }
+ const current=new Set(after.blue.filter(eligible).map(key)),added=[];
+ for(const e of after.blue)if(eligible(e)&&!changed.has(key(e)))added.push(e);
+ for(const k of current)changed.delete(k);
+ if(!changed.size)return [];
+ const tips=new Map();
+ function consider(e){
+  const {o,i,a,b}=e;
+  if(!eligible(e)||o.closed||o.bends?.length)return;
+  for(const p of [i===0&&a,i===o.points.length-2&&b]){
+   if(!p)continue;
+   const k=o.group+'|'+p.x+','+p.y;
+   if(tips.has(k))continue;
+   const contact=s=>eligible(s)&&s.o.group===o.group&&length(p,projectPoint(p,s.a,s.b))<1e-5;
+   if(localLines(after.blue,p,1e-5).some(s=>s!==e&&contact(s)))continue;
+   const path=o.key&&oldPaths.get(o.key+'|'+o.index);
+   const was=path&&!path.closed&&path.group===o.group?(p===a?path.points[0]:path.points.at(-1)):p;
+   const old=localLines(before.blue,was,1e-5).filter(s=>eligible(s)&&s.o.group===o.group&&length(was,projectPoint(was,s.a,s.b))<1e-5);
+   if(old.length>1||old.some(s=>length(was,s.a)>1e-5&&length(was,s.b)>1e-5))tips.set(k,{x:p.x,y:p.y,group:o.group})
+  }
+ }
+ for(const e of added)consider(e);
+ for(const {a,b,o} of changed.values()){
+  const center={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  for(const e of localLines(after.blue,center,length(a,b)/2+1e-5)){
+   if(o.group===e.o.group&&[e.a,e.b].some(p=>length(p,projectPoint(p,a,b))<1e-5))consider(e)
+  }
+ }
+ return [...tips.values()]
 }

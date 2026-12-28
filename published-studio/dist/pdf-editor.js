@@ -1,5 +1,5 @@
 import {makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext} from './live-area.js';
-import {neighbourRing} from './neighbours.js';
+import {neighbourRing,detachedTips} from './neighbours.js';
 import {snapshotPage} from './edit-recovery.js';
 import {touchesHeld,restore as restoreLand} from './plot-studio.js';
 import {applySide} from './shared-side.js';
@@ -53,7 +53,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <select data-id="units" aria-label="Exact length unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
  <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></div></details></section>
  <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button></div>
- <span data-id="hint" role="status"></span>`;
+ <button type="button" hidden data-id="detached" style="color:#a33122;background:#fff1ec"></button><span data-id="hint" role="status"></span>`;
  const drawer=document.createElement('div');
  drawer.className='bm-pdf-drawer';
  drawer.setAttribute('role','region');drawer.setAttribute('aria-label','PDF tool details');
@@ -1063,7 +1063,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }
   if(focus)pin=drawPin(ctx,m.transformPoint(focus),dpr,stage);
  }
- async function render(){
+ async function render(previousRefs){
   if(closed)return;
   repairDraft=null;clearMatch();busy=true;controls();const list=[],g=base.getContext('2d'),config=live().config;
   renderedConfig=config;g.bmEdits=renderer(changes,list);
@@ -1072,6 +1072,21 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(closed)return;
    const added=(changes.labels||[]).filter(l=>l.group==='base'||config?.getGroup?.(l.group)?.visible!==false).map(l=>labelObject(l,labelScale));
    guardObjects=list;objects=[...added.reverse(),...list.filter(o=>!o.removed)];refs=segments(objects,names,bm.styles||{});clearWork();
+   const alert=$('detached');
+   alert.hidden=true;alert.onclick=null;
+   if(previousRefs?.blue&&previousRefs!==refs){
+    try{
+     const tips=detachedTips(previousRefs,refs);
+     if(tips.length){
+      let i=0;alert.hidden=false;
+      alert.textContent=tips.length+' open Blue end'+(tips.length===1?'':'s')+' · Show';
+      alert.onclick=()=>{
+       const p=tips[i];live().focusObject([p]);hint('Open Blue end '+(i+1)+' of '+tips.length+'. Check the join or undo the edit.');
+       i=(i+1)%tips.length
+      }
+     }
+    }catch{alert.hidden=false;alert.textContent='Check Blue connections';alert.onclick=()=>hint('Could not verify the edited edges. Inspect the area before export.')}
+   }
    {
     const previous=$('layer').value;
     $('layer').replaceChildren();
@@ -1355,7 +1370,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   catch{hint('Save failed. Edit was not applied. Back up your project and free device storage.');return false}
   bm.review=null;bm.revision=(bm.revision||0)+1;
   void snapshotPage(bm.key,raw);
-  changes=bm.changes=next;live().save();pendingRender=render();return true
+  changes=bm.changes=next;live().save();pendingRender=render(refs);return true
  }
  function close(){
   if(closed)return;

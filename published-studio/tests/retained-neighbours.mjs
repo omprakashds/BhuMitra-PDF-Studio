@@ -221,3 +221,47 @@ const repaired=test(tiny,outline);
 assert.deepEqual(repaired.errors,[]);
 const snapped=open(applyPlan(tiny.opts,repaired));
 assert.equal(snapped.blue.lines.filter(o=>o.points.some(p=>p.x===120&&p.y===60)).length,2);
+
+// Retaining or merging can leave the *other* end of an external divider
+// 0.3 units short. This must be a persisted T, not a preview-only closure.
+const remote=make([all,[point(110,10),point(110,110)],[point(110,60),point(209.7,60)]],labels);
+const review={...remote,opts:{...remote.opts,operator:true}};
+for(const plan of [test(review,outline),mergeRS(review.opts,review.blue,[10,65].map((x,i)=>({id:String(i+1),kind:'RS',group:'rs',points:rect(x,10,55,100)})))]){
+ assert.deepEqual(plan.errors,[]);
+ assert.equal(plan.staged.connections.length,1,JSON.stringify(plan.warnings));
+ assert.equal(plan.neighbours.filter(n=>n.repaired).length,2);
+ const corrected=applyPlan(review.opts,plan,true);
+ const after=open(JSON.parse(JSON.stringify(corrected))).blue;
+ assert.equal(after.lines.filter(o=>o.points.some(p=>p.x===210&&p.y===60)).length,2);
+ assert.deepEqual(['5','6','7'].map(n=>source(after,n,'SS').area),[11000,4500,4500]);
+ assert.deepEqual(restore(corrected,review.opts.changes),review.opts.changes)
+}
+import {detachedTips} from '../dist/neighbours.js';
+const through=make([all,[point(110,10),point(110,110)],[point(110,60),point(210,60)]],labels);
+assert.deepEqual(detachedTips(through.opts.refs,remote.opts.refs),[{x:209.7,y:60,group:'ss'}]);
+const lost=make([all,[point(110,60),point(210,60)]],labels);
+assert.deepEqual(detachedTips(through.opts.refs,lost.opts.refs),[{x:110,y:60,group:'ss'}]);
+assert.deepEqual(detachedTips(lost.opts.refs,through.opts.refs),[]);
+const gapReview=(ps,ids=labels)=>{
+ const m=make(ps,ids);m.opts.operator=true;return test(m,outline)
+};
+const divider=[point(110,10),point(110,110)];
+const tooFar=gapReview([all,divider,[point(110,60),point(208,60)]]);
+assert.equal(tooFar.staged.connections.length,0);
+assert(tooFar.staged.openEnds.length&&tooFar.warnings.length);
+const straight=gapReview([all,divider,[point(110,60),point(165,60)],[point(165.3,60),point(210,60)]]);
+assert.equal(straight.staged.connections.length,1);
+assert.equal(straight.neighbours.length,2);
+const uncertain=gapReview([all,divider,[point(110,60),point(209.7,60)]],labels.slice(0,2));
+assert.equal(uncertain.staged.connections.length,0);
+const separated=gapReview([all,divider,[point(110,60),point(209.7,60)],
+ [point(300,300),point(350,300)],[point(350.3,300),point(450,300)]]);
+assert.equal(separated.staged.connections.length,1);
+assert(separated.staged.connections[0].every(p=>p.x<=210));
+console.log('Local short gaps, remote T, incomplete labels, unrelated strokes and detachments passed');
+const shiftedTip=open({...through.opts.changes,[through.opts.changes.copies.at(-1).key]:{1:point(209.8,64)}});
+assert.deepEqual(detachedTips(through.opts.refs,shiftedTip.opts.refs),[{x:209.8,y:64,group:'ss'}]);
+const protectedEdge={kind:'SS',id:'20',group:'ss',points:rect(210,10,80,100),label:point(240,60)};
+const guarded=open(retain(remote.opts.changes,[protectedEdge]));
+guarded.opts.operator=true;
+assert.equal(test(guarded,outline).staged.connections.length,0);

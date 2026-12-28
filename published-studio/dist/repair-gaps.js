@@ -45,7 +45,7 @@ function overlaps(spans,factor,bm,group){
  }
  return results
 }
-export function scanGaps({objects,refs,group,bm,page,vp},mm){
+export function scanGaps({objects,refs,group,bm,page,vp},mm,joinsOnly=false){
  if(!Number.isFinite(mm)||mm<.01||mm>2)throw Error('Choose a gap from 0.01 to 2 mm on paper.');
  if(bm.styles?.[group]?.lock)throw Error('Unlock the blue layer to repair it.');
  const factor=72/25.4*bm.scale*(page.userUnit||1),radius=mm*factor;
@@ -112,7 +112,7 @@ export function scanGaps({objects,refs,group,bm,page,vp},mm){
    localLines(segments,a,radius+eps).some(s=>s.r!==item&&meets(a,b,s.a,s.b)))
  }
  const candidates=found.filter(x=>!x.conflict).sort((a,b)=>a.distance-b.distance);
- candidates.push(...overlaps(spans,factor,bm,group));
+ if(!joinsOnly)candidates.push(...overlaps(spans,factor,bm,group));
  return {candidates,held:found.length-candidates.length,spans,lines:lines.filter(o=>!o.filled),factor}
 }
 export function reconstruct(scan,vp,chosen){

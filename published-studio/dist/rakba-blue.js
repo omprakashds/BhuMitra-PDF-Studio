@@ -83,8 +83,8 @@ function trim(o,zones,adjusted=false){
 }
 // A cut divider can end midway along a long, otherwise untouched PDF
 // stroke. Persist that T in the vector path too, not just the face graph.
-function nodeEnds(untouched,remnants,held,replace,geometry){
- const tips=[];
+function nodeEnds(untouched,remnants,held,replace,geometry,contacts){
+ const tips=contacts.map(p=>({a:p,b:p}));
  for(const {points,o} of remnants){
   if(o.draw?.independent||length(points[0],points.at(-1))<eps)continue;
   for(const p of [points[0],points.at(-1)])tips.push({a:p,b:p})
@@ -156,10 +156,23 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
   if(!outside){untouched.push(o);continue}
   replace(o,outside)
  }
- nodeEnds(untouched,remnants,(changes.land?.held||[]).filter(h=>h.group===group),replace,geometry);
+ // The far end of a short repair may meet another clipped stroke.
+ // Split both retained and untouched carriers at that exact contact.
+ const contacts=zones.flatMap(z=>(z.connections||[]).flatMap(ps=>[ps[0],ps.at(-1)]));
+ if(contacts.length)for(const rem of remnants){
+  const pts=[rem.points[0]];
+  for(const [a,b] of edges({points:rem.points})){
+   for(const p of contacts.filter(p=>on(p,a,b)&&length(p,b)>eps).sort((u,v)=>length(a,u)-length(a,v))){
+    if(length(p,pts.at(-1))>eps)pts.push(p)
+   }
+   pts.push(b)
+  }
+  rem.points=pts
+ }
+ nodeEnds(untouched,remnants,(changes.land?.held||[]).filter(h=>h.group===group),replace,geometry,contacts);
  for(const {o,points:ps} of distinctRemnants(remnants)){
    const closed=ps.length>3&&length(ps[0],ps.at(-1))<eps;
-   geometry?.push({type:'line',points:closed?ps.slice(0,-1):ps,closed,remnant:!o.draw?.independent});
+   geometry?.push({type:'line',points:closed?ps.slice(0,-1):ps,closed,remnant:!o.draw?.independent,draw:o.draw,bends:o.bends,rakba:o.rakba,source:o.source,linked:o.linked});
    const copy=createOffset({},o,closed?ps.slice(0,-1):ps,closed,'copy/'+crypto.randomUUID()).copies[0];
    copy.linked=!o.source||!!o.linked;
    const original=o.source&&changes.copies?.find(c=>c.key===o.key);
@@ -171,6 +184,11 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
  // adjacent SS plots or two RS groups use the same side.
  const seen=new Set();
  for(const z of zones){
+  for(const points of z.connections||[]){
+   geometry?.push({type:'line',points,closed:false,remnant:true});
+   const copy=newStroke({},points,false,group,pen.ink,pen.width).copies[0];
+   copy.rakba={rs:z.id,when:z.when};added.push(copy)
+  }
   for(const points of z.bridges||[]){
    z.joints.push(points[1]);
    geometry?.push({type:'line',points,closed:false,remnant:true});
