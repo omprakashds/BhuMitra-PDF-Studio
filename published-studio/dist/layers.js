@@ -1,3 +1,5 @@
+import {desktopGuidance} from './desktop-guidance.js';
+
 // Preferences are independent of geometry history. Undo cannot unlock a layer.
 export const styled=s=>!!s&&(s.opacity<100||s.width>0||!!s.ink);
 export function lockedChange(prev,next,styles){
@@ -16,6 +18,7 @@ export function manageLayers({bm,names,layers,hidden,active,apply}){
  const dlg=document.createElement('dialog');
  dlg.className='studio-dialog layer-panel';
  dlg.innerHTML=`<h2>PDF layers</h2><p>Show controls the workspace. Print sets the default export selection. Lock protects PDF geometry and labels.</p><div class="layer-actions"><button>Show all</button><button>Isolate active</button><button>Print visible</button></div><div class="layer-grid"></div><p>Opacity affects vector lines and text. Line width and ink override strokes. Leave mm blank for the original weight. The B&amp;W view can hide ink colours.</p><output role="status"></output><footer><button>Cancel</button><button class="primary">Apply layers</button></footer>`;
+ desktopGuidance(dlg,'When a PDF has many layers, comparing visibility, print selection, locks and styles is easier on a wider screen. Mobile works, with more scrolling.','PDF में कई लेयर हों तो दृश्यता, प्रिंट चयन, लॉक और शैली की तुलना बड़ी स्क्रीन पर आसान है। मोबाइल पर भी काम होगा, पर स्क्रॉल अधिक करना पड़ेगा।');
  const [all,solo,print,cancel,ok]=dlg.querySelectorAll('button'),rows=[];
  const grid=dlg.querySelector('.layer-grid'),msg=dlg.querySelector('output');
  const options=bm.styles||{};

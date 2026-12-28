@@ -18,6 +18,22 @@ import {
   formatCompoundBKD,
   areaUnitLabel,
 } from './units.js';
+import { plotColors } from './classification.js';
+
+const LAND_CLASS_LABELS = {
+  government: 'Government',
+  raiyati: 'Raiyati',
+  bandobasti: 'Bandobasti',
+};
+const FEATURE_CLASS_LABELS = {
+  canal: 'Canal',
+  road: 'Road',
+  building: 'Building',
+  water: 'Water',
+  other: 'Other',
+};
+const landClassLabel = (plot) => LAND_CLASS_LABELS[plot.landClass] || '';
+const featureClassLabel = (plot) => FEATURE_CLASS_LABELS[plot.featureClass] || '';
 
 const PAPER_SIZES_PT = {
   A0: [2383.94, 3370.39],
@@ -175,7 +191,7 @@ export async function exportVectorPdf(state, opts = {}) {
     for (const p of state.plots) {
       const pts = p.pts;
       if (!pts || pts.length < 3) continue;
-      const stroke = blackOnly ? rgb(0, 0, 0) : hexToRgb01(p.color || '#007a63');
+      const stroke = blackOnly ? rgb(0, 0, 0) : hexToRgb01(plotColors(p).stroke);
       for (let i = 0; i < pts.length; i++) {
         const a = pts[i];
         const b = pts[(i + 1) % pts.length];
@@ -302,14 +318,15 @@ export function exportPlotCardPng(plot, state) {
   ctx.beginPath();
   plot.pts.forEach((p, i) => (i === 0 ? ctx.moveTo(ox + (p.x - minX) * scale, oy + (p.y - minY) * scale) : ctx.lineTo(ox + (p.x - minX) * scale, oy + (p.y - minY) * scale)));
   ctx.closePath();
-  ctx.fillStyle = 'rgba(0, 122, 99, 0.14)'; ctx.fill();
-  ctx.strokeStyle = '#007a63'; ctx.lineWidth = 2.5; ctx.stroke();
+  const colors = plotColors(plot);
+  ctx.fillStyle = `${colors.fill}24`; ctx.fill();
+  ctx.strokeStyle = colors.stroke; ctx.lineWidth = 2.5; ctx.stroke();
 
   const rx = 315;
   ctx.fillStyle = '#606880'; ctx.font = 'bold 12px Inter, Arial, sans-serif';
   ctx.fillText('PLOT AREA SUMMARY', rx, 118);
   const bkd = formatCompoundBKD(sqft, state.units);
-  let ry = 152;
+  let ry = 146;
   for (const [k, v] of [
     ['Decimal', formatArea(sqft, 'decimal', state.units, state.lang)],
     ['Katha', formatArea(sqft, 'katha', state.units, state.lang)],
@@ -319,10 +336,12 @@ export function exportPlotCardPng(plot, state) {
     ['Sq M', formatArea(sqft, 'sqm', state.units, state.lang)],
     ['Perimeter', formatLength(perimFt, state.units.lengthUnit, state.units, state.lang)],
     ['Scale', `1:${state.scaleDenom}`],
+    ['Land class', landClassLabel(plot) || '—'],
+    ['Map feature', featureClassLabel(plot) || '—'],
   ]) {
-    ctx.fillStyle = '#606880'; ctx.font = '13px Inter, Arial, sans-serif'; ctx.fillText(k, rx, ry);
-    ctx.fillStyle = '#212445'; ctx.font = 'bold 13px Inter, Arial, sans-serif'; ctx.fillText(v, rx + 96, ry);
-    ry += 28;
+    ctx.fillStyle = '#606880'; ctx.font = '12px Inter, Arial, sans-serif'; ctx.fillText(k, rx, ry);
+    ctx.fillStyle = '#212445'; ctx.font = 'bold 12px Inter, Arial, sans-serif'; ctx.fillText(v, rx + 96, ry);
+    ry += 24;
   }
   c.toBlob((blob) => { if (blob) triggerDownload(blob, `plot-${String(plot.name).replace(/[^a-z0-9-_]+/gi, '-')}-card.png`); }, 'image/png');
 }
@@ -335,6 +354,11 @@ export function exportXlsxRegister(state) {
     return {
       'Plot No.': p.name,
       Layer: p.layer || '',
+      'Land Class': landClassLabel(p),
+      'Land Class Source': p.landClassSource || '',
+      'Map Feature': featureClassLabel(p),
+      'Feature Class Source': p.featureClassSource || '',
+      'Color Mode': p.colorMode === 'classification' ? 'By class' : 'Manual',
       Status: p.locked ? 'Locked' : 'Open',
       Sides: p.pts.length,
       Decimal: Number(sqFtToArea(sqft, 'decimal', state.units).toFixed(4)),
@@ -389,6 +413,8 @@ export function buildLandReportHtml(state, opts = {}) {
       return `<tr>
         <td><strong>${escapeHtml(p.name)}</strong></td>
         <td>${escapeHtml(p.layer || khataNo || '—')}</td>
+        <td>${escapeHtml(landClassLabel(p) || '—')}</td>
+        <td>${escapeHtml(featureClassLabel(p) || '—')}</td>
         <td>${formatAreaNumber(sqFtToArea(sqft, 'decimal', state.units), 'decimal')}</td>
         <td>${bkd.kd}</td>
         <td>${sqft.toFixed(1)}</td>
@@ -451,9 +477,9 @@ export function buildLandReportHtml(state, opts = {}) {
     <div><strong>Chauhaddi:</strong> N:${escapeHtml(chauhaddi.n || '—')} S:${escapeHtml(chauhaddi.s || '—')} E:${escapeHtml(chauhaddi.e || '—')} W:${escapeHtml(chauhaddi.w || '—')}</div>
   </div>
   <table>
-    <thead><tr><th>Khesra no.</th><th>Khata / Layer</th><th>Area (decimal)</th><th>Katha · dhur</th><th>Sq Ft</th><th>Remarks</th></tr></thead>
-    <tbody>${rowsHtml || '<tr><td colspan="6">No worked plots yet.</td></tr>'}</tbody>
-    <tfoot><tr><td>Total (${state.plots.length})</td><td colspan="5">${formatArea(totalSqFt, 'decimal', state.units, 'en')} · ${formatArea(totalSqFt, 'katha', state.units, 'en')} · ${formatArea(totalSqFt, 'sqft', state.units, 'en')}</td></tr></tfoot>
+    <thead><tr><th>Khesra no.</th><th>Khata / Layer</th><th>Land class · user-entered</th><th>Map feature</th><th>Area (decimal)</th><th>Katha · dhur</th><th>Sq Ft</th><th>Remarks</th></tr></thead>
+    <tbody>${rowsHtml || '<tr><td colspan="8">No worked plots yet.</td></tr>'}</tbody>
+    <tfoot><tr><td>Total (${state.plots.length})</td><td colspan="7">${formatArea(totalSqFt, 'decimal', state.units, 'en')} · ${formatArea(totalSqFt, 'katha', state.units, 'en')} · ${formatArea(totalSqFt, 'sqft', state.units, 'en')}</td></tr></tfoot>
   </table>
   <div class="notes">${escapeHtml(notes)}</div>
   <div class="sig"><div class="sig-box"><strong>${escapeHtml(signatureName || ' ')}</strong><br>${escapeHtml(signatureRole)}</div></div>

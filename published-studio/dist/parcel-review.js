@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {nodeId} from './pdf-objects.js';
 import {indexLayer,numbers,inspect,planBatch} from './parcel-align.js';
 import {bounds} from './print-boundary.js';
@@ -7,6 +8,7 @@ export function reviewPlots({query,objects,refs,names,bm,vp,group,scale,focus,ap
  const d=document.createElement('dialog');
  d.className='studio-dialog parcel-review';
  d.innerHTML='<h2>Align blue to red</h2><p></p><form><input aria-label="Red plot numbers" placeholder="579, 580, 581"><button>Review</button></form><select aria-label="Blue layer"></select><div class="pr-grid"><div><label><input type="checkbox"> Select all matches</label><section></section></div><div><svg viewBox="0 0 300 216" role="img" aria-label="Boundary comparison"></svg><div class="pr-key"><b>Red target</b> · <b>Blue now</b></div><div class="pr-detail"></div></div></div><output role="status"></output><button type="button" class="pr-held" hidden>Next held plot</button><label class="pr-share" hidden><input type="checkbox"> Allow shared edges and corners to move on skipped plots</label><details hidden><summary></summary><div></div></details><small>Only RS boundaries with exactly one detected blue plot label qualify. Only ready plots will align. Unchecked matches stay protected.</small><footer><button>Cancel</button><button>Normal search</button><button>Show on map</button><button class="primary">Align selected</button></footer>';
+ desktopGuidance(d,'The side-by-side red/blue map preview needs careful visual comparison. A larger screen helps keep both boundaries visible while reviewing each match.','लाल और नीली सीमा का साथ-साथ नक्शा ध्यान से तुलना माँगता है। बड़ी स्क्रीन पर दोनों सीमाएँ दिखाते हुए हर मिलान जाँचना आसान है।');
  const [input,all,share]=d.querySelectorAll('input'),sel=d.querySelector('select'),list=d.querySelector('section'),svg=d.querySelector('svg'),detail=d.querySelector('.pr-detail'),msg=d.querySelector('output');
  const [cancel,normal,show,ok]=d.querySelectorAll('footer button');
  normal.hidden=!search;normal.onclick=()=>{d.close();search()};

@@ -29,8 +29,16 @@ export function surveyPen(bm,key){
  const p=resolvePen(bm?.pens?.[key],bm?.styles);
  return p&&{...p,weight:p.width*72/25.4*bm.scale}
 }
+const classInk=p=>p.colorMode==='classification'
+ ? ({canal:'#0284c7',road:'#475569',building:'#a16207',water:'#0ea5e9',other:'#be185d'}[p.featureClass]||
+    {government:'#7c3aed',raiyati:'#007a63',bandobasti:'#d97706'}[p.landClass]||null)
+ : null;
 export function surveyLines(plots,division,bm){
- const lines=plots.filter(p=>!p.onSheet&&p.sqm>0).map(p=>({...p,draw:surveyPen(bm,'draw/'+p.id),closed:true}));
+ const lines=plots.filter(p=>!p.onSheet&&p.sqm>0).map(p=>{
+  const ink=classInk(p),base=surveyPen(bm,'draw/'+p.id);
+  const draw=ink?{...(base||{group:'base',width:.25,weight:.25*72/25.4*bm.scale}),ink,independent:true}:base;
+  return {...p,draw,closed:true}
+ });
  for(const line of lines)if(line.draw?.reference&&line.draw.reference!==JSON.stringify(line.points))delete line.draw.reference;
  if(!division)return lines;
  const draw=surveyPen(bm,'cut/'+division.id);

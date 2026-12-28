@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {area,length,edges,validLoop} from './pdf-objects.js';
 const commands={
  Move:['dx','dy'],Copy:['dx','dy'],'Linear array':['dx','dy','count'],Rotate:['angle','pivot'],'Polar array':['angle','count','pivot'],Scale:['factor','pivot'],Mirror:['axis','pivot'],'Stretch vertex':['dx','dy'], 'Shift edge':['dx','dy'],'Set edge length':['distance'],'Set direction':['bearing'],'Lengthen':['delta'],Trim:[],Extend:[]
@@ -59,6 +60,7 @@ export function transform(o,others,op,v){
 export function modify(o,others,edge,vertex,mpp,unit,vp,format,apply){
  const d=document.createElement('dialog');d.className='studio-dialog modify-dialog';
  d.innerHTML='<h2>Modify PDF geometry</h2><p></p><label>Operation<select></select></label><div class="mod-fields"></div><strong></strong><canvas width="720" height="230"></canvas><small>Grey shows the source. Green shows the result. Changes affect this object only. Distances use the current sheet scale.</small><footer><button>Cancel</button><button class="primary">Apply</button></footer>';
+ desktopGuidance(d,'Moving, rotating, scaling or shifting an edge needs careful numeric entry and a close geometry check. Zoom in on mobile and confirm the selected plot before applying.','प्लॉट को खिसकाने, घुमाने, स्केल करने या किनारा बदलने में सटीक संख्या और ज्यामिति की जाँच ज़रूरी है। मोबाइल पर ज़ूम करें और लागू करने से पहले चुना प्लॉट देखें।');
  const $=s=>d.querySelector(s),sel=$('select'),unitLabel=unit.selectedOptions[0].textContent,fields=$('.mod-fields'),ok=$('.primary'),msg=$('strong'),c=$('canvas').getContext('2d');
  const names={dx:'Right (+) / left (−)',dy:'Up (+) / down (−)',count:'New copies',factor:'Scale factor',angle:'Angle ° CCW',distance:'New length',delta:'Change (+/−)',bearing:'Clockwise ° from sheet top'};
  const defaults={dx:10,dy:0,count:3,factor:1.1,angle:90,delta:5,distance:10,bearing:0};

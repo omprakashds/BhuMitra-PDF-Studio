@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
-const version='studio-v117';
+const version='studio-v118';
 const qv='?v='+version;
 const cacheName='naapi-field-'+version;
 const chunks='_next/static/chunks';
@@ -87,7 +87,7 @@ const bundle=await rollup({
    if(!parent)return null;
    spec=stripQuery(spec);
    const file=spec.startsWith(base+'/')?path.join(root,spec.slice(base.length)):path.resolve(path.dirname(parent),spec);
-   const name=path.relative(root,file);
+   const name=path.relative(root,file).split(path.sep).join('/');
    if(name.startsWith('_next/'))return {id:file,external:'relative'};
    if(name.startsWith('..')||['writer.js','pdf-editor.js'].includes(name))throw Error('Unexpected startup dependency '+name);
    if(!startup.has(file)){

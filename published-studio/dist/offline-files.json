@@ -45,6 +45,7 @@
  "/digit-net.js",
  "/digit-weights.js",
  "/drawn-line.js",
+ "/desktop-guidance.js",
  "/excel-scale.js",
  "/favicon.svg",
  "/fixed-digits.js",

@@ -1633,6 +1633,37 @@ select:focus-visible {
   gap: 6px;
 }
 
+.classification-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 1px 2px;
+}
+.classification-legend[hidden] { display: none; }
+
+.classification-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.classification-legend-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  border: 1px solid rgba(25, 35, 55, 0.18);
+  flex: 0 0 auto;
+}
+
+.classification-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
 .unit-mini-select {
   width: 96px;
 }
@@ -1676,6 +1707,24 @@ select:focus-visible {
   border-color: var(--green);
   background: #f5fcf9;
   box-shadow: 0 2px 8px rgba(0, 122, 99, 0.12);
+}
+
+.plot-classification-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.85fr;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plot-classification-row select {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 5px;
+  font-size: 10.5px;
+}
+
+.desktop-guidance {
+  display: none;
 }
 
 .plot-card-top {
@@ -2414,6 +2463,24 @@ select:focus-visible {
   body {
     height: 100dvh;
     overflow: hidden;
+  }
+
+  .desktop-guidance {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0 0 9px;
+    padding: 8px 10px;
+    border: 1px solid #f0d69a;
+    border-radius: 9px;
+    background: #fff9e9;
+    color: #57451d;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .desktop-guidance strong {
+    font-size: 11.5px;
   }
 
   body {

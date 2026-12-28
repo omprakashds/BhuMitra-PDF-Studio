@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
 import {neighbourRing,detachedTips} from './neighbours.js';
 import {snapshotPage} from './edit-recovery.js';
@@ -59,6 +60,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <button data-step="-1,0" aria-label="Move left">←</button><button data-step="0,-1" aria-label="Move up">↑</button><button data-step="0,1" aria-label="Move down">↓</button><button data-step="1,0" aria-label="Move right">→</button>
  <button data-id="fineRed">Snap to red</button><output data-id="fineInfo" aria-live="polite"></output><button data-id="fineApply" class="apply">Apply</button><button data-id="fineCancel">Cancel</button></div>
  <button type="button" hidden data-id="detached" style="color:#a33122;background:#fff1ec"></button><span data-id="hint" role="status"></span>`;
+ desktopGuidance(dialog,'Vertex editing, snapping and checking PDF objects need room and a precise pointer. On a phone, zoom in and review each change before applying it.','कोनों को संपादित करना, स्नैप करना और PDF ऑब्जेक्ट जाँचना सटीक पॉइंटर और अधिक जगह माँगता है। फोन पर ज़ूम करके हर बदलाव लागू करने से पहले जाँचें।');
  const drawer=document.createElement('div');
  drawer.className='bm-pdf-drawer';
  drawer.setAttribute('role','region');drawer.setAttribute('aria-label','PDF tool details');

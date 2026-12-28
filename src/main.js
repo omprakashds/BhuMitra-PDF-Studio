@@ -4,6 +4,13 @@
 
 import { t } from './i18n.js';
 import {
+  LAND_CLASSES,
+  FEATURE_CLASSES,
+  LAND_CLASS_COLORS,
+  FEATURE_CLASS_COLORS,
+  plotColors,
+} from './classification.js';
+import {
   LENGTH_UNITS,
   AREA_UNITS,
   KATHA_PRESETS,
@@ -983,7 +990,8 @@ function drawLoadedSheets() {
 function drawPolygonPlot(plot, isSel, ftPerPx) {
   const pts = plot.pts;
   if (!pts || pts.length < 3) return;
-  const color = plot.color || '#007a63';
+  const colors = plotColors(plot);
+  const color = colors.fill;
 
   ctx.save();
   ctx.beginPath();
@@ -991,7 +999,7 @@ function drawPolygonPlot(plot, isSel, ftPerPx) {
   ctx.closePath();
   ctx.fillStyle = isSel ? `${color}30` : `${color}1a`;
   ctx.fill();
-  ctx.strokeStyle = isSel ? '#d95b37' : color;
+  ctx.strokeStyle = isSel ? '#d95b37' : colors.stroke;
   ctx.lineWidth = (isSel ? 2.8 : 2) / state.view.zoom;
   ctx.stroke();
 
@@ -1369,7 +1377,7 @@ function setResultTab(tab) {
   }
 }
 
-function addPlot(pts, name, color, layer = '') {
+function addPlot(pts, name, color, layer = '', metadata = {}) {
   if (!pts || pts.length < 3) return null;
   pushUndo();
   const id = `plot-${Date.now()}-${Math.floor(Math.random() * 999)}`;
@@ -1381,6 +1389,12 @@ function addPlot(pts, name, color, layer = '') {
     locked: false,
     layer: layer || '',
     notes: '',
+    landClass: '',
+    landClassSource: '',
+    featureClass: '',
+    featureClassSource: '',
+    colorMode: 'manual',
+    ...metadata,
   };
   state.plots.push(plot);
   state.selectedPlotId = id;
@@ -1599,11 +1613,16 @@ function runBatwaraSplit(plot, splitParts, labels = null) {
     id: `plot-${Date.now()}-${i}`,
     name: labels && labels[i] ? `${plot.name}-${labels[i]}` : `${plot.name}-${String.fromCharCode(65 + i)}`,
     pts,
-    color: PLOT_COLORS[(idx + i) % PLOT_COLORS.length],
+    color: plot.color || PLOT_COLORS[(idx + i) % PLOT_COLORS.length],
     locked: false,
     layer: plot.layer || '',
     notes: labels && labels[i] ? `Shareholder: ${labels[i]}` : '',
     status: 'split',
+    landClass: plot.landClass || '',
+    landClassSource: plot.landClassSource || '',
+    featureClass: plot.featureClass || '',
+    featureClassSource: plot.featureClassSource || '',
+    colorMode: plot.colorMode || 'manual',
   }));
   state.plots.splice(idx, 1, ...created);
   state.selectedPlotId = created[0].id;
@@ -2226,14 +2245,21 @@ function buildPlotCardEl(p, ftPerPx) {
 
   const colorPick = document.createElement('input');
   colorPick.type = 'color';
-  colorPick.value = p.color || '#007a63';
+  colorPick.value = plotColors(p).stroke;
   colorPick.className = 'plot-color-picker';
-  colorPick.title = 'Plot colour';
+  colorPick.title = t(state.lang, 'manualPlotColor');
+  colorPick.setAttribute('aria-label', `${t(state.lang, 'manualPlotColor')} · ${p.name}`);
+  colorPick.disabled = p.colorMode === 'classification';
+  colorPick.addEventListener('focus', () => pushUndo());
   colorPick.addEventListener('click', (ev) => ev.stopPropagation());
   colorPick.addEventListener('input', () => {
     p.color = colorPick.value;
+    p.colorMode = 'manual';
+    colorModeSel.value = 'manual';
+    colorPick.disabled = false;
     drawCanvas();
   });
+  colorPick.addEventListener('change', () => persistProject());
 
   checkWrap.append(cb, colorPick);
   left.append(checkWrap, document.createTextNode(`${p.locked ? '🔒 ' : ''}${p.name}`));
@@ -2247,6 +2273,58 @@ function buildPlotCardEl(p, ftPerPx) {
   meta.className = 'plot-card-meta';
   const bkd = formatCompoundBKD(sqft, state.units).bkd;
   meta.textContent = `${p.pts.length} ${t(state.lang, 'sidesWord')} · ${formatLength(perimFt, state.units.lengthUnit, state.units, state.lang)} · ${t(state.lang, 'bkdShort')} ${bkd}`;
+
+  const classification = document.createElement('div');
+  classification.className = 'plot-classification-row';
+  const landSel = document.createElement('select');
+  landSel.className = 'select-xs plot-class-select';
+  landSel.title = t(state.lang, 'landClass');
+  landSel.setAttribute('aria-label', `${t(state.lang, 'landClass')} · ${p.name}`);
+  LAND_CLASSES.forEach(({ value, key }) => landSel.add(new Option(t(state.lang, key), value)));
+  landSel.value = p.landClass || 'unclassified';
+
+  const featureSel = document.createElement('select');
+  featureSel.className = 'select-xs plot-class-select';
+  featureSel.title = t(state.lang, 'mapFeature');
+  featureSel.setAttribute('aria-label', `${t(state.lang, 'mapFeature')} · ${p.name}`);
+  FEATURE_CLASSES.forEach(({ value, key }) => featureSel.add(new Option(t(state.lang, key), value)));
+  featureSel.value = p.featureClass || 'unclassified';
+
+  const colorModeSel = document.createElement('select');
+  colorModeSel.className = 'select-xs plot-class-mode';
+  colorModeSel.title = t(state.lang, 'plotColorMode');
+  colorModeSel.setAttribute('aria-label', `${t(state.lang, 'plotColorMode')} · ${p.name}`);
+  colorModeSel.add(new Option(t(state.lang, 'manualColor'), 'manual'));
+  const classModeOption = new Option(t(state.lang, 'classificationColor'), 'classification');
+  classModeOption.disabled = !(p.landClass || p.featureClass);
+  colorModeSel.add(classModeOption);
+  colorModeSel.value = p.colorMode === 'classification' ? 'classification' : 'manual';
+
+  const applyClassChange = () => {
+    pushUndo();
+    p.landClass = landSel.value === 'unclassified' ? '' : landSel.value;
+    p.landClassSource = p.landClass ? 'manual' : '';
+    p.featureClass = featureSel.value === 'unclassified' ? '' : featureSel.value;
+    p.featureClassSource = p.featureClass ? 'manual' : '';
+    p.colorMode = (p.landClass || p.featureClass) ? 'classification' : 'manual';
+    colorModeSel.value = p.colorMode;
+    colorPick.disabled = p.colorMode === 'classification';
+    persistProject();
+    renderAll();
+  };
+  [landSel, featureSel].forEach((select) => {
+    select.addEventListener('click', (ev) => ev.stopPropagation());
+    select.addEventListener('change', applyClassChange);
+  });
+  colorModeSel.addEventListener('click', (ev) => ev.stopPropagation());
+  colorModeSel.addEventListener('change', () => {
+    pushUndo();
+    p.colorMode = colorModeSel.value;
+    colorPick.disabled = p.colorMode === 'classification';
+    persistProject();
+    renderAll();
+  });
+  classification.append(landSel, featureSel, colorModeSel);
 
   const actions = document.createElement('div');
   actions.className = 'plot-card-actions';
@@ -2295,7 +2373,7 @@ function buildPlotCardEl(p, ftPerPx) {
   });
   actions.append(statusSel);
 
-  card.append(top, meta, actions);
+  card.append(top, meta, classification, actions);
   return card;
 }
 
@@ -2324,6 +2402,8 @@ function renderPlotsList() {
   $('workedPlotsCountVal').textContent = String(state.plots.length);
   $('totalWorkedAreaVal').textContent =
     state.plots.length > 0 ? formatArea(totalSqFt, state.units.areaUnit, state.units, state.lang) : '—';
+
+  renderClassificationLegend();
 
   const progWrap = $('maujaProgressWrap');
   if (state.maujaTargetSqFt && state.maujaTargetSqFt > 0) {
@@ -2355,7 +2435,13 @@ function renderPlotsList() {
 
   const list = $('workedPlotsList');
   const q = normalizeDigits($('searchWorkedInput').value || '').trim().toLowerCase();
-  const filtered = state.plots.filter((p) => !q || `${p.name} ${p.layer || ''}`.toLowerCase().includes(q));
+  const filtered = state.plots.filter((p) => {
+    const classTerms = [
+      p.landClass && t(state.lang, LAND_CLASSES.find((item) => item.value === p.landClass)?.key || ''),
+      p.featureClass && t(state.lang, FEATURE_CLASSES.find((item) => item.value === p.featureClass)?.key || ''),
+    ].filter(Boolean).join(' ');
+    return !q || `${p.name} ${p.layer || ''} ${classTerms}`.toLowerCase().includes(q);
+  });
 
   if (!filtered.length) {
     list.innerHTML = `<p class="empty-plots-hint">${t(state.lang, 'emptyPlotsHint')}</p>`;
@@ -2412,6 +2498,36 @@ function renderPlotsList() {
   }
 
   updateBatchBar();
+}
+
+function renderClassificationLegend() {
+  const legend = $('classificationLegend');
+  const notice = $('classificationNotice');
+  if (!legend) return;
+  legend.replaceChildren();
+  const entries = [];
+  const classified = state.plots.filter((p) => p.colorMode === 'classification');
+  const landValues = new Set(classified.map((p) => p.landClass).filter(Boolean));
+  const featureValues = new Set(classified.map((p) => p.featureClass).filter(Boolean));
+  LAND_CLASSES.filter(({ value }) => value !== 'unclassified' && landValues.has(value)).forEach(({ value, key }) => {
+    entries.push({ label: t(state.lang, key), color: LAND_CLASS_COLORS[value], prefix: t(state.lang, 'landClass') });
+  });
+  FEATURE_CLASSES.filter(({ value }) => value !== 'unclassified' && featureValues.has(value)).forEach(({ value, key }) => {
+    entries.push({ label: t(state.lang, key), color: FEATURE_CLASS_COLORS[value], prefix: t(state.lang, 'mapFeature') });
+  });
+  legend.hidden = entries.length === 0;
+  if (notice) notice.hidden = state.plots.length === 0;
+  entries.forEach(({ label, color, prefix }) => {
+    const item = document.createElement('span');
+    item.className = 'classification-legend-item';
+    const swatch = document.createElement('i');
+    swatch.className = 'classification-legend-swatch';
+    swatch.style.backgroundColor = color;
+    const text = document.createElement('span');
+    text.textContent = `${prefix}: ${label}`;
+    item.append(swatch, text);
+    legend.appendChild(item);
+  });
 }
 
 function renderAreaReportTab() {
@@ -3456,7 +3572,16 @@ function bindEvents() {
     if (selected.length < 2) return;
     const hull = mergePolygonsHull(selected.map((p) => p.pts));
     const names = selected.map((p) => p.name).join('+');
-    addPlot(hull, `Merged-${names}`, '#454694', selected[0].layer || '');
+    const shared = (key) => selected.every((p) => (p[key] || '') === (selected[0][key] || '')) ? (selected[0][key] || '') : '';
+    addPlot(hull, `Merged-${names}`, shared('color') || '#454694', selected[0].layer || '', {
+      landClass: shared('landClass'),
+      landClassSource: shared('landClassSource'),
+      featureClass: shared('featureClass'),
+      featureClassSource: shared('featureClassSource'),
+      colorMode: selected.every((p) => (p.colorMode || 'manual') === (selected[0].colorMode || 'manual'))
+        ? (selected[0].colorMode || 'manual')
+        : 'manual',
+    });
   });
 
   $('checkOverlapBtn').addEventListener('click', () => {

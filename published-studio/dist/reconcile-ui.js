@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {indexLayer,numbers} from './parcel-align.js';
 import {classify,category,eligible,outcome,review,report} from './reconcile.js';
 import {area} from './pdf-objects.js';
@@ -36,6 +37,7 @@ export function reconcileUI(options){
  <strong data-k="summary"></strong>
  <small>Green shows the draft. Selections and notes are temporary. Export before closing the page. Confirm the scale, labels and site conditions before use. Development and conflict layers mark RS areas for review. Reopen the layered PDF in Edit PDF to adjust the corrected SS layer.</small>
  <footer><button data-k="excel">Excel report</button><button data-k="single">SS draft PDF</button><button data-k="stack" class="primary">Layered PDF</button></footer></div>`;
+ desktopGuidance(d,'The RS/SS table combines plot names, categories and review decisions. A wider screen makes comparisons and filtering easier; check each decision before applying it.','RS/SS तालिका में प्लॉट नाम, श्रेणियाँ और समीक्षा निर्णय साथ दिखते हैं। बड़ी स्क्रीन पर तुलना और फ़िल्टर आसान हैं; लागू करने से पहले हर निर्णय जाँचें।');
  const $=k=>d.querySelector('[data-k="'+k+'"]'),svg=d.querySelector('svg'),mode=()=>$('mode').value;
  let red,blue,rows=[],active,plan,timer,scanning=false,working=false;
  const fileButtons=['excel','single','stack'];

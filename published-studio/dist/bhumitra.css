@@ -1,5 +1,6 @@
 :root{--ink:#212445;--muted:#606880;--paper:#f1f4fa;--panel:#fff;--line:#dce2ee;--accent:#008469;--accent-dark:#006853;--green:#007a63;--blue:#454694;--indigo:#27265c;--mint:#dcf6ed}
 body,.site-shell{background:var(--paper);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+.desktop-guidance{display:none}
 .site-shell{background-image:none;padding:0}
 .site-shell :is(button,input,select,textarea){font-family:inherit;accent-color:var(--green)}
 .site-shell :is(button,a,summary,input,select):focus-visible{outline:3px solid #4caba6;outline-offset:1px}
@@ -1019,4 +1020,13 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .pdf-dock .point-tools :is(button,select){width:auto;max-width:none;min-height:36px;padding:4px 8px}
 .pdf-dock .point-tools [data-step]{min-width:37px;font-size:18px}
 .pdf-dock .point-tools output{font-size:13px;color:#252660;font-variant-numeric:tabular-nums}
+ .wp-class-note{margin:3px 0;color:#596655;font-size:11px;line-height:1.4}
+.wp-class-key{display:flex;flex-wrap:wrap;gap:4px 10px;margin:2px 0 5px;color:#56615c;font-size:11px}
+.wp-class-key span{display:inline-flex;align-items:center;gap:4px}
+.wp-class-key i,.wp-class-field>span i{display:inline-block;width:9px;height:9px;border:1px solid #25352b33;border-radius:3px;flex:none}
+.wp-classification{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:5px 0}
+.wp-class-field{display:grid;gap:3px;min-width:0;color:#4e5d54;font-size:11px}
+.wp-class-field>span{display:flex;align-items:center;gap:4px}
+.wp-class-field select{box-sizing:border-box;width:100%;min-width:0;font-size:12px;padding:5px 6px}
+.wp-class-mode{grid-column:1/-1}
 @media(max-width:600px){.pdf-dock .point-tools :is(button,select){min-height:40px}.pdf-dock .point-tools output{flex-basis:100%}}

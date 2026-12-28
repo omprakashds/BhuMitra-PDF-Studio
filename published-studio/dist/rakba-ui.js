@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {rsGroups} from './plot-studio.js';
 import {inside as inPlot} from './pdf-offset.js';
 import {limits} from './gis.js';
@@ -80,6 +81,7 @@ export function excelMapping(opts){
  <details data-x="history"><summary>Saved versions</summary><div></div></details></section></div>
  <footer><button data-x="audit">Survey check</button><button data-x="convert" hidden>Convert green approvals</button><button data-x="batch">Approve verified groups</button><button data-x="report">↓ Review Excel</button><button data-x="workspace" class="primary">View on map</button></footer>
  <small>Green is a preview. Approval replaces blue lines inside the RS with editable blue boundaries. New SS plots receive blue labels on approval. Red lines stay unchanged. All children of an RS must pass together. Confirm locations and any road or common land before approval.</small></section>`;
+ desktopGuidance(d,'Excel Mapping has a wide column-mapping form and a row-by-row adjustment table. Desktop is best for choosing worksheet columns and reviewing Rakba matches; verify the proposal before applying. Smaller files can still be handled on mobile.','Excel Mapping में चौड़ा कॉलम चयन और पंक्ति-दर-पंक्ति समायोजन तालिका है। वर्कशीट कॉलम चुनने और रकबा मिलान देखने के लिए डेस्कटॉप बेहतर है; लागू करने से पहले प्रस्ताव जाँचें। छोटी फ़ाइलें मोबाइल पर भी इस्तेमाल की जा सकती हैं।');
  const $=k=>d.querySelector('[data-x="'+k+'"]'),svg=d.querySelector('svg');
  const ids=t=>[...new Set(refs[t].map(e=>e.o.group))];
  for(const [t,k] of [['red','rs'],['blue','ss']])for(const id of ids(t))$(k).add(new Option(names.get(id)||id,id));

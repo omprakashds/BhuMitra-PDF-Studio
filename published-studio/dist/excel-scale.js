@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {plotId} from './plot-id.js';
 import {areaValue} from './area-scale.js';
 import {area,length,projectPoint,validLoop} from './pdf-objects.js';
@@ -112,6 +113,7 @@ export function excelScale({objects,refs,names,bm,vp,page,live,fresh}){
  <p>3 · Select reliable matches. The median of their individual scale estimates reduces the influence of unusual plots.</p>
  <div data-k="preview" hidden></div>
  <footer><button data-k="calculate">Calculate & preview</button><button class="primary" data-k="apply" disabled>Apply scale</button></footer></div>`;
+ desktopGuidance(d,'Wide worksheets and boundary rows are easier to review on a larger screen. Mobile upload works; check the worksheet, columns and scale result before applying.','चौड़ी वर्कशीट और सीमा वाली पंक्तियाँ बड़ी स्क्रीन पर जाँचना आसान है। मोबाइल से फ़ाइल अपलोड हो सकती है; लागू करने से पहले वर्कशीट, कॉलम और स्केल परिणाम देखें।');
  const $=key=>d.querySelector('[data-k="'+key+'"]'),body=d.querySelector('tbody'),say=t=>$('msg').textContent=t;
  const layer=$('layer'),resolution=bm.scale*(page.userUnit||1),ratio=v=>'1:'+(v*72*resolution/.0254).toFixed(2);
  let rows=[],result,revision=0,stopWorker;

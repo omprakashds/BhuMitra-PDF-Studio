@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {state,source,retain,mergeRing,mergeRS,plan,applyPlan} from './plot-studio.js';
 import {numbers,indexLayer} from './parcel-align.js';
 import {area} from './pdf-objects.js';
@@ -55,6 +56,7 @@ export async function studio(opts){
  <div class="lssum" id="statusBar"><span class="lssum-lbl">Saved in this map:</span><button type="button" class="lspill" id="toggleHeld" aria-expanded="false" aria-controls="held"></button><button type="button" class="lspill" id="toggleMerged" aria-expanded="false" aria-controls="merged"></button></div>
  <section id="held" hidden></section><section id="merged" hidden></section><section id="review"></section><output role="alert"></output>
  <footer><button id="cancel">Cancel</button><button id="apply" class="main" disabled>Confirm and apply</button></footer>`;
+ desktopGuidance(d,'Selecting many plot numbers and reviewing transfer or merge proposals takes less scrolling on desktop. Mobile is suitable for smaller batches; check the preview before transfer.','कई प्लॉट चुनना और स्थानांतरण या मर्ज प्रस्ताव जाँचना डेस्कटॉप पर कम स्क्रॉल में होता है। मोबाइल छोटे समूह के लिए ठीक है; स्थानांतरण से पहले पूर्वावलोकन देखें।');
  const $=k=>d.querySelector('#'+k),out=d.querySelector('output'),review=$('review');
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
  const selectionWarnings=[];

@@ -1,3 +1,4 @@
+import {desktopGuidance} from './desktop-guidance.js';
 import {identity} from './drawn-line.js';
 import {outlines,sheetLines,byLayer} from './mauja.js';
 import {area,edges,length,nodeId,projectPoint,validLoop} from './pdf-objects.js';
@@ -384,6 +385,7 @@ export function openGIS(page,live,detect=false){
  const d=document.createElement('dialog');d.className='studio-dialog gis';
  d.innerHTML='<header><h2>Boundary lock</h2><button>Done</button></header><p>Keep edits within a fixed outline. Locks apply to this PDF page on this device. They won’t print.</p><section></section><section></section><h3>Check boundaries</h3><p>Review closed shapes for overlaps. Lock an outline to check uncovered land, including roads. The outline itself is excluded.</p><div></div><output role="status"></output>';
  d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();
+ desktopGuidance(d,'Tracing the full Mauja outline and checking detected boundaries is easier with a large map view. On mobile, zoom around the whole outline and inspect the candidate before locking; you can unlock it here if needed.','पूरी मौजा सीमा ट्रेस करना और पहचानी गई सीमाएँ जाँचना बड़े नक्शे पर आसान है। मोबाइल पर लॉक से पहले पूरी सीमा ज़ूम करके देखें; ज़रूरत हो तो यहीं अनलॉक कर सकते हैं।');
  const out=d.querySelector('output'),row=d.querySelector('div');
  const action=(el,label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;el.append(b);return b};
  const refresh=()=>{bm.revision=(bm.revision||0)+1};
