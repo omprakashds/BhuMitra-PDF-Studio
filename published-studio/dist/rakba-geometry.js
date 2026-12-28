@@ -332,3 +332,6 @@ export function overlaps(a,b){
  });
  return enters(left,q,right)||enters(right,p,left)
 }
+
+// Reuse the same area solver for a single straight PDF divider.
+export {divide as parallelDivision};

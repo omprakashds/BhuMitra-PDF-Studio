@@ -1,4 +1,4 @@
-import {makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext} from './live-area.js';
+import {makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
 import {neighbourRing,detachedTips} from './neighbours.js';
 import {snapshotPage} from './edit-recovery.js';
 import {touchesHeld,restore as restoreLand} from './plot-studio.js';
@@ -52,7 +52,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <label>Length <input data-id="length" aria-label="Exact length" placeholder="Free" inputmode="decimal" size="6"></label>
  <select data-id="units" aria-label="Exact length unit"><option value="0.3048">ft</option><option value="1">m</option><option value="0.0254">in</option><option value="0.9144">gaj</option><option value="0.201168">kadi</option></select>
  <button data-id="free">Clear</button><button data-id="focus">Zoom to selection</button><button data-id="fit">Fit sheet</button></div></details></section>
- <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button></div>
+ <div class="pdf-meter" data-id="readout" hidden><div aria-live="polite"></div><button type="button">Set scale</button>
+ <section data-id="cutSummary" hidden><span></span><input type="number" step="any" min="0" placeholder="Target (dec)" aria-label="Target Rakba in decimal"><button type="button">Fit target</button><output aria-live="polite"></output></section></div>
  <button type="button" hidden data-id="detached" style="color:#a33122;background:#fff1ec"></button><span data-id="hint" role="status"></span>`;
  const drawer=document.createElement('div');
  drawer.className='bm-pdf-drawer';
@@ -68,8 +69,18 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  let sketch=null,pdfTargets=[],plotTargets=[],priorPlots=null,marker=null,renderedConfig=live().config;
  let pieces=[],cutLines=[],chosen=0,surveyToken=null;
  const meter=makeMeter(dialog,live,i=>{
-  if(busy||drag||!native||!pieces[i])return;
+  if(busy||drag)return;
+  if(sketch){sketch.chosen=i;draw();return}
+  if(!native){chosen=i;surveyToken=null;return}
+  if(!pieces[i])return;
   chosen=i;ring=pieces[i].points;controls();draw()
+ },value=>{
+  if(!sketch||busy||drag||sketch.studio||locked())return;
+  const next=fitCut(sketch.points,sketch.parts,sketch.chosen||0,live().scale,value,sketch.group,visible);
+  checkPath(next.points,false);
+  if(!gis.allow(bm,next.points,false))throw Error('Check the locked boundary.');
+  sketch.points=next.points;sketch.chosen=next.chosen;sketch.future=[];sketch.hover=null;
+  draw();hint('Preview only. Finish line to save or Cancel to discard.')
  });
  const cadModes=['draw','cut','piece','measure'];
  dialog.onMode=value=>live().setPdfTools(value);
@@ -246,7 +257,12 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   scale=a.scale;
   if(!native){
    const key=[a.scale,a.plots,a.open,a.activePlot,a.batwara,a.pieces,a.excelEstimate];
-   if(!surveyToken||key.some((x,i)=>x!==surveyToken[i])){surveyToken=key;meter(surveyArea(a))}
+   if(!surveyToken||key.some((x,i)=>x!==surveyToken[i])){surveyToken=key;
+    const parts=surveyArea(a);
+    if(a.batwara&&parts.length>1){
+     chosen=Math.min(chosen,parts.length-1);
+     meter(parts,chosen,'',{parts,selected:chosen,key:'batwara:'+a.activePlot?.id})
+    }else meter(parts)}
   }else surveyToken=null;
   if(token!==last){last=token;draw();$('plots').textContent='Plots ('+a.plots.length+')'}
   raf=requestAnimationFrame(tick)
@@ -794,14 +810,16 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(o?.type==='line'&&edgeIndex>=o.points.length-(o.closed?0:1))edgeIndex=0;
   if(!same(selection,o)||!o){edgeIndex=0;vertex=-1;pin=null}
   if(o?.type==='line'&&!o.draw)reference=o;
-  selection=o;pieces=[];cutLines=[];chosen=0;
+  if(!same(selection,o))chosen=0;
+  selection=o;pieces=[];cutLines=[];
   if(o?.type==='line'&&!o.closed&&!offset&&!tool()){
    try{
     pieces=splitAreas(o,visible);
     if(pieces.length)cutLines=cutContext(pieces,o,visible)
    }catch{pieces=[]}
   }
-  ring=pieces[0]?.points??(o?.type==='line'?ringFor(o,visible):null);
+  chosen=Math.min(chosen,Math.max(0,pieces.length-1));
+  ring=pieces[chosen]?.points??(o?.type==='line'?ringFor(o,visible):null);
   if(labels.editing()&&!o?.added)labels.stop();
   $('entry').hidden=o?.type!=='text'||!!o.added;
   if(o?.type==='text')$('text').value=o.text;
@@ -911,7 +929,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    const pen=penValue();
    if(pen.independent&&pen.width<.01)throw Error('Enter a width between 0.01 and 10 mm.');
    const next=newStroke(changes,points,close,group,pen.ink,pen.width,undefined,!!pen.independent);
-   if(commit(next)){stopLine();selection={key:next.copies.at(-1).key,index:0};edgeIndex=0;vertex=-1;pin=null}
+   if(commit(next)){chosen=sketch.chosen||0;stopLine();selection={key:next.copies.at(-1).key,index:0};edgeIndex=0;vertex=-1;pin=null}
   }catch(err){hint(err.message)}
  }
  $('finishLine').onclick=()=>finishLine(false);
@@ -954,6 +972,24 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   ctx.restore();
   const unit=$('units'),distance=n+' points · '+(scale>0?(sum*scale/+unit.value).toFixed(2)+' '+unit.selectedOptions[0].text:sum.toFixed(1)+' px');
   $('area').textContent=distance;
+  if(sketch.lastPoints!==ps||sketch.lastCount!==n){
+   sketch.lastPoints=ps;sketch.lastCount=n;sketch.parts=[];
+   if(!sketch.studio&&n>=2)try{sketch.parts=previewCut(ps,sketch.group,visible)}catch{hint('Could not measure this cut. Check the outline.')}
+  }
+  const parts=sketch.parts;
+  if(parts.length>1){
+   const selected=sketch.chosen=Math.min(sketch.chosen||0,parts.length-1);
+   ctx.save();ctx.font='bold '+14/zoom+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+   parts.forEach((part,i)=>{
+    ctx.beginPath();part.points.forEach(p=>ctx.lineTo(p.x,p.y));ctx.closePath();
+    ctx.fillStyle=i===selected?'#00836338':'#46469414';ctx.fill();
+    ctx.fillStyle=i===selected?'#00634f':'#34316f';ctx.strokeStyle='white';ctx.lineWidth=3/zoom;
+    ctx.strokeText(String(i+1),part.at.x,part.at.y);ctx.fillText(String(i+1),part.at.x,part.at.y)
+   });
+   ctx.restore();
+   meter(parts.map((f,i)=>({name:'Part '+(i+1),pixels:f.pixels})),selected,'',{parts,selected,key:sketch,canFit:n===2&&parts.length===2&&parts[0].parent===parts[1].parent});
+   return
+  }
   meter(pts.length<3?[]:validLoop(pts)?[{name:'If closed',pixels:area(pts)}]:[{name:'Check boundary'}],-1,distance);
  }
  const point=p=>drag?.moves?.get(nodeId(p))||p;
@@ -1024,7 +1060,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
      ctx.restore()
     }
     if(parts.length===1)meter([{name:'Area',pixels:parts[0].pixels}]);
-    else if(parts.length)meter(parts.map((f,i)=>({name:'Part '+(i+1),pixels:f.pixels})),moving?-1:chosen,'Total · '+measurement(parts.reduce((n,f)=>n+f.pixels,0),scale));
+    else if(parts.length)meter(parts.map((f,i)=>({name:'Part '+(i+1),pixels:f.pixels})),moving?-1:chosen,'',{parts,selected:Math.min(chosen,parts.length-1),key:o.key+'/'+o.index});
     else meter([{name:'Divider open · reconnect the ends'}]);
    }else{
     const pts=drag?.shape?(o.closed?points:ringFor({...o,points},visible.map(x=>x===o?{...o,points}:x))):ring.map(point);

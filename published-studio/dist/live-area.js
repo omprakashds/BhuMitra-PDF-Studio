@@ -3,7 +3,8 @@ import {outlines} from './mauja.js';
 import {bounds} from './print-boundary.js';
 import {intersection} from './linework.js';
 import {inside} from './pdf-offset.js';
-import {labelPoint} from './rakba-geometry.js';
+import {localLines} from './shared-side.js';
+import {labelPoint,parallelDivision} from './rakba-geometry.js';
 import {audit} from './gis.js';
 import {factor} from './rakba-import.js';
 
@@ -57,7 +58,13 @@ function measureCut(local,line,complete=false){
   if(parents.some(f=>f!==parent&&f.size<parent.size&&near(bounds(parent.points),bounds(f.points))&&inside(parent.points,labelPoint(f.points))))continue;
   const check=audit(pieces.map(f=>f.points),parent.points,true,true);
   if(check.invalid||check.excess+check.beyond+check.gap>epsilon(parent.size))continue;
-  results.push(...pieces.map(f=>({points:f.points,pixels:f.size,at:labelPoint(f.points)})))
+  results.push(...pieces.map(f=>({parent:parent.points,points:f.points,pixels:f.size,at:labelPoint(f.points)})))
+ }
+ // Keep the same side selected when a nearly vertical divider tilts.
+ if(results.length===2&&line.points.length===2){
+  const [a,b]=line.points;
+  const side=p=>(p.at.x-a.x)*(b.y-a.y)-(p.at.y-a.y)*(b.x-a.x);
+  return results.sort((x,y)=>side(x)-side(y))
  }
  return results.sort((a,b)=>a.at.y-b.at.y||a.at.x-b.at.x)
 }
@@ -98,6 +105,69 @@ export function splitAreas(line,visible){
  }
  return []
 }
+// Keep a preview local to the drawing layer. Build its spatial index once
+// per visible geometry array. A preview never writes PDF objects.
+const drawings=new WeakMap();
+export function previewCut(points,group,visible){
+ if(points.length<2)return [];
+ let spans=drawings.get(visible);
+ if(!spans){
+  spans=[];
+  for(const o of visible)if(o.type==='line'&&!o.filled&&!o.removed){
+   const b=bounds(o.points);
+   spans.push({a:{x:b.x,y:b.y},b:{x:b.x+b.width,y:b.y+b.height},o})
+  }
+  drawings.set(visible,spans)
+ }
+ const box=bounds(points),center={x:box.x+box.width/2,y:box.y+box.height/2};
+ const line={type:'line',group,points,closed:false};
+ const local=localLines(spans,center,Math.max(box.width,box.height,1)*2).filter(s=>s.o.group===group);
+ const parts=splitAreas(line,local.map(s=>s.o));
+ if(parts.length<2)return [];
+ // Include internal holes and dividers further from the short intersection.
+ const region=bounds(parts.flatMap(f=>f.points));
+ const full=localLines(spans,{x:region.x+region.width/2,y:region.y+region.height/2},Math.max(region.width,region.height)/2+1e-5);
+ return measureCut(full.filter(s=>s.o.group===group).map(s=>s.o),line)
+}
+export function cutReadings(parts,index,scale,target){
+ const chosen=parts[index];
+ if(!chosen||parts.length<2)return null;
+ const siblings=parts.filter(p=>p.parent===chosen.parent);
+ const total=siblings.reduce((n,p)=>n+p.pixels,0);
+ if(!(total>0)||siblings.length<2)return null;
+ const remaining=siblings.reduce((n,p)=>n+(p===chosen?0:p.pixels),0);
+ const measured=decimal(chosen.pixels,scale),limit=decimal(total,scale);
+ const value=String(target??'').trim();
+ const valid=limit!==null&&Number(value)>0&&Number(value)<limit;
+ return {total,remaining,measured,limit,delta:valid?measured-Number(value):null,
+  error:!value?'':!limit?'Set the scale first':!valid?'Enter a target above zero and below the plot area':''}
+}
+export function fitCut(points,parts,index,scale,value,group,visible){
+ const stats=cutReadings(parts,index,scale,value);
+ if(!stats||stats.delta===null)throw Error(stats?.error||'Enter a target in decimal.');
+ const parent=parts[0].parent;
+ if(points.length!==2||parts.length!==2||!parent||parent!==parts[1].parent)
+  throw Error('Draw one straight line across a single plot.');
+ const [a,b]=points,d=length(a,b);
+ if(d<1e-5)throw Error('Choose two distinct points.');
+ const side=p=>((p.x-a.x)*(b.y-a.y)-(p.y-a.y)*(b.x-a.x))/d;
+ const sign=side(parts[index].at)>0?-1:1;
+ const pair=parallelDivision(parent,p=>sign*side(p),Number(value)/factor(scale));
+ const fail=()=>{throw Error('A single parallel line cannot make that share here. Try another direction.')};
+ if(!pair)fail();
+ const divider=pair[0].filter(p=>pair[1].some(q=>length(p,q)<1e-6));
+ if(divider.length!==2||length(...divider)<1e-5)fail();
+ const along=p=>(p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y);
+ divider.sort((p,q)=>along(p)-along(q));
+ const after=previewCut(divider,group,visible);
+ if(after.length!==2||after.some(f=>f.parent!==after[0].parent))fail();
+ const coverage=audit(after.map(f=>f.points),parent,true,true);
+ if(coverage.invalid||coverage.excess+coverage.gap+coverage.beyond>epsilon(stats.total))fail();
+ const chosen=after.findIndex(f=>sign*side(f.at)<sign*side(divider[0]));
+ if(chosen<0||Math.abs(decimal(after[chosen].pixels,scale)-Number(value))>1e-6)fail();
+ return {points:divider.map(({x,y})=>({x,y})),chosen}
+}
+
 export function surveyArea(state){
  if(state.batwara&&state.pieces?.length)return state.pieces.map((p,i)=>({name:p.label||'Part '+(i+1),pixels:p.area}));
  const plot=state.open?state.plots.find(p=>p.id===state.open):state.activePlot;
@@ -107,13 +177,35 @@ export function surveyArea(state){
 }
 
 // This row lives outside the horizontally scrolling PDF tools.
-export function makeMeter(root,live,choose){
+export function makeMeter(root,live,choose,fit){
  const readout=root.querySelector('[data-id="readout"]');
  const items=readout.querySelector('div'),setup=readout.querySelector('button');
  setup.onclick=()=>live().openScale();
- let prev='';
- return (pieces=[],current=-1,detail='')=>{
+ const tools=root.querySelector('[data-id="cutSummary"]'),value=tools.querySelector('input');
+ const result=tools.querySelector('output'),remaining=tools.querySelector('span'),apply=tools.querySelector('button');
+ let state,prev='';
+ function update(){
+  if(!state)return;
+  const {parts,selected,scale}=state;
+  const info=cutReadings(parts,selected,scale,value.value);
+  if(!info){tools.hidden=true;return}
+  remaining.textContent='Remaining '+measurement(info.remaining,scale)+' · Total '+measurement(info.total,scale);
+  value.hidden=!(scale>0);
+  apply.hidden=!state.canFit||!value.value||!(scale>0);
+  apply.disabled=info.delta===null;
+  const delta=info.delta;
+  result.textContent=info.error||(delta===null?'':Math.abs(delta)<.000005?'On target':(delta>0?'Over ':'Short ')+format.format(Math.abs(delta))+' decimal');
+  result.style.color=info.error||Math.abs(delta)>=.000005?'#91430b':'#056451'
+ }
+ value.oninput=update;
+ apply.onclick=()=>{try{fit(value.value)}catch(e){result.style.color='#a32715';result.textContent=e.message}};
+
+ return (pieces=[],current=-1,detail='',cut=null)=>{
   const {scale,excelEstimate}=live();
+  if(cut&&state?.key!==cut.key)value.value='';
+  state=cut?{...cut,scale}:null;
+  tools.hidden=!state;
+  update();
   const captions=pieces.map(({name,pixels})=>name+(pixels?' · '+measurement(pixels,scale):''));
   const key=JSON.stringify([captions,current,detail,!!scale,excelEstimate]);
   if(key===prev)return;

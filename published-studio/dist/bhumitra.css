@@ -1009,3 +1009,8 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .print-panel .survey-print small:not(:empty){display:block;color:#864408;margin:6px 0}
 .print-panel .survey-print select{width:100%;max-width:100%;min-width:0}
 .print-panel [hidden]{display:none!important}
+.pdf-dock .pdf-meter{flex-wrap:wrap}
+.pdf-meter [data-id=cutSummary]:not([hidden]){display:flex;align-items:center;flex:1 0 100%;flex-wrap:wrap;gap:4px 8px;font-size:13px}
+.pdf-meter [data-id=cutSummary] span{flex:1 1 200px}
+.pdf-dock .pdf-meter [data-id=cutSummary] input{width:116px;min-width:0;padding:5px;font-size:16px}
+.pdf-meter [data-id=cutSummary] [hidden],.pdf-meter [data-id=cutSummary][hidden]{display:none!important}

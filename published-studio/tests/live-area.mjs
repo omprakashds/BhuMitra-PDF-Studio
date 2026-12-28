@@ -42,3 +42,26 @@ assert.deepEqual(sizes(parts(closing,sides)),[9000]);
 assert.deepEqual(sizes(parts({...closing,points:[{x:10,y:20},{x:109,y:20}]},sides)),[]);
 assert.equal(sizes(parts(cut,[box,far])).length,2);
 console.log('New boundary closed by a single segment at two T junctions passed');
+import {fitCut,previewCut,cutReadings} from '../dist/live-area.js';
+const visible=[box],shares=previewCut(cut.points,'ss',visible);
+assert.deepEqual(sizes(shares),[3400,6600]);
+for(const [i,f] of four.entries())assert.equal(cutReadings(four,i,mpp).total,area(f.parent));
+for(const i of [0,1]){
+ const stats=cutReadings(shares,i,mpp,25.5);
+ assert.equal(stats.remaining,shares[1-i].pixels);
+ const fit=fitCut(cut.points,shares,i,mpp,25.5,'ss',visible);
+ const result=previewCut(fit.points,'ss',visible);
+ assert(Math.abs(cutReadings(result,fit.chosen,mpp,25.5).delta)<1e-6);
+ assert.equal(Math.sign(result[fit.chosen].at.x-fit.points[0].x),Math.sign(shares[i].at.x-44))
+}
+for(const value of [0,-1,110,''])assert.throws(()=>fitCut(cut.points,shares,0,mpp,value,'ss',visible));
+assert.throws(()=>fitCut(cut.points,shares,0,0,10,'ss',visible));
+assert.equal(JSON.stringify([box,cut]),original);
+for(const x of [43,45]){
+ const tilted=line([[44,10],[x,110]]);
+ const split=previewCut(tilted.points,'ss',visible);
+ assert(split[0].at.x<split[1].at.x);
+ const fit=fitCut(tilted.points,split,0,mpp,28.76543,'ss',visible);
+ assert.equal(fit.chosen,0);
+ assert(Math.abs(cutReadings(previewCut(fit.points,'ss',visible),0,mpp,28.76543).delta)<1e-6)
+}
