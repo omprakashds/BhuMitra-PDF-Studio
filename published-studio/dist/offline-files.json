@@ -37,6 +37,7 @@
  "/area-book.js",
  "/area-vectors.js",
  "/area-scale.js",
+  "/map-adjustment.js",
   "/adjustment-report.js",
  "/backup.js",
  "/badges/google-play-en.png",

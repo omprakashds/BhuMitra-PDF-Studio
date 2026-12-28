@@ -111,9 +111,11 @@ export function renderer(changes,objects,changedOnly=false){
    }
    if(objects){
     const h=Math.hypot(m.c,m.d)*size;
-    const width=edit?text.length*.57*size:Math.max(.2,glyphs.reduce((sum,v)=>sum+(typeof v==='number'?-v:v.width||0),0)/1000)*size;
+    const originalWidth=Math.max(.2,glyphs.reduce((sum,v)=>sum+(typeof v==='number'?-v:v.width||0),0)/1000)*size;
+    const width=edit?text.length*.57*size:originalWidth;
+    const originalCorners=edit?[[0,0],[originalWidth,0],[originalWidth,-size],[0,-size]].map(([a,b])=>pt(m,a,b)):undefined;
     const corners=[[0,0],[width,0],[width,-size],[0,-size]].map(([a,b])=>pt(m,x+a,y+b));
-    objects.push({key,group,textRun:g.bmTextRun,color:g.current.fillColor,type:'text',text,original,points:corners,m,h,origin:pt(m,0,0),size})
+    objects.push({key,group,textRun:g.bmTextRun,color:g.current.fillColor,type:'text',text,original,originalCorners,points:corners,m,h,origin:pt(m,0,0),size})
    }
    return !!edit
   }

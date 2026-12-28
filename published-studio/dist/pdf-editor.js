@@ -21,9 +21,9 @@ import {magnifier,drawPin,navigation,dragThreshold} from './precision.js';
 import {constrain,targets,setCad} from './cad.js';
 import {sheetDistance,closestEdge,sideOf,inside,createOffset} from './pdf-offset.js';
 import {validLoop,renderer,commitText,commitVertex,length,area,nodeId,ringFor,pick,projectPoint,edges} from './pdf-objects.js';
-export async function editPdf({page,layers,live,startOffset=false,startExcelScale=false,startLayers=false,startAdjustmentReport=false}){
+export async function editPdf({page,layers,live,startOffset=false,startExcelScale=false,startLayers=false}){
  const prior=document.querySelector('.pdf-dock');
- if(prior){if(startAdjustmentReport)prior.openAdjustmentReport?.();else if(startExcelScale)prior.openExcelScale?.();else if(startLayers)prior.manageLayers?.();else prior.resume(startOffset);return}
+ if(prior){if(startExcelScale)prior.openExcelScale?.();else if(startLayers)prior.manageLayers?.();else prior.resume(startOffset);return}
  const stage=document.querySelector('.map-stage'),body=stage?.closest('.map-body');
  if(!page?.bm||!body)return;
  const dialog=document.createElement('div');
@@ -667,11 +667,6 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(!busy&&!closed)excelScale({objects,refs,names,bm,vp,page,live,fresh:()=>!closed&&!busy&&indexed===objects&&changes===bm.changes})
   }catch(e){hint(e.message)}
  };
- dialog.openAdjustmentReport=()=>{
-  if(mapping?.exportAdjustmentReport?.())return;
-  if(mapping?.resume())return;
-  $('xlsMap').click()
- };
  async function openStudio(extra={}){
   if(closed||busy||sketch||drag){hint('Finish drawing first.');return}
   const saved=changes;
@@ -702,7 +697,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(mapping?.resume())return;
    mapping?.dispose();
    const {excelMapping}=await import('./rakba-ui.js');
-   if(!busy&&!closed)mapping=excelMapping({openStudio,page,bm,vp,names,scale,live,button:$('xlsMap'),get objects(){return objects},get baselineObjects(){return guardObjects},get refs(){return refs},get changes(){return changes},
+   if(!busy&&!closed)mapping=excelMapping({openStudio,page,bm,vp,names,scale,live,button:$('xlsMap'),get objects(){return objects},get refs(){return refs},get changes(){return changes},
     applyBlue:async(next,group)=>{
      if(busy||closed||changes!==bm.changes)throw Error('Wait for the PDF editor to finish updating.');
      if(!commit(next,true))throw Error('Blue edit could not be saved. Check locks and device storage.');
@@ -1644,5 +1639,5 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  $('text').oninput=()=>{$('add').disabled=true};
  [...dialog.querySelectorAll('button'),...drawer.querySelectorAll('button')].forEach(b=>b.type='button');
  requestAnimationFrame(tick);await render();
- if(!closed){if(startAdjustmentReport)dialog.openAdjustmentReport();else if(startExcelScale)dialog.openExcelScale();else if(startLayers)dialog.manageLayers()}
+ if(!closed){if(startExcelScale)dialog.openExcelScale();else if(startLayers)dialog.manageLayers()}
 }

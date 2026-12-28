@@ -8,8 +8,7 @@ import {blueEdit,inspectJoins} from './rakba-blue.js';
 import {batwara,deviation} from './rakba-batwara.js';
 import {autoMap,loadTable,records,match,example,headings,factor} from './rakba-import.js';
 import {indexLayer,readLabels} from './parcel-align.js';
-import {colour} from './align.js';
-import {adjustmentRows,adjustmentHeadings} from './adjustment-report.js';
+import {downloadMapAdjustment} from './map-adjustment.js';
 import {shareSizes} from './rakba-balance.js';
 import {generate,check} from './rakba-geometry.js';
 import {preview} from './rakba-map.js';
@@ -49,8 +48,8 @@ export function excelMapping(opts){
  <div><b>Recommended Excel format</b><table>${tableHTML}</table><button data-x="template">↓ Excel template</button> <button data-x="csv">↓ CSV</button></div>
  </section>
  <details data-x="setup"><summary>Map layers, scale and column mapping</summary>
- <div class="xm-line"><label>Red RS<select data-x="rs"></select></label><label>Blue SS / updated KP<select data-x="ss"><option value="">No blue reference</option></select></label><label>Previous SS for report<select data-x="previous"><option value="@original">Original PDF Blue geometry · Workflow A</option></select></label><label>Verified scale 1 : <input type="number" min="1" step="any" data-x="ratio" placeholder="From sheet legend"></label><button data-x="run">Recalculate</button></div>
- <div class="xm-line" data-x="columns"></div><p>Use a verified scale or calibrate the PDF by known distance or area. Changed boundaries or Rakba require a fresh review. Other drafts stay saved.</p><p>Adjustment Report: Workflow A compares the original PDF Blue geometry with the selected updated KP layer. For Workflow B, show the RS, Previous SS and updated KP vector layers in this PDF, then choose the Previous SS layer here and updated KP above. The RS-to-SS difference is reported separately from plot transfers. RS Map Rakba comes from the mapped Excel RS Rakba value; plot numbers come from layer labels; previous and final Rakba are measured from polygon geometry at the verified scale. Excel SS Rakba values guide mapping proposals and are not substituted for measured geometry.</p></details>
+ <div class="xm-line"><label>Red RS<select data-x="rs"></select></label><label>Blue SS / updated KP<select data-x="ss"><option value="">No blue reference</option></select></label><label>Verified scale 1 : <input type="number" min="1" step="any" data-x="ratio" placeholder="From sheet legend"></label><button data-x="run">Recalculate</button></div>
+ <div class="xm-line" data-x="columns"></div><p>Use a verified scale or calibrate the PDF by known distance or area. Changed boundaries or Rakba require a fresh review. Other drafts stay saved.</p><p>SS–KP export reads the original RS and SS and the current KP directly from the PDF. Areas use the map scale. Blank KP numbers with zero final area indicate retired SS numbers. Check Needs Review for unresolved plots.</p></details>
  <output data-x="msg" role="status"></output><progress data-x="bar" hidden></progress>
  <section data-x="results" hidden>
  <div data-x="stats" class="xm-stats"></div>
@@ -88,7 +87,6 @@ export function excelMapping(opts){
  const $=k=>d.querySelector('[data-x="'+k+'"]'),svg=d.querySelector('svg');
  const ids=t=>[...new Set(refs[t].map(e=>e.o.group))];
  for(const [t,k] of [['red','rs'],['blue','ss']])for(const id of ids(t))$(k).add(new Option(names.get(id)||id,id));
- for(const id of ids('blue'))$('previous').add(new Option((names.get(id)||id)+' · Workflow B',id));
  if(ids('blue').length)$('ss').selectedIndex=1;
  const trusted=opts.scale>0&&!state.unverified;
  if(trusted&&state.sourceRatio>0)$('ratio').placeholder='Current · '+dec(state.sourceRatio);
@@ -170,6 +168,7 @@ export function excelMapping(opts){
   if(ready&&!saved&&blueGroup===$('ss').value&&JSON.parse(project)[2]===$('rs').value){
    saved={drafts:drafts(groups),plot:rowKey(active),mode:$('mode').value,filter:$('filter').value,query:$('query').value,scroll:$('list').scrollTop}
   }
+  $('adjustmentStatus').textContent='';
   clearTimeout(timer);ready=false;
   if(!table)throw Error('Choose Excel or CSV first.');
   if(!local)$('results').hidden=true;
@@ -557,31 +556,8 @@ export function excelMapping(opts){
   }
   save('Rakba-review.xlsx',book([{name:'Plot review',rows:results},{name:'Source',rows:[['File',filename],['Metres per pixel',scale||'Unverified'],['Source row',...headings],...rows.filter(x=>!x.r.neighbor&&!x.r.surplus).map(({r})=>[r.row,...map.map(i=>r.original?.[i]||'')])]},{name:'Approval log',rows:[['RS','Approved','File','Method','Operator'],...history.map(h=>[h.id,h.when,h.filename,h.method,h.operator])]}]))
  });
- function originalBlue(group){
-  const objects=(opts.baselineObjects||[]).filter(o=>o.type==='text'||o.group===group&&o.type==='line'&&!o.source)
-   .map(o=>o.type==='line'?{...o,points:o.original?.length?o.original:o.points,removed:false}:{...o,text:o.original??o.text});
-  const types=new Map(objects.filter(o=>o.type==='line').map(o=>[o,colour(o,names,bm.styles||{})]));
-  return indexLayer(objects,{types},names,bm,vp,group,'blue',null)
- }
  async function exportAdjustmentNow(){
-  const reportStatus=message=>{$('adjustmentStatus').textContent=message;say(message)};
-  if(page!==live().page||bm.changes!==changes||blueGroup!==$('ss').value||JSON.parse(project)[2]!==$('rs').value)
-   throw Error('The map or layers changed. Recalculate before exporting the adjustment report.');
-  reportStatus('Preparing the adjustment report…');await pause();
-  const sourceGroup=$('previous').value;
-  if(sourceGroup!=='@original'&&sourceGroup===blueGroup)
-   throw Error('Choose Original Blue geometry or a different Previous SS layer.');
-  reportStatus('Indexing the previous SS geometry…');await pause();
-  const previous=sourceGroup==='@original'?originalBlue(blueGroup):indexLayer(opts.objects,opts.refs,names,bm,vp,sourceGroup,'blue',null);
-  reportStatus('Indexing the updated KP geometry…');await pause();
-  const current=indexLayer(opts.objects,opts.refs,names,bm,vp,blueGroup,'blue',null);
-  const rsPlots=groups.map(g=>{
-   const values=[...new Set(g.rows.filter(r=>!r.neighbor&&!r.surplus&&Number.isFinite(r.parent)).map(r=>r.parent))];
-   return {id:g.id,ring:g.ring,rakba:values.length===1?values[0]:null}
-  });
-  const {rows:output,skipped}=await adjustmentRows({previous,current,rsPlots,scale:f>0?scale:0,progress:reportStatus});
-  save('SS-KP-adjustment-report.xlsx',book([{name:'Adjustment Report',rows:[adjustmentHeadings,...output]}]));
-  reportStatus('Downloaded '+output.length+' adjustment rows using SS/KP polygon overlaps.'+(skipped?' '+skipped+' RS plots need a boundary or matching labels and are shown with blank detail fields.':''))
+  await downloadMapAdjustment(page,[],live,message=>{$('adjustmentStatus').textContent=message;say(message)})
  }
  $('adjustment').onclick=()=>task(exportAdjustmentNow);
  function hide(){
@@ -600,10 +576,6 @@ export function excelMapping(opts){
  document.addEventListener('visibilitychange',background);
  document.body.append(d);d.showModal();task(restore);
  return {
-  exportAdjustmentReport(){
-   if(!ready||changes!==opts.changes||priorView&&priorView.objects!==opts.objects)return false;
-   return task(exportAdjustmentNow)
-  },
   resume(){
    if(d.open)return true;
    if(!ready||changes!==opts.changes||priorView?.objects!==opts.objects||priorView.scale!==live().scale)return false;
