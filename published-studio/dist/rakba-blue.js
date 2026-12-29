@@ -1,3 +1,10 @@
+import {dividers} from './line-style.js';
+import {replacePaths} from './linework.js';
+import {area,validLoop} from './pdf-objects.js';
+import {outlines} from './mauja.js';
+import {audit} from './gis.js';
+import {readLabels} from './parcel-align.js';
+import {ssSequence} from './rakba-balance.js';
 import {localLines} from './shared-side.js';
 import {inspectJoins} from './rakba-joints.js';
 import {edges,length,projectPoint} from './pdf-objects.js';
@@ -226,4 +233,76 @@ export function blueEdit({objects,refs,names,bm,changes,page},group,updates,repa
 
 export function previewTrim(o,ring){
  return trim(o,[{ring,edges:loop(ring),joints:[],box:bounds(ring)}])
+}
+
+// PDF Batwara is additive. Preserve every perimeter stroke in its own
+// transform and insert vertices only where a finished divider touches it.
+export function divideBlue({objects,refs,names,bm,changes,page,vp},group,ring,pieces,pen,reserved=[]){
+ if(!group||bm.styles?.[group]?.lock)throw Error('Choose an unlocked Blue SS layer.');
+ if(!validLoop(ring)||pieces.length<2||pieces.some(p=>p.holes?.length||!validLoop(p.points)))
+  throw Error('Finish at least two closed shares. Connect any enclosed island to the outside edge first.');
+ const parts=pieces.map(p=>p.points.map(({x,y})=>({x,y})));
+ const total=area(ring),limit=Math.max(1e-6,total*1e-8);
+ const check=audit(parts,ring,true,true);
+ if(check.invalid||check.excess>limit||check.beyond>limit||Math.abs(check.covered-total)>limit)
+  throw Error('The shares overlap or leave land uncovered. Check the cut before applying.');
+ const box=bounds(ring),lines=objects.filter(o=>o.group===group&&o.type==='line'&&!o.removed&&!o.filled&&refs.types.get(o)==='blue');
+ const local=lines.filter(o=>touches(box,bounds(o.points)));
+ const faces=os=>outlines(os,vp.width,vp.height,true);
+ const matches=(ps,c)=>Math.abs(c.size-area(ps))<=limit&&audit([c.points],ps,true,true).beyond<=limit;
+ const before=faces(local);
+ if(!before.some(c=>matches(ring,c))||before.some(c=>c.size<total-limit&&inside(ring,labelPoint(c.points))))
+  throw Error('Select one existing closed Blue SS plot. Its outline may have changed.');
+ const labels=readLabels(objects,names,group,'blue',new Set());
+ const candidates=labels.filter(l=>inside(ring,l));
+ const original=candidates[0];
+ if(candidates.length>1||original&&labels.some(l=>l!==original&&l.value===original.value))
+  throw Error('Check the Blue numbers first. This plot has multiple or duplicate SS labels.');
+ const seq=ssSequence({labels},reserved);
+ const strokes=dividers(pieces),tips=strokes.flat(),added=[];
+ if(!strokes.length)throw Error('No shared division line. Adjust the pieces.');
+ let next=changes;
+ for(const o of local){
+  const points=[];
+  for(const [a,b] of edges(o)){
+   points.push(a);
+   const insert=tips.filter(p=>on(p,a,b)&&length(p,a)>eps&&length(p,b)>eps).sort((p,q)=>length(a,p)-length(a,q));
+   for(const p of insert)if(length(points.at(-1),p)>eps)points.push(p)
+  }
+  if(!o.closed)points.push(o.points.at(-1));
+  if(points.length===o.points.length)continue;
+  if(o.bends?.length)throw Error('Move the cut off the curved part of the boundary.');
+  next=replacePaths(next,[o],[{points,closed:o.closed}])
+ }
+ const style=pen||layerPen(bm,group,names.get(group),lines,local.find(o=>!o.draw)||local[0]);
+ for(const points of strokes){
+  added.push({type:'line',group,points,closed:false});
+  next=newStroke(next,points,false,group,style.ink,style.width,crypto.randomUUID(),!!style.independent)
+ }
+ const after=faces([...local,...added]);
+ if(parts.some(ps=>!after.some(c=>matches(ps,c))))throw Error('A child boundary did not close. Adjust the cut.');
+ const seed=parts.findIndex(ps=>original&&inside(ps,original));
+ const initial=seed>=0?seed:parts.reduce((i,p,j)=>area(p)>area(parts[i])?j:i,0);
+ const fresh=Array.from({length:parts.length-Number(!!original)},()=>seq.take());
+ const numbers=keep=>{let i=0;return parts.map((_,j)=>original&&j===keep?original.value:fresh[i++])};
+ const scale=bm.scale*(page?.userUnit||1);
+ function finish(keep){
+  const ids=numbers(keep),labels=[...(next.labels||[])],result={...next,labels};
+  const existing=original&&objects.filter(o=>original.keys.includes(o.key));
+  const stay=original&&seed===keep&&existing.every(o=>o.points.every(p=>inside(parts[keep],p)));
+  if(original&&!stay)for(const key of original.keys){
+   const i=labels.findIndex(l=>l.key===key);
+   if(i>=0)labels.splice(i,1);else result[key]={x:0,y:0,text:''}
+  }
+  parts.forEach((ps,i)=>{
+   if(i===keep&&stay)return;
+   const p=labelPoint(ps),text=ids[i];
+   const clearance=Math.min(...loop(ps).map(([a,b])=>length(p,projectPoint(p,a,b))));
+   const size=Math.min(8,1.6*clearance/(scale*Math.hypot(.7*text.length,1.1)));
+   if(!(size>0&&inside(ps,p)))throw Error('A share has no room for its label.');
+   labels.push({...p,key:'label/'+crypto.randomUUID(),group,text,size,angle:0,align:'center',color:'#2255bb'})
+  });
+  return result
+ }
+ return {parts,original:original?.value,initial,numbers,finish,total}
 }

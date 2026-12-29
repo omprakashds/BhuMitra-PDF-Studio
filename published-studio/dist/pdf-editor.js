@@ -6,6 +6,7 @@ import {snapshotPage} from './edit-recovery.js';
 import {touchesHeld,restore as restoreLand} from './plot-studio.js';
 import {applySide} from './shared-side.js';
 import {layerKey} from './parcel-align.js';
+import {outlines} from './mauja.js';
 import {reviewPlots} from './parcel-review.js';
 import {layerPen} from './line-style.js';
 import {motion,splitMotion} from "./point-motion.js";
@@ -258,6 +259,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(closed)return;
   const a=live(),v=a.viewport();
   if(a.page!==page||!v||!stage.isConnected){close();return}
+  if(division&&a.batwara)division.started=true;
+  if(division?.started&&!a.batwara&&!division.loading)dialog.cancelDivision();
   if(a.mode!=='pan'||a.batwara)survey();
   if(!busy&&a.config!==renderedConfig){stopLine();labels.stop();selection=ring=null;render()}
   syncPen(a);
@@ -1322,7 +1325,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function step(from,to){
   const next=from.at(-1);if(!next||busy)return;
   const prev=changes;
-  if(persist(restoreLand(prev,next))){to.push(prev);from.pop()}
+  if(persist(restoreLand(prev,next))){syncDivision(prev,next);to.push(prev);from.pop()}
  }
  $('undo').onclick=()=>moveHistory(false);
  $('redo').onclick=()=>moveHistory(true);
@@ -1347,6 +1350,22 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  };
  $('layer').onchange=$('mode').onchange=()=>{stopAlign();labels.stop();clearWork(true);if(offset)toggleOffset(false);filter();select(null);reference=null;if(penKey&&!sketch)openPen(penKey,null,true)};
  function coords(e){const box=view.getBoundingClientRect();return{x:e.clientX-box.left,y:e.clientY-box.top}}
+ // A divided parcel can consist entirely of open vector strokes. Resolve
+ // the tapped face from the live network, never from a saved preview.
+ let faceCache;
+ function dividedFace(p){
+  const group=$('layer').value;
+  if(!changes.divisions?.some(d=>d.group===group))return;
+  if(faceCache?.visible!==visible){
+   const lines=visible.filter(o=>o.type==='line'&&!o.filled&&refs.types.get(o)==='blue');
+   faceCache={visible,lines,faces:outlines(lines,vp.width,vp.height,true).sort((a,b)=>a.size-b.size)}
+  }
+  const face=faceCache.faces.find(f=>inside(f.points,p));
+  if(!face)return;
+  const [a,b]=face.points,mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  const line=faceCache.lines.find(o=>edges(o).some(([u,v])=>length(mid,projectPoint(mid,u,v))<1e-5));
+  if(line)return {line,points:face.points}
+ }
  const down=e=>{
   if(!native||live().mode!=='pan'||busy||drag||e.button!==0||$('mode').value==='pan')return;
   if(selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){hint('Update text before moving or selecting another object.');return}
@@ -1373,6 +1392,15 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    beginPan(e,at,()=>{
     if(!native||busy||visible!==list||!dialog.pickActive)return;
     let hit=pick(visible,p,radius),smallest=vp.width*vp.height*.96;
+    if(!hit){
+     try{
+      const face=dividedFace(p);
+      if(face){
+       select(face.line);pieces=[];cutLines=[];ring=face.points;controls();draw();
+       hint('Blue plot · '+measurement(area(ring),live().scale));return
+      }
+     }catch{hint('Select a boundary edge to inspect the plot.')}
+    }
     if(!hit)for(const o of visible)if(o.closed&&o.type==='line'&&inside(o.points,p)){
      const size=area(o.points);if(size<smallest){smallest=size;hit=o}
     }
@@ -1583,24 +1611,106 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function close(){
   if(closed)return;
   if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
-  closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
+  dialog.cancelDivision();closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
   bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
   retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
  }
  $('save').onclick=close;
  $('plots').onclick=()=>{survey();live().panel()};
+ // Only an explicit PDF selection starts this route. Normal Batwara keeps
+ // its existing survey-only handler, including when the dock is mounted.
+ let division=null;
+ dialog.cancelDivision=()=>{
+  if(!division)return;
+  const d=division;division=null;dialog.pdfDivision=false;
+  if(d.temp)live().syncBluePlots([d.temp],[]);
+ };
+ function syncDivision(prev,next){
+  const a=prev.divisions||[],b=next.divisions||[];
+  if(a.length===b.length)return;
+  const record=a.length>b.length?a.at(-1):b.at(-1);
+  const parent=record.parent?[record.parent]:[];
+  live().syncBluePlots(...(a.length>b.length?[record.children,parent]:[parent,record.children]))
+ }
+ dialog.applyDivision=async(plot,partition)=>{
+  const d=division;
+  if(!d||d.loading)return;
+  const valid=()=>!busy&&!closed&&division===d&&changes===d.saved&&bm.changes===changes&&live().activePlot?.id===plot.id&&plot.id===(d.temp||d.parent).id;
+  if(!valid()){alert('The plot changed. Select the Blue outline again.');return}
+  d.loading=true;
+  try{
+   const {divideBlue}=await import('./rakba-blue.js');
+   const reserved=live().plots.filter(p=>p.foundLayer===d.group).map(p=>p.name);
+   if(globalThis.indexedDB){
+    const [{database},{journal},{records}]=await Promise.all([import('./rakba-save.js'),import('./rakba-session.js'),import('./rakba-import.js')]);
+    const db=await database();
+    try{
+     const book=await journal(db,bm.key).load();
+     if(book?.table&&book.ss===d.group){
+      for(const r of records(book.table,book.map))reserved.push(r.ss);
+      for(const [key,id] of Object.entries(book.choices||{}))if(/^(extra|unlabelled):/.test(key))reserved.push(id)
+     }
+    }finally{db.close()}
+   }
+   if(!valid())throw Error('Reopen Batwara on the current plot.');
+   const pen=bm.pens['cut/'+plot.id];
+   const draft=divideBlue({objects,refs,names,bm,changes,page,vp},d.group,d.points,partition.pieces,
+    pen?.group===d.group?pen:d.pen,reserved);
+   const modal=document.createElement('dialog');
+   modal.className='studio-dialog';modal.style.cssText='max-width:min(420px,94vw);max-height:90dvh;overflow:auto';
+   modal.innerHTML='<h2>Divide Blue plot</h2><p></p><label>Keep original number on <select></select></label><ol></ol><footer><button>Cancel</button><button class="primary">Apply to Blue</button></footer>';
+   const keep=modal.querySelector('select'),list=modal.querySelector('ol'),[cancel,apply]=modal.querySelectorAll('button');
+   const fmt=ps=>measurement(area(ps),live().scale);
+   modal.querySelector('p').textContent=(draft.original?'SS '+draft.original+' · ':'')+fmt(d.points)+' · '+draft.parts.length+' closed plots';
+   draft.parts.forEach((ps,i)=>keep.add(new Option((partition.pieces[i].label||'Part '+(i+1))+' · '+fmt(ps),i)));
+   keep.value=String(draft.initial);keep.parentElement.hidden=!draft.original;
+   keep.onchange=()=>list.replaceChildren(...draft.numbers(+keep.value).map((ss,i)=>{
+    const li=document.createElement('li');li.textContent=(partition.pieces[i].label||'Part '+(i+1))+' → SS '+ss+' · '+fmt(draft.parts[i]);return li
+   }));
+   keep.onchange();
+   const ok=await new Promise(resolve=>{
+    modal.onclose=()=>{modal.remove();resolve(modal.returnValue==='apply')};
+    cancel.onclick=()=>modal.close('cancel');apply.onclick=()=>modal.close('apply');
+    document.body.append(modal);modal.showModal()
+   });
+   if(!ok)return;
+   if(!valid()||live().activePlot.locked||bm.styles?.[d.group]?.lock)throw Error('Plot or layer changed. Select it again.');
+   const next=draft.finish(+keep.value),ids=draft.numbers(+keep.value);
+   const children=draft.parts.map((points,i)=>({
+    id:crypto.randomUUID(),name:ids[i],points,foundLayer:d.group,color:plot.color,region:null,notes:'',
+    landClass:plot.landClass,featureClass:plot.featureClass,landClassSource:plot.landClassSource,
+    featureClassSource:plot.featureClassSource,classificationColorOptIn:plot.classificationColorOptIn,colorMode:plot.colorMode,
+    blueParent:draft.original||plot.name
+   }));
+   next.divisions=[...(changes.divisions||[]),{group:d.group,parent:d.parent,children,source:draft.original}];
+   if(!commit(next,true))throw Error('Could not apply. Check retained plots, boundary locks and available storage.');
+   for(const child of children)bm.pens['draw/'+child.id]={...d.pen,reference:JSON.stringify(child.points)};
+   try{localStorage.setItem(bm.key+':pens',JSON.stringify(bm.pens))}catch{}
+   division=null;dialog.pdfDivision=false;
+   live().syncBluePlots([plot],children,true);
+   await pendingRender;
+   if(closed)return;
+   $('layer').value=d.group;filter();resume();dialog.pickActive=true;updateMode();
+   hint('Applied to Blue · SS '+ids.join(', ')+'. PDF Undo restores the original plot.')
+  }catch(e){alert(e.message)}finally{d.loading=false}
+ };
  // The original Batwara tool can start from a PDF ring or a survey plot.
  dialog.prepareBatwara=()=>{
   if(!native)return null;
   if(busy){hint('Wait for the PDF to finish loading.');return false}
   if(!ring){
    if(selection?.type==='line'||sketch){hint('Choose a closed boundary before dividing.');return false}
-   survey();return null
+   hint('Use Auto Select to choose a Blue plot first.');return false
   }
   if($('add').disabled){hint('Finish editing and select a closed boundary.');return false}
   if(live().open){hint('Finish the current plot before dividing another.');return false}
   const original=selection?.draw?.independent?null:selection;
-  if(!useBoundary(true))return false;
+  const group=$('layer').value;
+  if(locked()||refs.types.get(selection)!=='blue'){hint('Select a closed plot on an unlocked Blue SS layer.');return false}
+  const parent=workedBoundary(ring)||null;
+  division={group,parent,points:ring.map(({x,y})=>({x,y})),saved:changes,pen:layerPen(bm,group,names.get(group),objects,original)};
+  if(!useBoundary(true)){division=null;return false}
+  dialog.pdfDivision=true;
   reference=original;
   survey();return true
  };
@@ -1608,7 +1718,12 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function workedBoundary(points){
   const signature=pts=>pts.map(nodeId).sort().join('|');
   const sig=signature(points),group=$('layer').value;
-  return live().plots.find(p=>!p.onSheet&&(!p.foundLayer||p.foundLayer===group)&&p.points.length===points.length&&signature(p.points)===sig)
+  return live().plots.find(p=>{
+   if(p.onSheet||p.foundLayer&&p.foundLayer!==group)return false;
+   if(p.points.length===points.length&&signature(p.points)===sig)return true;
+   // Junctions added along a straight side do not change its worked area.
+   return p.blueParent&&Math.abs(area(points)-area(p.points))<1e-5&&gis.audit([points],p.points,true,true).beyond<1e-5
+  })
  }
  function useBoundary(divide,lock=false){
   if(!ring||!validLoop(ring)||busy)return false;
@@ -1620,7 +1735,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    live().choose(existing.id);return true
   }
   const numbers=objects.filter(o=>o.group===$('layer').value&&o.type==='text'&&/^[०-९0-9]+(?:[/.-][०-९0-9]+)?$/.test(o.text.trim())&&inside(points,{x:(o.points[0].x+o.points[2].x)/2,y:(o.points[0].y+o.points[2].y)/2}));
-  if(live().add(points,numbers.length===1?numbers[0].text.trim():'',layerPen(bm,$('layer').value,names.get($('layer').value)||'',objects,selection),$('layer').value,lock)){
+  const added=live().add(points,numbers.length===1?numbers[0].text.trim():'',layerPen(bm,$('layer').value,names.get($('layer').value)||'',objects,selection),$('layer').value,lock,divide);
+  if(added){
+   if(divide)division.temp=added;
    select(null);hint('Added an editable copy. Select another boundary or open Plots to edit and merge.');return true
   }
   hint('Finish the open plot or check the selected outline.');return false

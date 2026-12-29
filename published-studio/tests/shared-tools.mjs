@@ -12,7 +12,7 @@ const section=(source,a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);ass
 const box=[{x:0,y:0},{x:5,y:0},{x:5,y:4},{x:0,y:4}];
 function run({plots=[],open=null,ring=box,native=true,locked=false}={}){
  const out=[],dialog={},button={disabled:locked},live=()=>({plots,open,choose:id=>out.push(id),add:()=>{out.push('add');return true}});
- const ctx=vm.createContext({dialog,live,native,ring,sketch:null,selection:ring?{type:'line'}:null,busy:false,
+ const ctx=vm.createContext({division:null,locked:()=>false,refs:{types:{get:()=>'blue'}},changes:{},dialog,live,native,ring,sketch:null,selection:ring?{type:'line'}:null,busy:false,
   document:{querySelector:()=>dialog},validLoop,nodeId,layerPen,area,objects:[],bm:{},names:new Map(),
   $:k=>k==='add'?button:{value:'base',selectedOptions:[{textContent:'Map'}]},
   select:()=>{},survey:()=>out.push('survey'),hint:()=>{},V:true,gm:false,Q:null,Dv:()=>{},_m:()=>out.push('divide'),W:()=>{},n:x=>x,

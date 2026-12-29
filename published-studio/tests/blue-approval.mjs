@@ -55,3 +55,34 @@ const withLabels=blueEdit(opts,'ss',[bothNew]).next;
 assert.deepEqual(withLabels.labels.map(l=>l.text),['1552','1553']);
 const sameLabels=blueEdit({...opts,objects:green,refs:segments(green,names,{}),changes:withLabels},'ss',[bothNew]).next;
 assert.deepEqual(sameLabels.labels,withLabels.labels);
+
+import {divideBlue} from '../dist/rakba-blue.js';
+import {newStroke} from '../dist/drawn-line.js';
+import {labelObject} from '../dist/map-labels.js';
+{
+ const parent=rect(10,10,180,120);
+ const original=newStroke({},parent,true,'ss','#2255bb',.18);
+ original.labels=[{key:'label/1',group:'ss',text:'1551',x:135,y:68,size:8,color:'#2255bb',angle:0,align:'center'}];
+ function setup(changes){
+  const objects=[...drawnObjects(changes),...changes.labels.map(l=>labelObject(l,1))];
+  return {objects,refs:segments(objects,names,{}),names,bm:{scale:1,styles:{}},changes,vp:{width:500,height:500}}
+ }
+ const parts=[rect(10,10,70,120),rect(80,10,110,70),rect(80,80,110,50)].map(points=>({points}));
+ const draft=divideBlue(setup(original),'ss',parent,parts);
+ assert.equal(draft.initial,1);
+ assert.deepEqual(draft.numbers(1),['1552','1551','1553']);
+ const applied=JSON.parse(JSON.stringify(draft.finish(1)));
+ assert.equal(original.copies.length,1);
+ assert.equal(original.labels.length,1);
+ assert.equal(applied.labels.length,3);
+ assert.equal(applied.copies.filter(o=>o.closed)[0].points.length,7);
+ const after=drawnObjects(applied);
+ assert.deepEqual(outlines(after,500,500,true).map(p=>p.size).sort(),[8400,7700,5500].sort());
+ assert(after.every(o=>o.draw.width===.18&&o.draw.ink==='#2255bb'));
+ const again=divideBlue(setup(applied),'ss',parts[0].points,[rect(10,10,35,120),rect(45,10,35,120)].map(points=>({points})));
+ assert.equal(again.finish(0).labels.length,4);
+ assert.throws(()=>divideBlue(setup(original),'ss',parent,parts.slice(1)),/uncovered/);
+ assert.throws(()=>divideBlue(setup(original),'ss',parent,[...parts,parts[1]]),/overlap/);
+ assert.throws(()=>divideBlue(setup(original),'rs',parent,parts),/Blue/);
+ console.log('Blue Batwara · three shares, label retention, closed junctions, save/reopen and repeat division passed')
+}
