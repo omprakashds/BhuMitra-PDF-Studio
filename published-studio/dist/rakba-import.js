@@ -27,15 +27,20 @@ export function* csvRows(text){
  }
  if(quote)throw Error('Unclosed quotation mark in CSV.');
 }
-export async function loadTable(file){
+export async function loadTable(file,mapping=false){
  if(!file||file.size>8e6)throw Error('Choose a CSV or XLSX under 8 MB.');
  const rows=/\.csv$/i.test(file.name)?csv(await file.text()):await workbook(file,true);
  const table=rows.filter(r=>r.some(s=>String(s).trim()));
+ // Do not consume a numeric first record as column headings.
+ if(mapping&&table.length&&table[0].some(v=>/^\d/.test(canonical(v)))&&autoMap(table[0]).every(i=>i<0)){
+  const header=Array(table[0].length).fill('');
+  header.number=0;table.unshift(header)
+ }
  if(table.length<2)throw Error('Use a header row followed by the plot records on the first worksheet.');
  return table
 }
 export function autoMap(header){
- const keys=Array.from(header,s=>canonical(s).replace(/[^a-z]/g,''));
+ const keys=Array.from(header,s=>canonical(s).replace(/आर[.]?एस/g,'rs').replace(/एस[.]?एस/g,'ss').replace(/रकबा|रकवा|क्षेत्रफल/g,'area').replace(/[^a-z]/g,''));
  return ['rs','rs','ss','ss'].map((k,i)=>keys.findIndex(s=>s.startsWith(k)&&(i%2?/(area|rakba|rakwa|rakaba|rakva|decimal)/.test(s):!/(area|rakba|rakwa|rakaba|rakva|decimal)/.test(s))))
 }
 const amount=v=>/^(?:\d+\.?\d*|\.\d+)$/.test(v)&&isFinite(+v)&&+v>0?+v:null;
@@ -208,4 +213,72 @@ export function match(records,red,blue,scale,choices={},prior=new Map(),cache=nu
   Object.assign(cache,{red,blue,scale,reserved,entries,pairs})
  }
  return [...groups.values()]
+}
+
+// Inspect the candidate worksheet independently of the active map session.
+export function validateMapping(table,columns,labels={}){
+ const issues=[],affected=new Set(),groups=new Map(),seen=new Set();
+ const width=table.reduce((n,row)=>Math.max(n,row.length),0);
+ const header=Array.from({length:width},(_,i)=>table[0][i]||'');
+ const map=columns.slice(),first=table[0].number??1;
+ const add=(row,col,message,value='')=>{
+  issues.push({row:row===0?'Header':row,col,message,value});
+  if(typeof row==='number'&&row!==first)affected.add(row)
+ };
+ const letters=i=>i<0?'':letters(Math.floor(i/26)-1)+String.fromCharCode(65+i%26);
+ const field=i=>(columns[i]>=0?letters(columns[i])+' · ':'')+headings[i];
+ for(let i=0;i<4;i++){
+  const col=columns[i];
+  if(col<0||seen.has(col)){
+   if(col>=0)add(first,field(i),'Column used twice. Choose a different column or leave blank.');
+   if(i===2)map[i]=-1;
+   else{
+    if(col<0)add(first,field(i),'Missing column. Map it here or fill values later.');
+    map[i]=header.push(headings[i]+' (missing)')-1
+   }
+  }else{
+   seen.add(col);
+   if(!header[col]||autoMap([header[col]])[i]!==0)add(first,field(i),'Check selected header',header[col])
+  }
+ }
+ const names=new Set(),used=new Set();
+ for(const row of table)for(const k of Object.keys(row)){
+  if(/^\d+$/.test(k)&&String(row[k]??'').trim())used.add(+k)
+ }
+ header.slice(0,width).forEach((v,i)=>{
+  if(!used.has(i))return;
+  const key=canonical(v);
+  if(!key||names.has(key))add(first,letters(i),key?'Repeated column heading':'Blank column heading',v);
+  names.add(key)
+ });
+ const input=records(table,map);
+ let prev=first;
+ for(const r of input){
+  if(r.row>prev+1)add(prev+2===r.row?String(prev+1):(prev+1)+'–'+(r.row-1),'Row','Blank row inside worksheet');
+  prev=r.row;
+  for(const reason of r.errors){
+   if(reason==='Enter positive Rakba')continue;
+   const i=reason.includes('Rakba')?1:reason==='Missing RS number'?0:2;
+   add(r.row,field(i),reason,r.raw[i])
+  }
+  for(const [i,v] of [[1,r.parent],[3,r.target]])if(!v)
+   add(r.row,field(i),r.raw[i]==='#CHECK'?'Formula, unsupported type or cell error. Paste values.':r.raw[i]?'Expected positive Rakba in decimal':'Missing Rakba',r.raw[i]);
+  for(const [i,id,set] of [[0,r.rs,labels.rs],[2,r.ss,labels.ss]]){
+   if(!id||id==='#check')continue;
+   if(!/^\d+[a-z]?(?:\/\d+[a-z]?)*$/.test(id))add(r.row,field(i),'Check plot number format',id);
+   else if(set&&!set.has(id))add(r.row,field(i),'Number missing from selected map layer',id)
+  }
+  if(!groups.has(r.rs))groups.set(r.rs,[]);
+  groups.get(r.rs).push(r)
+ }
+ for(const list of groups.values()){
+  const r=list[0];
+  if(!r.rs||!r.parent||!list.every(x=>x.target&&x.parent===r.parent))continue;
+  const total=list.reduce((n,x)=>n+x.target,0);
+  if(Math.abs(total-r.parent)>.000005){
+   add(r.row,field(3),'RS '+r.rs+' · SS total '+Number(total.toFixed(5))+' differs from RS Rakba',r.parent);
+   for(const child of list)affected.add(child.row)
+  }
+ }
+ return {map,header,issues,affected,width,count:input.length}
 }

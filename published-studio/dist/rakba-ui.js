@@ -6,7 +6,7 @@ import {afterReview,drafts,recover,rowKey,resumeRow,journal} from './rakba-sessi
 import {legacyOverlay} from './rakba-workspace.js';
 import {blueEdit,inspectJoins} from './rakba-blue.js';
 import {batwara,deviation} from './rakba-batwara.js';
-import {autoMap,loadTable,records,match,example,headings,factor} from './rakba-import.js';
+import {validateMapping,autoMap,loadTable,records,match,example,headings,factor} from './rakba-import.js';
 import {indexLayer,readLabels} from './parcel-align.js';
 import {downloadMapAdjustment} from './map-adjustment.js';
 import {shareSizes} from './rakba-balance.js';
@@ -44,7 +44,7 @@ export function excelMapping(opts){
  <div><b>1 · Upload your plot list</b>
  <p>One row per SS plot. Areas in decimal. <b>Leave SS Plot blank to match by Rakba within the RS.</b> Enter IDs such as 001 as text. Formulas need to be pasted as values.</p>
  <label class="xm-upload">Choose Excel or CSV<input data-x="file" type="file" accept=".xlsx,.csv"></label>
- <span data-x="filename">First worksheet · up to 8 MB</span></div>
+ <button hidden data-x="importWarnings"></button> <span data-x="filename">First worksheet · up to 8 MB</span></div>
  <div><b>Recommended Excel format</b><table>${tableHTML}</table><button data-x="template">↓ Excel template</button> <button data-x="csv">↓ CSV</button></div>
  </section>
  <details data-x="setup"><summary>Map layers, scale and column mapping</summary>
@@ -159,7 +159,7 @@ export function excelMapping(opts){
   const list=$('list'),b=list.querySelector('[aria-pressed=true]');
   if(b)b.scrollIntoView({block:'nearest'})
  }
- async function process(rowNumber,saved,edit=false){
+ async function process(rowNumber,saved,edit=false,importing=false){
   const local=edit&&ready&&blueGroup===$('ss').value&&JSON.parse(project)[2]===$('rs').value&&
    ratioText===$('ratio').value&&same(map,columns.map(c=>+c.value));
   const oldRows=local?new Map(groups.map(g=>[g,[]])):null;
@@ -272,18 +272,129 @@ export function excelMapping(opts){
   if(saved&&f&&matched)say('Resumed '+filename+' · RS '+active.g.id+' · SS '+(active.r.ss||'?')+(skipped?' · '+skipped+' changed groups need a fresh review.':''));
   if(local)say('Recalculated '+done+' of '+groups.length+' RS groups · '+(groups.length-done)+' unchanged'+(skipped?' · '+skipped+' need review':''));
   ready=true;dirtyBook=true;
-  render(local);$('list').scrollTop=saved?.scroll||0;reveal();checkpoint()
+  showWarnings();render(local);$('list').scrollTop=saved?.scroll||0;reveal();
+  if(importing){
+   await checkpoint();
+   if(dirtyBook)throw Error('Check browser storage or another open tab.')
+  }else checkpoint()
  }
  const discard=()=>!ready||(blueGroup===$('ss').value&&JSON.parse(project)[2]===$('rs').value)||!drafts(groups).size||confirm('Changing map layers resets unfinished reviews. Continue?');
+ function importReview(name,initial,candidate,recheck){
+  const popup=el('dialog','');popup.className='studio-dialog xm-import-review';
+  popup.innerHTML=`<style>
+  .xm-import-review{box-sizing:border-box;width:min(760px,96vw);max-height:92dvh;overflow:auto;padding:18px;border:1px solid #ccd5e4;border-radius:16px;background:white;color:#23254b;font:15px/1.45 system-ui;margin:auto}
+  .xm-import-review::backdrop{background:#10183370}.xm-import-review h2{font-size:21px;margin:0}.xm-import-review p{margin:8px 0;overflow-wrap:anywhere}
+  .xm-import-review :is(select,button){font:inherit;border-radius:8px;background:white;color:inherit;border:1px solid #c6d0e1;padding:8px;cursor:pointer}
+  .xm-import-review select{display:block;width:100%}.xm-import-review summary{cursor:pointer;font-weight:600}
+  .xm-import-review section{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:8px 0}
+  .xm-import-review article{max-height:35dvh;overflow:auto;margin:10px 0}.xm-import-review table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+  .xm-import-review :is(td,th){padding:6px;border-bottom:1px solid #e4e8f0;overflow-wrap:anywhere}.xm-import-review th{background:#f0f3fa;position:sticky;top:0}
+  .xm-import-review footer{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;position:sticky;bottom:0;background:white;padding-top:8px}
+  .xm-import-review .go{background:#007965;color:white;font-weight:600}
+  </style><h2></h2><p></p><strong role="status"></strong><details><summary>Check column mapping</summary><section></section></details><article></article><footer></footer>`;
+  const find=k=>popup.querySelector(k),footer=find('footer'),body=find('article');
+  find('h2').textContent=candidate?'Check Excel import':'Original import warnings';
+  find('p').textContent=name+(candidate&&table?' · Continuing replaces the current worksheet and unfinished reviews. Approved map edits stay in place.':'');
+  let report=initial;
+  const action=(name,fn)=>{const b=el('button',name);b.onclick=fn;footer.append(b);return b};
+  const download=action('Download issues',()=>save('import-warnings.xlsx',book([{name:'Warnings',rows:[['Excel row','Column','Warning','Source value'],...report.issues.map(x=>[x.row,x.col,x.message,x.value])]}])));
+  action(candidate?'Close Import':'Close',()=>popup.close());
+  const go=candidate&&action('Proceed Anyway',()=>popup.close('yes'));
+  if(go)go.className='go';
+  if(!candidate&&source.originalFile)action('Original file',()=>save(source.originalFile.name,source.originalFile));
+  const opts=[];
+  const draw=()=>{
+   const {issues,count,affected}=report;
+   find('strong').textContent=count+' records · '+affected.size+' flagged rows · '+issues.length+' warnings';
+   download.hidden=!issues.length;
+   if(go)go.textContent=issues.length?'Proceed Anyway':'Replace worksheet';
+   body.replaceChildren();
+   if(!issues.length)return;
+   const t=el('table','');body.append(t);
+   const line=(cells,tag='td')=>{const tr=el('tr','');for(const v of cells){const td=el(tag,'');if(typeof v==='object')td.append(v);else td.textContent=v;tr.append(td)}t.append(tr)};
+   line(['Row','Column','Warning','Value'],'th');
+   let index=0;
+   function more(){
+    const stop=Math.min(issues.length,index+100);
+    for(;index<stop;index++){
+     const x=issues[index];let row=x.row;
+     if(!candidate&&typeof row==='number'&&row!==source.first){
+      row=el('button',x.row);
+      row.onclick=()=>{
+       const target=rows.find(a=>a.r.row===x.row);
+       if(target){popup.close();$('query').value='';$('filter').value='All';active=target;render();reveal()}
+      }
+     }
+     line([row,x.col,x.message,x.value])
+    }
+    next.hidden=index>=issues.length
+   }
+   const next=el('button','Show more');next.onclick=more;body.append(next);more()
+  };
+  if(candidate){
+   const initialMap=autoMap(candidate[0]);
+   for(const [i,title] of headings.entries()){
+    const label=el('label',title),s=el('select','');opts.push(s);
+    s.add(new Option(i===2?'Match by Rakba':'Fill later',-1));
+    for(let j=0;j<initial.width;j++)s.add(new Option((j+1)+' · '+(candidate[0][j]||'Unnamed'),j));
+    s.value=initialMap[i];label.append(s);find('section').append(label);
+    s.onchange=()=>{report=recheck(opts.map(s=>+s.value));draw()}
+   }
+   find('details').open=initialMap.some((c,i)=>i!==2&&c<0)
+  }else find('details').hidden=true;
+  draw();popup.onkeydown=e=>e.stopPropagation();
+  document.body.append(popup);
+  return new Promise(resolve=>{
+   popup.onclose=()=>{popup.remove();resolve(popup.returnValue==='yes'?report:null)};
+   popup.showModal()
+  })
+ }
+ function showWarnings(){
+  const n=source?.validation?.issues.length||0;
+  $('importWarnings').hidden=!n;
+  $('importWarnings').textContent='Import warnings ('+n+')'
+ }
+ $('importWarnings').onclick=()=>importReview(filename,source.validation);
  $('file').onchange=()=>task(async()=>{
   const file=$('file').files[0];$('file').value='';
   if(!file)return;
-  const parsed=await loadTable(file);
-  if(table&&!confirm('Replace the saved worksheet and its unfinished reviews for this PDF page? Approved blue edits will stay on the map.'))return;
-  await checkpoint();ready=false;choices={};table=parsed;filename=file.name;
-  source={id:crypto.randomUUID(),time:new Date().toISOString(),rows:new Map(table.slice(1).map((r,i)=>[r.number||i+2,[...r]]))};
-  setColumns(autoMap(table[0]));
-  await process()
+  say('Checking the first worksheet and map labels…');$('bar').removeAttribute('value');await pause();
+  let parsed;
+  try{parsed=await loadTable(file,true)}catch(err){throw Error('Import cancelled. '+err.message+' Current work is unchanged.')}
+  if(retired||!d.open)return;
+  const labels={};
+  for(const [k,t] of [['rs','red'],['ss','blue']]){
+   const id=$(k).value;
+   if(id)labels[k]=new Set(readLabels(opts.objects,names,id,t,new Set()).map(l=>l.value))
+  }
+  const recheck=cols=>validateMapping(parsed,cols,labels);
+  let report=recheck(autoMap(parsed[0]));
+  if(report.issues.length||table){
+   $('bar').hidden=true;
+   report=await importReview(file.name,report,parsed,recheck);
+   $('bar').hidden=false
+  }
+  if(!report||retired||!d.open){say('Import cancelled. Current work is unchanged.');return}
+  await checkpoint();
+  if(ready&&dirtyBook)throw Error('Could not save current work. Import cancelled.');
+  const prior={table,source,filename,map,ready,choices,scale,f,groups,rows,active,red,blue,history,project,meta,blueGroup,matchCache,indexedObjects,ratioText};
+  const oldKeys=new Map(labelKeys),view=['filter','query','mode'].map(k=>$(k).value),pos=$('list').scrollTop;
+  try{
+   ready=false;choices={};filename=file.name;
+   source={id:crypto.randomUUID(),time:new Date().toISOString(),first:parsed[0].number??1,validation:report,originalFile:file,rows:new Map(parsed.slice(1).map((r,i)=>[r.number||i+2,[...r]]))};
+   table=[report.header,...parsed.slice(1)];
+   setColumns(report.map);
+   await process(null,null,false,true)
+  }catch(err){
+   clearTimeout(timer);dirtyBook=false;
+   ({table,source,filename,map,ready,choices,scale,f,groups,rows,active,red,blue,history,project,meta,blueGroup,matchCache,indexedObjects,ratioText}=prior);
+   labelKeys.clear();oldKeys.forEach((v,k)=>labelKeys.set(k,v));
+   if(table)setColumns(map||autoMap(table[0]));
+   else{$('filename').textContent='First worksheet · up to 8 MB';columns.forEach(s=>s.replaceChildren())}
+   $('results').hidden=!ready;showWarnings();
+   if(ready){['filter','query','mode'].forEach((k,i)=>$(k).value=view[i]);render();$('list').scrollTop=pos}
+   throw Error('Could not import. Previous worksheet kept. '+err.message)
+  }
  });
  $('run').onclick=()=>task(()=>{if(!discard())return;choices={};return process()});
  $('correctRow').onclick=()=>task(()=>{
@@ -347,6 +458,7 @@ export function excelMapping(opts){
    const {g,i,r}=e;
    b=el('button','RS '+(r.rs||'?')+' → SS '+(r.ss||'?')+(r.working?' → '+r.working:''));
    b.append(el('small',(dec(r.target))+' dec · '+(r.surplus||r.unlabelled?'New SS · ':r.inferred?'By Rakba · ':r.neighbor?'Neighbour · ':'')+(g.checked.has(i)&&!g.approved?'Checked':status(g,i))));
+   if(source.validation?.affected.has(r.row))b.append(el('small','⚠ Import · row '+r.row));
    b.onclick=()=>{active=e;render()};buttons.set(e,b)
    }
    if(b.getAttribute('aria-pressed')!==String(e===active))b.setAttribute('aria-pressed',String(e===active));

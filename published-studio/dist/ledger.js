@@ -25,12 +25,15 @@ export async function workbook(file,strict=false,onBatch){
    text+=dec.decode(value,{stream:true});
   }
   text+=dec.decode();if(/<!DOCTYPE/i.test(text))throw Error("Invalid XML.");
-  return [...new DOMParser().parseFromString(text,"application/xml").getElementsByTagNameNS("*",tag)];
+  const doc=new DOMParser().parseFromString(text,"application/xml");
+  if(doc.querySelector('parsererror'))throw Error('Invalid worksheet XML.');
+  return [...doc.getElementsByTagNameNS("*",tag)];
  }
  const shared=(await xml("xl/sharedStrings.xml","si")).map(s=>s.textContent);
  const first=(await xml("xl/workbook.xml","sheet"))[0];
  const rel=(await xml("xl/_rels/workbook.xml.rels","Relationship")).find(x=>x.getAttribute("Id")===first?.getAttribute("r:id"));
  const path=rel?.getAttribute("Target")?.replace(/^\/?(xl\/)?/,"xl/")||Object.keys(files).find(k=>k.includes("worksheets/"));
+ if(!path||!files[path])throw Error('Missing first worksheet.');
  if(!onBatch)return (await xml(path,"row")).map(decodeRow);
  // Excel Scale can stop decompression as soon as its layer is complete.
  // Keep the worksheet namespace declarations for prefixed cells.
@@ -67,14 +70,16 @@ export async function workbook(file,strict=false,onBatch){
   const row=[];
   if(strict)row.number=Number(r.getAttribute('r'))||i+1;
   for(const c of r.children){
-   const col=c.getAttribute("r")?.match(/^([A-Z])\d+$/)?.[1];
-   if(!col)continue;
-   if(c.querySelector('f')||c.getAttribute('t')==='e'){
-    if(strict)row[col.charCodeAt(0)-65]='#CHECK';
+   const letters=c.getAttribute("r")?.match(/^([A-Z]+)\d+$/)?.[1];
+   if(!letters)continue;
+   const col=[...letters].reduce((v,c)=>v*26+c.charCodeAt(0)-64,0)-1;
+   if(col>16383)throw Error('Invalid worksheet column.');
+   if(c.querySelector('f')||['e','b','d'].includes(c.getAttribute('t'))){
+    if(strict)row[col]='#CHECK';
     continue
    }
    const raw=c.querySelector("v")?.textContent??c.textContent;
-   row[col.charCodeAt(0)-65]=String(c.getAttribute("t")==="s"?shared[Number(raw)]??"":raw).trim().slice(0,80)
+   row[col]=String(c.getAttribute("t")==="s"?shared[Number(raw)]??"":raw).trim()
   }
   return row;
  }
