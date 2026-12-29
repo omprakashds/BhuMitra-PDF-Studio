@@ -72,3 +72,10 @@ assert.equal(sortedRows(history,contains,'','asc')[50].plot.id,51);
 assert.equal(sortedRows(history,contains,'Plot 12','asc')[0].plot.id,12);
 assert.equal(ordered('newest')[0],'Orchard');
 assert.equal(named[0].plot.name,'Plot 10');
+import {reviewCounts} from '../dist/worked.js';
+for(const points of [[],a.points.slice(0,2),a.points]){
+ const draft={id:'draft',points};
+ assert.deepEqual(reviewCounts(register([draft,b],'draft',1).rows),{drawing:true,excluded:0});
+ assert.deepEqual(reviewCounts(register([draft,bad],'draft',1).rows),{drawing:true,excluded:1});
+}
+assert.deepEqual(reviewCounts(register([a,b],null,1).rows),{drawing:false,excluded:0});

@@ -1052,3 +1052,14 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .site-shell .map-panel .compact-dock .layer-choice [data-id=task]{width:161px;max-width:161px;min-width:0;border-radius:0 7px 7px 0;padding:0 22px 0 29px;color:var(--indigo);font-size:13px;font-weight:600;appearance:none;background:white;cursor:pointer;text-overflow:ellipsis}
 .site-shell .map-panel .compact-dock .layer-choice [data-id=layer]:not([hidden]){width:156px!important;max-width:156px!important;padding:0 18px 0 27px!important;color:var(--indigo)!important;font-size:13px}
 @container map (max-width:575px){.site-shell .map-panel .compact-dock .layer-choice [data-id=task]{width:185px;max-width:185px;padding-left:25px;padding-right:16px;font-size:12px}}
+
+/* Keep mode controls separate from the changing map tools. */
+.site-shell .map-panel .map-toolbar{flex-wrap:wrap}
+.site-shell .map-toolbar .bm-modes{display:inline-flex;align-items:stretch;flex:none;padding:2px;border:1px solid #d6dae6;border-radius:9px;background:#f3f5fa;gap:2px}
+.site-shell .map-toolbar .bm-modes button{display:inline-flex;justify-content:center;align-items:center;width:auto;min-width:0;height:30px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:#404461;font-size:12px;font-weight:650;white-space:nowrap}
+.site-shell .map-toolbar .bm-modes button[aria-pressed=true]{background:#007965;color:white}
+.site-shell .map-toolbar .bm-modes .bm-edit-pdf[aria-pressed=true]{background:#353479}
+.site-shell .tool-strip [data-tour=tool-batwara][aria-disabled=true]{opacity:.58;cursor:help;pointer-events:auto}
+@container map (max-width:600px){
+ .site-shell .map-toolbar .bm-modes button{height:36px;padding:0 7px}
+}

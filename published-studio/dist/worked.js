@@ -14,6 +14,11 @@ export function mauja(input,unit){
  if(!Number.isFinite(sqm)||sqm<=0)throw Error('Enter a positive area.');
  return {input:raw,unit,sqm}
 }
+export function reviewCounts(rows){
+ const drawing=rows.some(r=>r.status==='Drawing');
+ const excluded=rows.filter(r=>!r.active&&r.status!=='Drawing').length;
+ return {drawing,excluded}
+}
 export function progress(total,worked){
  if(!total||!Number.isFinite(worked))return null;
  const delta=total.sqm-worked,remaining=Math.abs(delta)<Number.EPSILON*8*Math.max(total.sqm,worked)?0:delta;
@@ -192,6 +197,7 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
  const [editing,setEditing]=R.useState(false),[error,setError]=R.useState(''),[renaming,renameId]=R.useState(null),[revision,refresh]=R.useReducer(n=>n+1,0);
  R.useEffect(()=>{window.addEventListener('bm-map-limit',refresh);return()=>window.removeEventListener('bm-map-limit',refresh)},[]);
  const {rows,count,worked,notice}=R.useMemo(()=>register(plots,open,scale),[plots,open,scale]);
+ const {drawing,excluded}=R.useMemo(()=>reviewCounts(rows),[rows]);
  const ring=page?.bm&&limits(page.bm).map;
  const mapArea=R.useMemo(()=>ring&&scale>0&&validLoop(ring)?area(ring)*scale*scale:null,[ring,scale,revision]);
  const values=progress(total,worked),over=values?.remaining<0;
@@ -270,7 +276,8 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
     values&&h('div',{className:'wp-track','aria-label':'Mauja completion'},h('i',{style:{width:Math.min(100,values.done)+'%',background:over?'#b9451f':undefined}})),
     over&&h('p',{role:'alert'},isHi?'कुल रकबे से '+dec(-values.remaining)+' अधिक।':'Worked area exceeds the Mauja total by '+dec(-values.remaining)+'.'),
     notice&&h('small',null,t(notice)),
-    rows.length>count&&h('small',null,isHi?(rows.length-count)+' छोड़े गए · पंक्ति स्थिति देखें':(rows.length-count)+' excluded · see row status'),
+    drawing&&h('small',{role:'status'},isHi?'प्लॉट बनाया जा रहा है':'Drawing in progress'),
+    excluded>0&&h('small',null,isHi?excluded+' छोड़े गए · पंक्ति स्थिति देखें':excluded+' excluded · see row status'),
     editing&&h('form',{onSubmit:submit},h('div',{className:'wp-line'},h('input',{name:'amount',inputMode:'decimal',placeholder:t('Full Mauja area'),'aria-label':t('Full Mauja area'),required:true,autoFocus:true,defaultValue:total?.input||''}),h('select',{name:'unit','aria-label':'Mauja unit',defaultValue:total?.unit||'decimal'},h('option',null,'decimal'),h('option',null,'km²'))),error&&h('p',{role:'alert'},t(error)),h('button',{type:'submit',className:'wp-primary'},t('Save area')),btn(t('Cancel'),()=>{setEditing(false);setError('')})),
     expanded&&h('div',{className:'wp-details'},
     total&&metric(t('Total Mauja area'),dec(total.sqm)),

@@ -93,17 +93,26 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const cadModes=['draw','cut','piece','measure'];
  dialog.onMode=value=>live().setPdfTools(value);
  dialog.panMode=()=>{
-  if(busy||drag||sketch||labels.active()||offset||tool()||aligning)return;
+  if(busy||drag||sketch||labels.active()||offset||tool()||aligning||division)return;
   dialog.pickActive=false;resume()
  };
+ let measuring=false;
+ dialog.startMeasure=()=>{
+  if(busy||drag||sketch||labels.active()||offset||tool()||aligning||division){
+   hint('Finish or cancel the current tool before measuring.');return false
+  }
+  measuring=true;survey();return true
+ };
  dialog.plotMode=()=>{
+  if(division){hint('Finish or cancel the Blue division first.');return}
+  if(measuring){measuring=false;live().pan();updateMode();return}
   if(busy||drag||sketch||labels.active()||offset||tool()||aligning){
    hint('Finish or cancel the current PDF tool before switching to plots.');return
   }
   survey();live().pan()
  };
  function updateMode(){
-  dialog.onMode?.(native);
+  dialog.onMode?.(native||measuring||!!dialog.pdfDivision);
   bar.parentElement.classList.toggle('pdf-active',native);
   dialog.classList.toggle('survey-active',!native);
   body.classList.toggle('pdf-picking',native);
@@ -111,7 +120,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(typeof syncRail==='function')syncRail();
   if(!native){
    $('area').textContent='';
-   hint('Use the map tools. Choose Edit PDF to work on the source layer again.')
+   hint(measuring?'Measure on the map. Choose Pan to finish.':dialog.pdfDivision?'Preview the division before applying it to Blue.':'Use the map tools. Choose Edit PDF to work on the source layer again.')
   }
  }
  function survey(){
@@ -127,6 +136,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   select(null);updateMode()
  }
  function resume(off=false){
+  measuring=false;
   showExtras(false);
   stopLine();
   stopAlign();
@@ -203,7 +213,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  });
  let placingRail=false;
  function syncRail(){
-  const active=!closed&&native;
+  const active=!closed&&(native||measuring);
   for(const {def,b} of railBtns){
    const src=$(def.id);
    const pressed=src?.getAttribute('aria-pressed')==='true';
@@ -260,7 +270,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   const a=live(),v=a.viewport();
   if(a.page!==page||!v||!stage.isConnected){close();return}
   if(division&&a.batwara)division.started=true;
-  if(division?.started&&!a.batwara&&!division.loading)dialog.cancelDivision();
+  if(division?.started&&!a.batwara&&!division.loading){dialog.cancelDivision();if(a.mode==='pan')resume()}
+  if(measuring&&a.mode!=='measure'){measuring=false;if(a.mode==='pan'&&!a.batwara)resume();else updateMode()}
   if(a.mode!=='pan'||a.batwara)survey();
   if(!busy&&a.config!==renderedConfig){stopLine();labels.stop();selection=ring=null;render()}
   syncPen(a);
@@ -1714,6 +1725,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  dialog.cancelDivision=()=>{
   if(!division)return;
   const d=division;division=null;dialog.pdfDivision=false;
+  if(!closed)updateMode();
   if(d.temp)live().syncBluePlots([d.temp],[]);
  };
  function syncDivision(prev,next){
@@ -1857,7 +1869,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  });
  watch(stage,'pointerleave',()=>{if(sketch){sketch.hover=null;draw()}if(marker||hoverEdge){marker=hoverEdge=null;draw()}});
  watch(document,'click',e=>{
-  if(dialog.contains(e.target)||drawer.contains(e.target)||e.target.closest('.studio-dialog,.bm-edit-pdf,.bm-pdf-rail-btn,[data-pdf-pan]'))return;
+  if(dialog.contains(e.target)||drawer.contains(e.target)||e.target.closest('.studio-dialog,.bm-modes,.bm-pdf-rail-btn,[data-pdf-pan],[data-pdf-measure]'))return;
   // Keep the selection until the main toolbar has consumed it.
   if(e.target.closest('.bm-plot-lock,#gis-button,.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
