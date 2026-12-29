@@ -1,6 +1,6 @@
 const retentionPages=new WeakSet();
 import {desktopGuidance} from './desktop-guidance.js';
-import {makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
+import {trimReading,makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
 import {neighbourRing,detachedTips} from './neighbours.js';
 import {snapshotPage} from './edit-recovery.js';
 import {touchesHeld,restore as restoreLand} from './plot-studio.js';
@@ -16,7 +16,7 @@ import * as gis from "./gis.js";
 import {manageLayers,lockedChange,protectReferences} from './layers.js';
 import {makeLabels,labelBar} from './label-tools.js';
 import {labelObject} from './map-labels.js';
-import {plan,replacePaths} from './linework.js';
+import {trimPreview,applyTrim,plan,replacePaths} from './linework.js';
 import {modify} from './modify.js';
 import {magnifier,drawPin,navigation,dragThreshold} from './precision.js';
 import {constrain,targets,setCad} from './cad.js';
@@ -355,6 +355,13 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    const removed=tool()==='Join'?[guide,o]:[o];
    if(removed.some(x=>x.filled))throw Error('This path also contains a fill. Choose a stroke-only boundary.');
    if(guide===o)throw Error('Choose a different target line.');
+   if(tool()==='Trim'){
+    // A tenth of a millimetre on the printed sheet, regardless of zoom.
+    const trim=trimPreview(o,p,visible,guide,.1*72/25.4*bm.scale*(page.userUnit||1));
+    let reading='Check nearby boundaries.';
+    try{reading=trimReading(o,trim,visible,vp,live().scale)}catch{}
+    proposal={removed,paths:trim.paths,trim,reading};draw();return
+   }
    const paths=plan(tool(),o,p,visible,guide,Math.min(r,0.5));
    if(paths.some(path=>path.points.some(q=>q.x<0||q.y<0||q.x>vp.width||q.y>vp.height)))throw Error('Edited line would leave the page.');
    proposal={removed,paths};draw()
@@ -369,21 +376,35 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(box){ctx.fillStyle='#5445bf22';ctx.strokeStyle='#5342cb';ctx.lineWidth=1.5/zoom;const {p,q}=box;ctx.fillRect(p.x,p.y,q.x-p.x,q.y-p.y);ctx.strokeRect(p.x,p.y,q.x-p.x,q.y-p.y)}
   for(const o of batch)stroke(o,'#5342cb',3);
   if(proposal){
-   for(const o of proposal.removed)stroke(o,'#e24932',4);
-   for(const o of proposal.paths){
-    stroke(o,'#00866a',4);
-    if(!o.closed)for(const p of [o.points[0],o.points.at(-1)]){ctx.beginPath();ctx.arc(p.x,p.y,4/zoom,0,Math.PI*2);ctx.fillStyle='#00866a';ctx.fill()}
+   if(proposal.trim){
+    const t=proposal.trim;
+    stroke(t.cut,'#e24932',5);
+    for(const path of t.paths)stroke(path,'#00866a',3);
+    for(const {line,path} of t.edits)if(!line.closed){
+     for(const i of [0,-1])stroke({points:[line.points.at(i),path.points.at(i)]},'#00866a',3)
+    }
+    for(const p of t.joints){
+     ctx.beginPath();ctx.arc(p.x,p.y,5/zoom,0,Math.PI*2);ctx.fillStyle='#00866a';ctx.fill();
+     ctx.strokeStyle='white';ctx.lineWidth=1.5/zoom;ctx.stroke()
+    }
+   }else{
+    for(const o of proposal.removed)stroke(o,'#e24932',4);
+    for(const o of proposal.paths){
+     stroke(o,'#00866a',4);
+     if(!o.closed)for(const p of [o.points[0],o.points.at(-1)]){ctx.beginPath();ctx.arc(p.x,p.y,4/zoom,0,Math.PI*2);ctx.fillStyle='#00866a';ctx.fill()}
+    }
    }
   }
   ctx.restore();
   $('area').textContent=tool()+(proposal?' · Preview':'');
   $('apply').disabled=busy||!proposal;
   for(const b of $('batch').querySelectorAll('button'))b.disabled=busy||!batch.length;
+  if(proposal?.trim){hint(proposal.reading+(proposal.trim.healed?' · Small gap joined.':'')+' Apply removes the highlighted red section.');return}
   hint(proposal?'Red will be removed. Green will remain. Apply to confirm or pick again.':info())
  }
  $('apply').onclick=()=>{
   if(!proposal||busy)return;
-  try{const next=replacePaths(changes,proposal.removed,proposal.paths);
+  try{const next=proposal.trim?applyTrim(changes,proposal.removed[0],proposal.trim):replacePaths(changes,proposal.removed,proposal.paths);
    clearWork();commit(next)
   }catch(err){hint(err.message)}
  };

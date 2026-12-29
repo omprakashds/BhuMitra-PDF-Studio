@@ -232,3 +232,30 @@ export function makeMeter(root,live,choose,fit){
   }
  }
 }
+
+// Check the local face once per tap. An open edge or a duplicate divider
+// must not be reported as a new parcel with a reliable Rakba.
+export function trimReading(line,preview,visible,vp,scale){
+ const {paths,cut,joints,edits,hit}=preview;
+ const b=bounds(cut.points),region=margin(b,Math.max(1,b.width,b.height)*4);
+ const updated=new Map(edits.map(e=>[e.line,e.path]));
+ const local=paths.map(path=>({...path,type:'line'}));
+ const on=(p,o)=>edges(o).some(([a,b])=>length(p,projectPoint(p,a,b))<1e-5);
+ let count=0;
+ for(const o of visible){
+  if(o===line||o.type!=='line'||o.group!==line.group||o.filled||o.removed)continue;
+  const path=updated.get(o)||o;
+  if(!near(region,bounds(path.points)))continue;
+  if(on(hit,path))return 'Another line remains here.';
+  count+=path.points.length;
+  if(count>12000)return 'Check nearby boundaries.';
+  local.push(updated.has(o)?{...path,type:'line'}:o)
+ }
+ if(joints.length<2)return 'End trimmed to the junction.';
+ const faces=outlines(local,vp.width,vp.height,true);
+ const closed=faces.filter(f=>inside(f.points,hit)&&joints.every(p=>on(p,{points:f.points,closed:true})));
+ if(closed.length!==1)return 'Check for an open boundary.';
+ const face=closed[0];
+ if(faces.some(f=>f!==face&&f.points.every(p=>inside(face.points,p))))return 'Check inner boundaries.';
+ return 'Closed · '+measurement(face.size,scale)
+}
