@@ -99,7 +99,7 @@ red.labels=[...red.labels,{...red.labels[0],group:'rs',key:'label/rs2',text:'2',
 const context=open(red).opts,excel={rows:[{row:3,rs:'2',ss:'5',target:120},{row:4,rs:'3',ss:'6',target:50}]};
 let committed;
 const openDialog=async()=>{
- await studio({...context,kind:'RS',action:'hold',ids:'2',excel,redGroup:'rs',blueGroup:'ss',scale:1,apply:async next=>{committed=next}});
+ await studio({...context,kind:'RS',action:'copyRS',ids:'2',excel,redGroup:'rs',blueGroup:'ss',scale:1,apply:async next=>{committed=next}});
  return document.body.lastChild
 };
 const dialog=await openDialog();
@@ -168,7 +168,7 @@ for(const x of [110.2,105]){
 const redCut=newStroke(map.opts.changes,strip,true,'rs','#cc2222',.18);
 redCut.labels=red.labels;
 let applied;
-await studio({...open(redCut).opts,kind:'RS',action:'hold',ids:'2',excel,redGroup:'rs',blueGroup:'ss',scale:1,apply:async next=>{applied=next}});
+await studio({...open(redCut).opts,kind:'RS',action:'copyRS',ids:'2',excel,redGroup:'rs',blueGroup:'ss',scale:1,apply:async next=>{applied=next}});
 const preview=document.body.lastChild;
 assert.equal(preview.querySelector('#apply').textContent,'Apply with warnings');
 assert.equal(applied,undefined);
@@ -265,3 +265,21 @@ const protectedEdge={kind:'SS',id:'20',group:'ss',points:rect(210,10,80,100),lab
 const guarded=open(retain(remote.opts.changes,[protectedEdge]));
 guarded.opts.operator=true;
 assert.equal(test(guarded,outline).staged.connections.length,0);
+
+// Retaining a single RS from the reminder or Excel must never apply a Blue overlay.
+import {retentionList} from '../dist/plot-studio.js';
+const batch=retentionList([['Survey','Plot Number'],['rs','2, 3, 2'],['SS','2.0'],['SS','१२/३'],['KP','4']]);
+assert.deepEqual(batch.entries.map(p=>p.kind+p.id),['RS2','RS3','SS2','SS12/3']);
+assert.equal(batch.issues.length,1);
+assert.throws(()=>retentionList([['RS','SS'],['1','3']]),/template/);
+let kept;
+const keepOpts={...context,kind:'RS',action:'hold',ids:'2',excel,redGroup:'rs',blueGroup:'ss',scale:1,apply:async next=>{kept=next}};
+await studio(keepOpts);
+const single=document.body.lastChild;
+assert.equal(kept,undefined);
+await single.querySelector('#apply').click();
+assert.deepEqual(kept.labels,context.changes.labels);
+assert.deepEqual(kept.copies,context.changes.copies);
+assert.equal(kept.land.held[0].kind,'RS');
+assert.equal(kept.land.held[0].id,'2');
+assert.equal(kept.land.green[0].linked,true);

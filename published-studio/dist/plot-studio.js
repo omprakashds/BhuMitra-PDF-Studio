@@ -1,3 +1,4 @@
+import {plotId} from './plot-id.js';
 import {area,validLoop,projectPoint,length,edges} from './pdf-objects.js';
 import {inside} from './pdf-offset.js';
 import {intersection} from './linework.js';
@@ -366,4 +367,28 @@ export function applyPlan(opts,p,acceptWarnings=false){
  const land=state(opts.changes),result={id,group,kind:'SS',points:ring,neighbours:p.neighbours,adjacentRows:p.adjacentRows,moves,parents:p.ids,rsPlots:p.parent?.rsPlots,target:p.targets?.length>1&&!p.targetChosen?null:p.target,links:p.links,when,...(acceptWarnings?{warnings:p.warnings}:{} )};
  land.green=[...land.green,result];
  return {...next,land}
+}
+
+// These are independent retention requests, never RS → SS relationships.
+export function retentionList(table){
+ const headers=Array.from(table[0]||[],v=>String(v??'').toLowerCase().replace(/[\s_-]/g,''));
+ const survey=headers.indexOf('survey'),number=headers.findIndex(h=>['plotnumber','plotno','plot'].includes(h));
+ if(survey<0||number<0||headers.filter(Boolean).length!==2)
+  fail('Use the two template columns Survey and Plot Number on the first sheet.');
+ const entries=[],seen=new Set(),issues=[];
+ for(const [i,row] of table.entries()){
+  if(!i)continue;
+  const kind=String(row[survey]??'').trim().toUpperCase();
+  const value=String(row[number]??'').trim();
+  if(!kind&&!value)continue;
+  if(!['RS','SS'].includes(kind)||!value){issues.push('Row '+(i+1)+' · enter RS or SS and a plot number');continue}
+  for(const raw of value.split(/[,;।\s]+/)){
+   if(!raw)continue;
+   const id=plotId(raw),key=kind+' '+id;
+   if(!/^\d+[a-z]?(?:\/\d+[a-z]?)*$/.test(id)){issues.push('Row '+(i+1)+' · check '+raw);continue}
+   if(!seen.has(key)){seen.add(key);entries.push({kind,id})}
+  }
+ }
+ if(!entries.length&&!issues.length)fail('Enter at least one plot number.');
+ return {entries,issues}
 }

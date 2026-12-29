@@ -1,3 +1,4 @@
+const retentionPages=new WeakSet();
 import {desktopGuidance} from './desktop-guidance.js';
 import {makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
 import {neighbourRing,detachedTips} from './neighbours.js';
@@ -667,8 +668,21 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(!busy&&!closed)excelScale({objects,refs,names,bm,vp,page,live,fresh:()=>!closed&&!busy&&indexed===objects&&changes===bm.changes})
   }catch(e){hint(e.message)}
  };
+ let retentionTip;
+ function remindRetention(){
+  if(retentionTip||!refs.red.length||!refs.blue.length||retentionPages.has(page))return;
+  retentionPages.add(page);
+  const tip=retentionTip=document.createElement('aside');
+  tip.setAttribute('aria-label','Plot retention reminder');
+  tip.style.cssText='position:fixed;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:1200;width:min(340px,calc(100vw - 24px));box-sizing:border-box;padding:14px;background:white;color:#242554;font:14px/1.45 system-ui;border:1px solid #b8d7cf;border-radius:14px;box-shadow:0 6px 26px #151c4330';
+  tip.innerHTML='<strong>Keep government plots unchanged</strong><p style="margin:5px 0 10px">Before editing, retain the RS and SS plots that must stay unchanged. Enter numbers or upload Excel.</p><button style="background:#007d6b;color:white;border-radius:8px;padding:8px 12px">Open Plot Studio</button> <button style="padding:8px">Later</button>';
+  tip.querySelector('button').onclick=()=>openStudio({focusRetention:true});
+  tip.lastElementChild.onclick=()=>tip.remove();
+  document.body.append(tip)
+ }
  async function openStudio(extra={}){
   if(closed||busy||sketch||drag){hint('Finish drawing first.');return}
+  retentionTip?.remove();
   const saved=changes;
   try{
    const {studio}=await import('./plot-studio-ui.js');
@@ -1252,6 +1266,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
 
    }
    $('studio').textContent='Plot Studio';
+   remindRetention();
    filter();busy=false;select(visible.find(o=>same(o,selection))||null);
    if(batchNotice){hint(batchNotice);batchNotice=''}
    if(aligning)waiting();
@@ -1537,7 +1552,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
   closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
   bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
-  railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
+  retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
  }
  $('save').onclick=close;
  $('plots').onclick=()=>{survey();live().panel()};

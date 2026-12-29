@@ -1,11 +1,11 @@
 import {desktopGuidance} from './desktop-guidance.js';
-import {state,source,retain,mergeRing,mergeRS,plan,applyPlan} from './plot-studio.js';
+import {state,source,retain,retentionList,mergeRing,mergeRS,plan,applyPlan} from './plot-studio.js';
 import {numbers,indexLayer} from './parcel-align.js';
 import {area} from './pdf-objects.js';
 import {inside} from './pdf-offset.js';
 import {bounds} from './print-boundary.js';
 import {labelPoint} from './rakba-geometry.js';
-import {factor,records} from './rakba-import.js';
+import {factor,records,loadTable} from './rakba-import.js';
 import {database} from './rakba-save.js';
 import {journal} from './rakba-session.js';
 const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
@@ -49,10 +49,11 @@ export async function studio(opts){
  .landStudio{box-sizing:border-box;width:min(910px,96vw);max-height:92dvh;overflow:auto;border:1px solid #d6dbe6;border-radius:18px;background:white;padding:20px;color:#22254a;font:15px/1.45 system-ui;margin:auto;box-shadow:0 20px 70px #16173633}
  .landStudio::backdrop{background:#11173477}.landStudio h2{font-size:22px;margin:0 auto 0 0}.landStudio p{margin:8px 0}.landStudio .lsrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.landStudio :is(button,input,select){padding:9px 11px;border:1px solid #cbd2e1;background:white;border-radius:8px;font:inherit;color:inherit;max-width:100%}.landStudio button{cursor:pointer;font-weight:600}.landStudio button:disabled{opacity:.48;cursor:default}.landStudio button:hover{border-color:#008372}.landStudio button.main{background:#007d6b;color:white}.landStudio button.lspill{padding:6px 12px;border-radius:999px;font-size:13.5px;background:#f4f6fb;border-color:#cbd2e1;color:#22254a}.landStudio button.lspill.active{background:#e6f6f2;border-color:#007d6b;color:#005f52}.landStudio .lssum{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 8px}.landStudio .lssum-lbl{font-size:12.5px;color:#5a627a}.landStudio .lslist{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:240px;overflow:auto}.landStudio .lsitem{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:white;border:1px solid #dde3ee;border-radius:8px;padding:7px 10px}.landStudio .lsitem-meta{font-size:12.5px;color:#5a627a}.landStudio .lsitem-acts{display:flex;gap:6px;flex-wrap:wrap}.landStudio .lsitem-acts button{padding:5px 9px;font-size:13px}.landStudio input{flex:1;min-width:120px}.landStudio summary{cursor:pointer;font-weight:600}.landStudio .lsgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;text-align:center}.landStudio svg{display:block;width:100%;height:220px;background:#f7f9fc;border-radius:10px}.landStudio article,.landStudio details{padding:10px;background:#f1f4fa;border-radius:10px;margin:10px 0}.landStudio output{color:#a33216;white-space:pre-line}.landStudio footer{position:sticky;bottom:-20px;padding:10px 0;background:white;display:flex;justify-content:flex-end;gap:8px}.landStudio table{width:100%;text-align:left;font-size:14px}.landStudio td{padding:4px;border-bottom:1px solid #dde3ee}.landStudio pre{overflow:auto;max-height:230px;font-size:12px}
  </style><div class="lsrow"><h2>Plot Studio</h2><button id="close">Close</button></div>
- <p>Choose RS to copy its outline onto Blue. Your original PDF stays unchanged.</p>
+ <p>Retain government RS and SS plots that must stay unchanged. Choose one survey and separate numbers with commas, or upload a mixed list.</p>
  <details id="layers"><summary>Source layers</summary><div class="lsrow">Red RS <select id="RS"></select> Blue SS <select id="SS"></select></div></details>
  <div class="lsrow"><select aria-label="Survey" id="kind"><option>RS</option><option>SS</option></select><input id="ids" aria-label="Plot numbers" placeholder="Plot numbers, e.g. 5, 6, 7"><button class="main" id="hold">Retain unchanged</button><button id="mergeRS">Merge RS → 1 SS</button></div>
- <details><summary>More tools</summary><div class="lsrow"><button id="merge">Merge SS plots</button><button id="cover">Use RS outline</button><button id="draw">Draw closed Blue plot</button><button id="proposal">Review Excel outline</button></div></details>
+ <div class="lsrow" id="retentionFiles"><input hidden type="file" id="retainFile" accept=".xlsx,.csv"><button id="upload">Upload Excel / CSV</button><button id="template">↓ Excel template</button><small>Survey · Plot Number</small></div>
+ <details><summary>More tools</summary><div class="lsrow"><button id="copyRS">Retain RS and copy onto Blue</button><button id="merge">Merge SS plots</button><button id="cover">Use RS outline</button><button id="draw">Draw closed Blue plot</button><button id="proposal">Review Excel outline</button></div></details>
  <div class="lssum" id="statusBar"><span class="lssum-lbl">Saved in this map:</span><button type="button" class="lspill" id="toggleHeld" aria-expanded="false" aria-controls="held"></button><button type="button" class="lspill" id="toggleMerged" aria-expanded="false" aria-controls="merged"></button></div>
  <section id="held" hidden></section><section id="merged" hidden></section><section id="review"></section><output role="alert"></output>
  <footer><button id="cancel">Cancel</button><button id="apply" class="main" disabled>Confirm and apply</button></footer>`;
@@ -61,7 +62,8 @@ export async function studio(opts){
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
  const selectionWarnings=[];
  let pending=null,rows=excel?.rows||[],cache=new Map(),readError='';
- const reset=()=>{selectionWarnings.length=0;$('apply').textContent='Confirm and apply';review.replaceChildren();pending=null;$('apply').disabled=true;out.textContent=''};
+ let revision=0;
+ const reset=()=>{revision++;selectionWarnings.length=0;$('apply').textContent='Confirm and apply';review.replaceChildren();pending=null;$('apply').disabled=true;out.textContent=''};
  const run=fn=>()=>{reset();try{fn()}catch(e){out.textContent=e.message}};
  $('close').onclick=$('cancel').onclick=()=>d.close();
  for(const k of ['RS','SS']){
@@ -99,26 +101,60 @@ export async function studio(opts){
   for(const r of items)row([r.row,r.rs,r.ss||'—',r.target,r.to??'—',r.role],'td');
   wrap.append(t);review.append(wrap)
  }
- $('hold').onclick=run(()=>{
-  const ps=selected($('kind').value);
-  if(ps.length===1&&ps[0].kind==='RS'&&$('SS').value){
-   const h=land.held.find(p=>p.kind==='RS'&&p.id===ps[0].id&&p.group===ps[0].group);
-   const next=h?changes:retain(changes,ps);
-   if(!h){
-    const only=el('button','Keep RS only · leave Blue as is');
-    only.onclick=run(()=>{review.append(el('article','Retain RS '+ps[0].id+' unchanged. Blue stays as it is.'));arm(()=>next)});
-    review.append(only)
-   }
-   proposal((h||ps[0]).points,h||ps[0],next,true);return
+ function previewRetention(table){
+  const {entries,issues}=retentionList(table),added=[],existing=[];
+  const indexes=new Map();
+  for(const {kind,id} of entries){
+   const group=$(kind).value;
+   if(land.held.some(h=>h.kind===kind&&h.group===group&&h.id===id)){existing.push(kind+' '+id);continue}
+   try{
+    if(!indexes.has(kind))indexes.set(kind,get(kind));
+    const p=source(indexes.get(kind),id,kind);
+    p.links=rows.filter(r=>(kind==='RS'?r.rs:r.ss)===id);
+    added.push(p)
+   }catch(e){issues.push(kind+' '+id+' · '+e.message.replace(kind+' '+id+' · ',''))}
   }
-  const next=retain(changes,ps);
-  review.append(el('article','Retain unchanged · '+ps.map(p=>p.kind+' '+p.id).join(', ')+' · exact linked Green copies. Automatic adjustments will skip these plots.'));
-  for(const p of ps){
-   review.append(el('b',p.kind+' '+p.id),picture(p.points,[],[p.label],true));
-   table(p.links.map(r=>({...r,to:r.ss,role:'Retain'})))
+  review.append(el('article',added.length+' ready · '+existing.length+' already retained · '+issues.length+' to check. Blue lines, labels and subdivisions stay unchanged.'));
+  for(const kind of ['RS','SS']){
+   const ids=added.filter(p=>p.kind===kind).map(p=>p.id);
+   if(ids.length)review.append(el('p',kind+' ('+ids.length+') · '+ids.join(', ')))
   }
-  if(selectionWarnings.length){review.append(el("article",selectionWarnings.join(" ")));$("apply").textContent="Apply with warnings"}
-  arm(()=>next)
+  if(existing.length)review.append(el('p','Already retained · '+existing.join(', ')));
+  if(issues.length)review.append(el('article','Skipped · '+issues.join(' • ')));
+  if(!added.length)return;
+  if(added.length===1)review.append(picture(added[0].points,[],[added[0].label],true));
+  $('apply').textContent='Confirm and retain '+added.length;
+  arm(()=>retain(changes,added))
+ }
+ $('hold').onclick=run(()=>previewRetention([['Survey','Plot Number'],[$('kind').value,$('ids').value]]));
+ $('template').onclick=async()=>{
+  try{
+   const {r:book}=await import('./_next/static/chunks/colourNames-BoETVYye.js');
+   const a=document.createElement('a');
+   a.download='BhuMitra-Retain-Plots.xlsx';
+   a.href=URL.createObjectURL(book([{name:'Retain',rows:[['Survey','Plot Number'],['RS','924'],['RS','925'],['SS','1551']]},
+    {name:'Instructions',rows:[['Replace all examples on the first sheet before uploading.'],['Use RS or SS in Survey. Enter one plot per row.'],['Format Plot Number as Text for subdivisions such as 12/3.'],['Each row is independent. Only confirmed plots will be retained.']]}]));
+   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+  }catch(e){out.textContent=e.message}
+ };
+ $('upload').onclick=()=>$('retainFile').click();
+ $('retainFile').onchange=async()=>{
+  const file=$('retainFile').files[0];if(!file)return;
+  $('retainFile').value='';reset();
+  const token=revision;
+  review.textContent='Reading plot list…';
+  try{
+   const table=await loadTable(file);
+   if(!d.open||token!==revision)return;
+   reset();review.append(el('b',file.name));previewRetention(table)
+  }catch(e){if(token===revision){reset();out.textContent=e.message}}
+ };
+ $('copyRS').onclick=run(()=>{
+  if($('kind').value!=='RS')throw Error('Choose RS first.');
+  const ps=selected('RS');
+  if(ps.length!==1)throw Error('Enter one RS number to copy onto Blue.');
+  const h=land.held.find(p=>p.kind==='RS'&&p.id===ps[0].id&&p.group===ps[0].group);
+  proposal((h||ps[0]).points,h||ps[0],h?changes:retain(changes,ps),true)
  });
  const mergedList=land.green.filter(g=>!g.linked);
  function syncSummaryBar(){
@@ -334,10 +370,11 @@ export async function studio(opts){
  if(excel){$('RS').disabled=true;$('SS').disabled=true}
  $('kind').value=opts.kind||'RS';$('ids').value=opts.ids||'';
  if(ring){
-  for(const k of ['merge','cover','hold','draw'])$(k).hidden=true;
+  for(const k of ['retentionFiles','copyRS','merge','cover','hold','draw'])$(k).hidden=true;
   $('ids').parentElement.hidden=true;
   $('SS').disabled=true;$('RS').disabled=true;
   run(()=>proposal(ring))()
  }
- else if(opts.action)$(opts.action).click()
+ else if(opts.action)$(opts.action).click();
+ else if(opts.focusRetention)$('ids').focus()
 }
