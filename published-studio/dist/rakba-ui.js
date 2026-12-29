@@ -48,11 +48,11 @@ export function excelMapping(opts){
  <div><b>Recommended Excel format</b><table>${tableHTML}</table><button data-x="template">↓ Excel template</button> <button data-x="csv">↓ CSV</button></div>
  </section>
  <details data-x="setup"><summary>Map layers, scale and column mapping</summary>
- <div class="xm-line"><label>Red RS<select data-x="rs"></select></label><label>Blue SS / updated KP<select data-x="ss"><option value="">No blue reference</option></select></label><label>Verified scale 1 : <input type="number" min="1" step="any" data-x="ratio" placeholder="From sheet legend"></label><button data-x="run">Recalculate</button></div>
+ <div class="xm-line"><label>Red RS<select data-x="rs"></select></label><label>Blue SS / updated KP<select data-x="ss"><option value="">No blue reference</option></select></label><label>Verified scale 1 : <input type="number" min="1" step="any" data-x="ratio" placeholder="From sheet legend"></label><label>Start new SS at<input data-x="nextSS" inputmode="numeric" placeholder="Automatic"></label><button data-x="run">Recalculate</button></div>
  <div class="xm-line" data-x="columns"></div><p>Use a verified scale or calibrate the PDF by known distance or area. Changed boundaries or Rakba require a fresh review. Other drafts stay saved.</p><p>SS–KP export reads the original RS and SS and the current KP directly from the PDF. Areas use the map scale. Blank KP numbers with zero final area indicate retired SS numbers. Check Needs Review for unresolved plots.</p></details>
  <output data-x="msg" role="status"></output><progress data-x="bar" hidden></progress>
  <section data-x="results" hidden>
- <div data-x="stats" class="xm-stats"></div>
+ <div data-x="sequence"></div><div data-x="stats" class="xm-stats"></div>
  <div class="xm-line"><button data-x="retainRS">Retain RS</button><button data-x="retainSS">Retain SS</button><button class="primary" data-x="mergeRS">Merge RS → 1 SS</button><button data-x="mergeSS">Merge SS plots</button><button data-x="overlay">Review consolidation</button><button data-x="studio">Plot Studio</button><b data-x="landInfo"></b></div>
  <div class="xm-grid"><section class="xm-left"><b>2 · Review plots</b>
  <div class="xm-line"><input aria-label="Search plots" data-x="query" type="search" placeholder="RS or SS"><select data-x="filter" aria-label="Filter records"><option>All</option><option>Merge RS → 1 SS</option><option>Retain unchanged</option><option>Review consolidation</option><option>Consolidated</option><option>Fix records</option><option>No valid fit</option><option>Generated</option><option>New SS</option><option>Review</option><option>Exact</option><option>Adjusted</option><option>Approved</option></select></div>
@@ -213,6 +213,8 @@ export function excelMapping(opts){
   indexedObjects=opts.objects;
   const mergeGroups=rsGroups(input);
   groups=match(input,red,blue,scale,choices,prior,matchCache);
+  $('nextSS').value=choices.nextSS||'';
+  $('sequence').textContent='Last SS number on Blue · '+(choices.sequence.last==='0'?'—':choices.sequence.last)+' · Next SS number · '+choices.sequence.next;
   const pending=local?groups.filter(g=>!oldRows.has(g)):groups;
   rows=[];$('bar').max=Math.max(1,pending.length);
   let last=performance.now(),skipped=0,done=0;
@@ -396,7 +398,10 @@ export function excelMapping(opts){
    throw Error('Could not import. Previous worksheet kept. '+err.message)
   }
  });
- $('run').onclick=()=>task(()=>{if(!discard())return;choices={};return process()});
+ $('run').onclick=()=>task(()=>{const nextSS=$('nextSS').value.trim();
+  if(nextSS&&(!/^[1-9]\d*$/.test(nextSS)||!Number.isSafeInteger(+nextSS)))throw Error('Enter a positive whole SS number or leave it blank.');
+  if(!discard())return;
+  choices={...choices,nextSS};return process()});
  $('correctRow').onclick=()=>task(()=>{
   if(!discard())return;
   const r=active.r,row=table.find(t=>t.number===r.row);
@@ -417,7 +422,7 @@ export function excelMapping(opts){
    return {...t,ss:match?.ss||t.ss,inferred:match?.inferred,original:source.rows.get(t.row),file:filename,source:source.id}
   });
   const ids=action==='mergeRS'?(g.mergeIds||[g.id]).join(', '):action==='merge'?g.rows.filter(x=>!x.neighbor).map(x=>x.ss).filter(Boolean).join(', '):kind==='RS'?g.id:r.ss;
-  await opts.openStudio({kind,action,ids,scale,blueGroup,redGroup:$('rs').value,excel:{rows:input,ring,rs:g.id},
+  await opts.openStudio({kind,action,ids,scale,blueGroup,redGroup:$('rs').value,excel:{rows:input,nextSS:choices.nextSS,ring,rs:g.id},
    refresh:async()=>{changes=opts.changes;$('filter').value='All';await task(()=>process(r.row))}
   })
  }

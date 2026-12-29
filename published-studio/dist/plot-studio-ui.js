@@ -1,3 +1,6 @@
+import {segments} from './align.js';
+import {drawnObjects} from './drawn-line.js';
+import {labelObject} from './map-labels.js';
 import {desktopGuidance} from './desktop-guidance.js';
 import {state,source,retain,retentionList,mergeRing,mergeRS,plan,applyPlan} from './plot-studio.js';
 import {numbers,indexLayer} from './parcel-align.js';
@@ -52,8 +55,9 @@ export async function studio(opts){
  <p>Retain government RS and SS plots that must stay unchanged. Choose one survey and separate numbers with commas, or upload a mixed list.</p>
  <details id="layers"><summary>Source layers</summary><div class="lsrow">Red RS <select id="RS"></select> Blue SS <select id="SS"></select></div></details>
  <div class="lsrow"><select aria-label="Survey" id="kind"><option>RS</option><option>SS</option></select><input id="ids" aria-label="Plot numbers" placeholder="Plot numbers, e.g. 5, 6, 7"><button class="main" id="hold">Retain unchanged</button><button id="mergeRS">Merge RS → 1 SS</button></div>
+ <label id="blueOption"><input type="checkbox" id="autoBlue" checked> Apply retained RS boundary to Blue automatically after confirmation</label>
  <div class="lsrow" id="retentionFiles"><input hidden type="file" id="retainFile" accept=".xlsx,.csv"><button id="upload">Upload Excel / CSV</button><button id="template">↓ Excel template</button><small>Survey · Plot Number</small></div>
- <details><summary>More tools</summary><div class="lsrow"><button id="copyRS">Retain RS and copy onto Blue</button><button id="merge">Merge SS plots</button><button id="cover">Use RS outline</button><button id="draw">Draw closed Blue plot</button><button id="proposal">Review Excel outline</button></div></details>
+ <details><summary>More tools</summary><div class="lsrow"><button hidden id="copyRS">Retain RS and copy onto Blue</button><button id="merge">Merge SS plots</button><button id="cover">Use RS outline</button><button id="draw">Draw closed Blue plot</button><button id="proposal">Review Excel outline</button></div></details>
  <div class="lssum" id="statusBar"><span class="lssum-lbl">Saved in this map:</span><button type="button" class="lspill" id="toggleHeld" aria-expanded="false" aria-controls="held"></button><button type="button" class="lspill" id="toggleMerged" aria-expanded="false" aria-controls="merged"></button></div>
  <section id="held" hidden></section><section id="merged" hidden></section><section id="review"></section><output role="alert"></output>
  <footer><button id="cancel">Cancel</button><button id="apply" class="main" disabled>Confirm and apply</button></footer>`;
@@ -62,8 +66,13 @@ export async function studio(opts){
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
  const selectionWarnings=[];
  let pending=null,rows=excel?.rows||[],cache=new Map(),readError='';
- let revision=0;
- const reset=()=>{revision++;selectionWarnings.length=0;$('apply').textContent='Confirm and apply';review.replaceChildren();pending=null;$('apply').disabled=true;out.textContent=''};
+ let revision=0,retentionTable;
+ $('autoBlue').checked=true;
+ $('autoBlue').onchange=()=>{
+  const table=retentionTable;
+  if(table)run(()=>previewRetention(table))()
+ };
+ const reset=()=>{revision++;retentionTable=null;selectionWarnings.length=0;$('apply').textContent='Confirm and apply';review.replaceChildren();pending=null;$('apply').disabled=true;out.textContent=''};
  const run=fn=>()=>{reset();try{fn()}catch(e){out.textContent=e.message}};
  $('close').onclick=$('cancel').onclick=()=>d.close();
  for(const k of ['RS','SS']){
@@ -101,26 +110,80 @@ export async function studio(opts){
   for(const r of items)row([r.row,r.rs,r.ss||'—',r.target,r.to??'—',r.role],'td');
   wrap.append(t);review.append(wrap)
  }
+ // Use the last draft for the next RS, including clipped PDF paths and replacement labels.
+ function draftContext(next){
+  const originals=objects.filter(o=>!o.source&&!o.added);
+  const sources=new Map(originals.map(o=>[o.key,o]));
+  const list=originals.filter(o=>o.type==='line'?!next[o.key]?.removed?.[o.index]:next[o.key]?.text!=='');
+  for(const c of next.copies||[]){
+   if(c.draw)continue;
+   const src=sources.get(c.source)||objects.find(o=>o.source===c.source);
+   if(!src)throw Error('Reopen the Blue layer to verify the edited paths.');
+   const {a,b,c:u,d,e,f}=src.m;
+   const points=c.points.map((p,at)=>{
+    const {x,y}=next[c.key]?.[at]||p;
+    return {x:a*x+u*y+e,y:b*x+d*y+f,at}
+   });
+   list.push({...src,...c,points,index:0,removed:false,filled:false})
+  }
+  list.push(...drawnObjects(next),...(next.labels||[]).map(l=>labelObject(l,bm.scale*(opts.page?.userUnit||1))));
+  const refs=segments(list,names,bm.styles||{}),model={...bm,changes:next};
+  return {objects:list,refs,bm:model,blue:indexLayer(list,refs,names,model,vp,$('SS').value,'blue',new Set())}
+ }
  function previewRetention(table){
+  retentionTable=table;
+  const targets=[],auto=$('autoBlue').checked;
+  const queue=p=>{
+   if(auto&&p.kind==='RS'&&!land.green.some(g=>g.group===$('SS').value&&g.retainedRS?.group===p.group&&g.retainedRS.id===p.id))targets.push(p)
+  };
   const {entries,issues}=retentionList(table),added=[],existing=[];
   const indexes=new Map();
   for(const {kind,id} of entries){
    const group=$(kind).value;
-   if(land.held.some(h=>h.kind===kind&&h.group===group&&h.id===id)){existing.push(kind+' '+id);continue}
+   const held=land.held.find(h=>h.kind===kind&&h.group===group&&h.id===id);
+   if(held){queue(held);existing.push(kind+' '+id);continue}
    try{
     if(!indexes.has(kind))indexes.set(kind,get(kind));
     const p=source(indexes.get(kind),id,kind);
     p.links=rows.filter(r=>(kind==='RS'?r.rs:r.ss)===id);
-    added.push(p)
+    added.push(p);queue(p)
    }catch(e){issues.push(kind+' '+id+' · '+e.message.replace(kind+' '+id+' · ',''))}
   }
-  review.append(el('article',added.length+' ready · '+existing.length+' already retained · '+issues.length+' to check. Blue lines, labels and subdivisions stay unchanged.'));
+  review.append(el('article',added.length+' ready · '+existing.length+' already retained · '+issues.length+' to check.'+(targets.length?' Review the Blue changes below.':' Blue lines, labels and subdivisions stay unchanged.')));
   for(const kind of ['RS','SS']){
    const ids=added.filter(p=>p.kind===kind).map(p=>p.id);
    if(ids.length)review.append(el('p',kind+' ('+ids.length+') · '+ids.join(', ')))
   }
   if(existing.length)review.append(el('p','Already retained · '+existing.join(', ')));
   if(issues.length)review.append(el('article','Skipped · '+issues.join(' • ')));
+  if(targets.length){
+   const token=revision;
+   let next=added.length?retain(changes,added):changes,previous=null,count=0;
+   const summary=el('article','');review.append(summary);
+   const step=()=>{
+    if(token!==revision||!d.open)return;
+    const rs=targets[count++];
+    summary.textContent='Previewing RS '+rs.id+' · '+count+' / '+targets.length;
+    try{
+     if(previous!==next){
+      previous=next;
+      draft=count===1?{blue:get('SS')} :draftContext(next)
+     }
+     if(!draft)throw Error('Check the Blue layer.');
+     next=proposal(rs.points,rs,next,true,null,[],draft)
+    }catch(e){
+     previous=null;
+     review.append(el('article','RS '+rs.id+' · Retain only. Blue change skipped · '+e.message))
+    }
+    if(count<targets.length){setTimeout(step,0);return}
+    const applied=state(next).green.length-land.green.length-added.length;
+    summary.textContent=applied+' / '+targets.length+' RS outlines to apply to working Blue. Original PDF stays unchanged.';
+    $('apply').textContent=applied?'Confirm and apply':'Confirm retention only';
+    if(added.length||applied)arm(()=>next)
+   };
+   let draft;
+   step();return
+  }
   if(!added.length)return;
   if(added.length===1)review.append(picture(added[0].points,[],[added[0].label],true));
   $('apply').textContent='Confirm and retain '+added.length;
@@ -133,7 +196,7 @@ export async function studio(opts){
    const a=document.createElement('a');
    a.download='BhuMitra-Retain-Plots.xlsx';
    a.href=URL.createObjectURL(book([{name:'Retain',rows:[['Survey','Plot Number'],['RS','924'],['RS','925'],['SS','1551']]},
-    {name:'Instructions',rows:[['Replace all examples on the first sheet before uploading.'],['Use RS or SS in Survey. Enter one plot per row.'],['Format Plot Number as Text for subdivisions such as 12/3.'],['Each row is independent. Only confirmed plots will be retained.']]}]));
+    {name:'Instructions',rows:[['Replace all examples on the first sheet before uploading.'],['Use RS or SS in Survey. Enter one plot per row.'],['Format Plot Number as Text for subdivisions such as 12/3.'],['Review before confirming. RS outlines apply to working Blue by default.'],['Uncheck the Blue option for retention only. Protected SS plots take priority.']]}]));
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
   }catch(e){out.textContent=e.message}
  };
@@ -156,7 +219,7 @@ export async function studio(opts){
   const h=land.held.find(p=>p.kind==='RS'&&p.id===ps[0].id&&p.group===ps[0].group);
   proposal((h||ps[0]).points,h||ps[0],h?changes:retain(changes,ps),true)
  });
- const mergedList=land.green.filter(g=>!g.linked);
+ const mergedList=land.green.filter(g=>!g.linked&&!g.retainedRS);
  function syncSummaryBar(){
   const th=$('toggleHeld'),tm=$('toggleMerged');
   th.textContent='Retained ('+land.held.length+')';
@@ -197,11 +260,16 @@ export async function studio(opts){
    const item=el('div','');item.className='lsitem';
    const info=el('div','');info.append(el('b',p.kind+' '+p.id));
    const aVal=opts.factor?(p.area*opts.factor).toFixed(4)+' dec':p.area.toFixed(1)+' px²';
-   const meta=el('div','Linked Green copy · '+aVal);meta.className='lsitem-meta';
+   const applied=p.kind==='RS'&&land.green.findLast(g=>g.retainedRS?.group===p.group&&g.retainedRS.id===p.id);
+   const meta=el('div',(applied?'Applied to Blue · SS '+applied.id:'Linked Green copy')+' · '+aVal);meta.className='lsitem-meta';
    info.append(meta);
    const acts=el('div','');acts.className='lsitem-acts';
-   if(p.kind==='RS'){
-    const use=el('button','Use on Blue');use.onclick=run(()=>proposal(p.points,p,changes,true));acts.append(use);
+   if(p.kind==='RS'&&!applied){
+    const use=el('button','Use on Blue');use.onclick=run(()=>{
+     $('autoBlue').checked=true;
+     $('RS').value=p.group;
+     previewRetention([['Survey','Plot Number'],['RS',p.id]])
+    });acts.append(use);
    }
    const view=el('button','View');
    view.onclick=run(()=>{review.append(el('b','Linked Green copy · '+p.kind+' '+p.id),picture(p.points,[],[p.label],true));table((p.links||[]).map(r=>({...r,to:r.ss,role:'Retain'})))});
@@ -251,10 +319,11 @@ export async function studio(opts){
  renderHeldDrawer();
  renderMergedDrawer();
  syncSummaryBar();
- function proposal(ps,parent,retained,trace=false,merged=null,extraWarnings=[]){
-  const context={...opts,trace,changes:retained||changes};
+ function proposal(ps,parent,retained,trace=false,merged=null,extraWarnings=[],draft=null){
+  const context={...opts,...draft,trace,changes:retained||changes};
 
-  const blue=get('SS'),p=merged||plan(context,blue,ps,rows,parent);
+  const blue=draft?.blue||get('SS'),p=merged||plan(context,blue,ps,rows,parent);
+  if(draft&&p.errors.length)throw Error(p.errors.join(' '));
   p.warnings.push(...extraWarnings,...selectionWarnings);
   if(readError&&(merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated)))p.warnings.push(readError);
   if((merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated))&&!excel&&opts.savedGroup&&opts.savedGroup!==blue.group)p.warnings.push('Check the worksheet layer in Excel Mapping first.');
@@ -338,6 +407,11 @@ export async function studio(opts){
    review.append(warnings);
    $('apply').textContent='Apply with warnings'
   }
+  if(draft){
+   const next=applyPlan(context,p,warned);
+   next.land.green.at(-1).retainedRS={group:parent.group,id:parent.id};
+   return next
+  }
   arm(()=>applyPlan(context,p,warned))
  }
  $('mergeRS').onclick=run(()=>{
@@ -370,7 +444,7 @@ export async function studio(opts){
  if(excel){$('RS').disabled=true;$('SS').disabled=true}
  $('kind').value=opts.kind||'RS';$('ids').value=opts.ids||'';
  if(ring){
-  for(const k of ['retentionFiles','copyRS','merge','cover','hold','draw'])$(k).hidden=true;
+  for(const k of ['blueOption','retentionFiles','copyRS','merge','cover','hold','draw'])$(k).hidden=true;
   $('ids').parentElement.hidden=true;
   $('SS').disabled=true;$('RS').disabled=true;
   run(()=>proposal(ring))()

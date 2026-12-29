@@ -1268,7 +1268,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
 
     if(groups.has(previous))$('layer').value=previous;
     else{
-     const blue=bm.referenceIds?.size&&refs.blue.find(e=>groups.has(e.o.group)&&!bm.styles[e.o.group]?.lock);
+     const blue=bm.referenceIds?.size?refs.blue.find(e=>groups.has(e.o.group)&&!bm.styles[e.o.group]?.lock):null;
      const initial=blue?.o.group||layers.find(l=>l.key===live().searchLayer)?.ids.find(id=>groups.has(id));
      if(initial)$('layer').value=initial
     }

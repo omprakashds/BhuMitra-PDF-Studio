@@ -13,14 +13,14 @@ function run(parent,prior=new Map()){
  return match(rows,red,blue,scale,choices,prior)
 }
 const [g,b]=run(9.01);
-assert.equal(g.rows[1].ss,'1601');assert.equal(b.rows[1].ss,'1602');
+assert.equal(g.rows[1].ss,'102');assert.equal(b.rows[1].ss,'103');
 assert.equal(run(9.011)[0].rows.length,1);
 g.item=generate(g,f)[0];
 assert(g.item.ok);assert(Math.abs(g.item.stats[1].actual-.99)<1e-6);
 const saved=snapshot(g,f,{project:'test'});
 assert(saved.rows[1].surplus);
 const [again]=run(9.01,new Map([['602',saved]]));
-assert.equal(again.rows[1].ss,'1601');
+assert.equal(again.rows[1].ss,'102');
 assert(check(again,saved.parts,f).ok);
 const [small]=run(100);
 assert.equal(small.rows.length,1);
@@ -32,3 +32,18 @@ const items=[g,b].flatMap(g=>g.rows.map((r,i)=>({r,i,g})));
 g.approved=true;
 assert.equal(afterReview(items,items[1]),items[2]);
 console.log('Threshold, extra SS IDs, approval reload, severe shortfalls and worksheet order passed')
+import {ssSequence} from '../dist/rakba-balance.js';
+const contaminated={labels:[{value:'1657'},{value:'999999'}]};
+const seq=ssSequence(contaminated,['001658','999998']);
+assert.equal(seq.take(),'1659');
+assert.equal(ssSequence(contaminated,['2000'],'2000').take(),'2001');
+delete choices['extra:603'];
+choices['extra:602']='1000000';
+assert.equal(run(9.01)[0].rows[1].ss,'102');
+const approved=structuredClone(saved);
+approved.rows[1].ss='999999';
+const restored=run(9.01,new Map([['602',approved]]));
+assert.equal(restored[0].rows[1].ss,'999999');
+assert.equal(restored[1].rows[1].ss,'102');
+choices.nextSS='1600';
+assert.equal(run(9.01)[0].rows[1].ss,'1601');

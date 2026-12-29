@@ -1,3 +1,4 @@
+import {ssSequence} from './rakba-balance.js';
 import {localLines} from './shared-side.js';
 import {scanGaps} from './repair-gaps.js';
 // Rebuild logical SS parcels from the same vector edges that will be committed.
@@ -120,9 +121,7 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
   }
  }
  const neighbours=[],seen=new Set(),covered=new Set(blue.labels.filter(l=>inside(ring,l)));
- let last=0;
- for(const n of [id,...blue.labels.map(l=>l.value),...rows.map(r=>r.ss),...(opts.changes.land?.green||[]).map(g=>g.id)])
-  if(/^\d+$/.test(n))last=Math.max(last,+n);
+ const sequence=ssSequence(blue,[id,...rows.map(r=>r.ss),...(opts.changes.land?.green||[]).filter(g=>g.kind!=='RS'&&g.group===blue.group).map(g=>g.id)],opts.excel?.nextSS);
  for(const c of cells){
   const original=area(c.points),epsilon=tolerance(original),cut=overlap(c.points,ring);
   const remaining=original-cut;
@@ -148,7 +147,7 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
   // Only assign a new number to a genuinely unlabelled closed remainder.
   if(opts.operator&&cut>epsilon&&pieces.length&&old.length<=1&&(pieces.length>1||!old.length)&&
      pieces.every(f=>!seen.has(f)&&pointIn(f.points,f.pt)&&!blue.labels.some(l=>on(f.points,l)))&&
-     Number.isSafeInteger(last+pieces.length)){
+     Number.isSafeInteger(+sequence.peek()+pieces.length)){
    const source=old[0],moved=relocate.has(source);
    const survivor=source&&!covered.has(source)?pieces.find(f=>pointIn(f.points,source)):null;
    const largest=pieces.reduce((a,b)=>a.size>=b.size?a:b);
@@ -156,7 +155,7 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
     for(const f of pieces){
      const keep=f===survivor,relocated=moved&&f===largest,created=!keep&&!relocated;
      seen.add(f);
-     neighbours.push({from:number,id:created?String(++last):number,created,relocated,
+     neighbours.push({from:number,id:created?sequence.take():number,created,relocated,
       position:keep?{x:source.x,y:source.y}:f.pt,before:original,after:f.size,points:simple(f.points)})
     }
     errors.push('SS '+number+' would split into '+pieces.length+' remaining part(s). Check the proposed numbers.');
@@ -179,8 +178,8 @@ export function reconstruct(opts,blue,ring,cells,rows,id,errors,notes,relocate){
   }
   if(labels.length===0&&!covered.has(old[0])){errors.push('SS '+number+' would lose its label.');continue}
   const moved=relocate.has(old[0]);
-  const assigned=moved?number:labels[0]?.value??String(++last);
-  if(!Number.isSafeInteger(last)||!pointIn(f.points,f.pt)){errors.push('Check the new SS label position.');continue}
+  const assigned=moved?number:labels[0]?.value??sequence.take();
+  if((!moved&&!labels.length&&!Number.isSafeInteger(+assigned))||!pointIn(f.points,f.pt)){errors.push('Check the new SS label position.');continue}
   neighbours.push({from:number,id:assigned,created:!labels.length&&!moved,relocated:moved,position:labels[0]?{x:labels[0].x,y:labels[0].y}:f.pt,
    before:original,after:f.size,points:simple(f.points)})
  }

@@ -1,3 +1,4 @@
+import {ssSequence} from './rakba-balance.js';
 import {plotId} from './plot-id.js';
 import {area,validLoop,projectPoint,length,edges} from './pdf-objects.js';
 import {inside} from './pdf-offset.js';
@@ -148,7 +149,7 @@ export function mergeRS(opts,blue,plots,rows=[]){
  if(stated.length>1&&!stated.every(id=>covered.includes(id)))problems.push('These rows point to different SS plots outside the merge. Check the Excel links.');
  const targetID=stated.length===1?stated[0]:null;
  const used=[...blue.labels.map(l=>l.value),...rows.map(r=>r.ss)].filter(n=>/^\d+$/.test(n));
- let newId=targetID||String(used.reduce((n,v)=>Math.max(n,+v),0)+1);
+ let newId=targetID||ssSequence(blue,used,opts.excel?.nextSS).take();
  if(!covered.length&&(!/^\d+$/.test(newId)||!Number.isSafeInteger(+newId)||blue.labels.some(l=>+l.value===+newId ))) {
   if(!opts.operator)fail('SS '+newId+' is already elsewhere or invalid. Check the Excel number.');
   problems.push('Excel SS '+newId+' is unavailable. A new number is proposed instead.');
@@ -196,8 +197,8 @@ export function plan(opts,blue,ring,rows=[],parent){
  }
  const protectedIds=new Set([...land.held.filter(h=>h.kind==='SS').map(h=>h.id),...land.green.flatMap(g=>g.linked?[]:[g.id,...g.moves.map(m=>m.to)])]);
  const available=covered.filter(l=>!relocate.has(l));
- const used=[...blue.labels.map(l=>l.value),...(opts.allRows||rows).map(r=>r.ss),...land.green.map(g=>g.id)];
- const fresh=String(used.reduce((m,v)=>/^\d+$/.test(v)?Math.max(m,+v):m,0)+1);
+ const used=[...blue.labels.map(l=>l.value),...(opts.allRows||rows).map(r=>r.ss),...land.green.filter(g=>g.kind!=='RS'&&g.group===blue.group).map(g=>g.id)];
+ const fresh=ssSequence(blue,used,opts.excel?.nextSS).take();
  const newId=opts.newId||fresh;
  const {ids,id,moves,errors}=!covered.length&&(opts.operator||parent?.rsPlots&&opts.newId)?{ids:[],id:newId,moves:[],errors:[]}:numbering(blue.labels,available,protectedIds);
  if(!covered.length){

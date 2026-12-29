@@ -15,7 +15,7 @@ const choices={},rs=records([[],['43',68,67,22],['43',68,66,23],['43',68,66,23]]
 const run=(map=blue,prior=new Map(),size=67.37262)=>match(rs,red,map,Math.sqrt(size*40.468564224/area(parent.points)),choices,prior)[0];
 const g=run(),f=g.available/area(parent.points);
 assert.deepEqual(g.errors,[]);
-assert.deepEqual(g.rows.map(r=>r.ss),['67','66','995']);
+assert.deepEqual(g.rows.map(r=>r.ss),['67','66','68']);
 assert(g.rows[2].unlabelled&&g.rows[2].raw[2]==='66');
 assert(rs[2].errors.length&&rs[2].ss==='66');
 g.item=generate(g,f)[0];assert(g.item?.ok);
@@ -23,7 +23,7 @@ for(const [i,v] of [22,23,23].entries())assert(Math.abs(g.item.stats[i].actual-v
 const saved=snapshot(g,f,{project:'test'});
 assert(saved.rows[2].unlabelled);
 const again=run(blue,new Map([['43',saved]]));
-assert.equal(again.rows[2].ss,'995');assert(check(again,saved.parts,f).ok);
+assert.equal(again.rows[2].ss,'68');assert(check(again,saved.parts,f).ok);
 assert(run({...blue,labels:[...blue.labels,{value:'66',x:785,y:720}]}).errors.length);
-assert.deepEqual(run(blue,new Map(),71).rows.map(r=>r.ss),['67','66','995','996']);
+assert.deepEqual(run(blue,new Map(),71).rows.map(r=>r.ss),['67','66','68','69']);
 console.log('RS 43 reconstructed test',g.item.stats.map(s=>s.actual.toFixed(5)));
