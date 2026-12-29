@@ -82,7 +82,12 @@ export function manageLayers({bm,names,layers,hidden,active,apply}){
   const load=o=>{opacity.value=o.opacity??100;width.value=o.width||'';custom.checked=!!o.ink;ink.value=o.ink||group?.color||'#161616';preview()};
   load(s);ink.oninput=()=>custom.checked=true;opacity.oninput=preview;row.querySelector('button').onclick=()=>load({});
   show.onchange=()=>{for(const r of rows)if(r.group===group)r.show.checked=show.checked};
-  rows.push({group,id,show,include,lock,width,opacity,custom,ink,status:row.querySelector('small')});grid.append(row);
+  const survey=document.createElement('select');
+  survey.setAttribute('aria-label','Editing survey for '+name);
+  for(const key of ['','SS','RS','CS','Other'])survey.add(new Option(key||'Auto',key));
+  survey.value=references.has(id)?'RS':s.survey||'';survey.disabled=references.has(id);
+  const field=document.createElement('label');field.append('Editing survey ',survey);row.append(field);
+  rows.push({group,id,show,include,lock,width,opacity,custom,ink,survey,status:row.querySelector('small')});grid.append(row);
   if(references.has(id))lock.onchange=async()=>{
    if(lock.checked)return referenceStatus(true);
    referenceStatus(true);
@@ -101,7 +106,7 @@ export function manageLayers({bm,names,layers,hidden,active,apply}){
   const styles={...options};
   for(const r of rows){
    if(!r.width.reportValidity())return;
-   styles[r.id]={lock:r.lock.checked,print:r.include.checked,opacity:+r.opacity.value,width:+r.width.value,ink:r.custom.checked?r.ink.value:null}
+   styles[r.id]={survey:r.survey.value,lock:r.lock.checked,print:r.include.checked,opacity:+r.opacity.value,width:+r.width.value,ink:r.custom.checked?r.ink.value:null}
   }
   try{localStorage.setItem(bm.key+':styles',JSON.stringify(storedStyles(styles,references)))}catch{msg.textContent='Unable to save settings. Check device storage.';return}
   const reference=rows.find(r=>references.has(r.id));
@@ -125,4 +130,66 @@ export function applyPaint(g,style,method,draw){
   c.strokeAlpha=sa;c.fillAlpha=fa;c.lineWidth=w;
   [ctx.globalAlpha,ctx.strokeStyle,ctx.lineWidth]=old
  }
+}
+
+// Classify visible objects without rewriting the PDF's optional content groups.
+// Layer colours chosen for printing must never change the inferred survey.
+export function editingTasks(objects,names,bm){
+ const family=id=>String(names.get(id)||id).toLowerCase().replace(/[\s_-]+(?:default|plot numbers?|labels?|boundaries|geometry|text|numbers?)$/i,'').trim();
+ const survey=id=>{
+  if(bm.referenceIds?.has(id)||referenceName(names.get(id)))return 'RS';
+  if(bm.styles?.[id]?.survey)return bm.styles[id].survey;
+  const name=String(names.get(id)||'').toLowerCase().replace(/[_-]/g,' ');
+  if(/\b(?:ss|kistwar|kishtwar|khanapuri|kp)\b/.test(name))return 'SS';
+  if(/\brs\b/.test(name))return 'RS';
+  if(/\bcs\b/.test(name))return 'CS';
+  return ''
+ };
+ function ink(o){
+  const hex=o.color||o.ink;
+  if(!/^#[0-9a-f]{6}$/i.test(hex))return '';
+  const [r,g,b]=hex.slice(1).match(/../g).map(v=>parseInt(v,16));
+  return b>Math.max(r,g)+20?'SS':r>Math.max(g,b)+20?'RS':''
+ }
+ const families=new Map(),native=new Map();
+ for(const o of objects){
+  if(o.removed)continue;
+  const role=survey(o.group)||(o.type==='line'&&!o.filled?ink(o):'');
+  if(!role)continue;
+  for(const [map,key] of [[families,family(o.group)],[native,o.group]]){
+   if(!map.has(key))map.set(key,new Set());
+   map.get(key).add(role)
+  }
+ }
+ const tasks=new Map();
+ function task(role,kind,group){
+  const key=JSON.stringify([role,kind,group]);
+  if(!tasks.has(key))tasks.set(key,{key,role,kind,group,items:[]});
+  return tasks.get(key)
+ }
+ for(const o of objects){
+  if(o.removed||o.type==='text'&&!o.text?.trim())continue;
+  const group=o.group,set=native.get(group)||families.get(family(group));
+  const role=survey(group)||(set?.size===1?[...set][0]:ink(o))||'Other';
+  let kind=o.type==='line'?'Boundaries':/^[0-9०-९]+[a-z]?(?:[/.⁄∕-][0-9०-९]+[a-z]?)*$/i.test(o.text.trim())?'Plot numbers':'Text';
+  if(role==='Other')kind=o.type==='line'?'Objects':'Text';
+  if(o.filled){task('Other','Objects',group).items.push(o);continue}
+  task(role,kind,group).items.push(o);
+
+ }
+ // A blank text layer is still a valid destination for the first label.
+ for(const role of ['SS','RS','CS']){
+  const list=[...tasks.values()].filter(t=>t.role===role).sort((a,b)=>b.items.length-a.items.length);
+  if(!list.length)continue;
+  for(const kind of ['Plot numbers','Text'])if(!list.some(t=>t.kind===kind))
+   task(role,kind,(list.find(t=>t.kind!=='Boundaries')||list[0]).group)
+ }
+ const rank=t=>['SS','RS','CS','Other'].indexOf(t.role)*5+['Boundaries','Plot numbers','Text','Objects'].indexOf(t.kind);
+ const list=[...tasks.values()].sort((a,b)=>rank(a)-rank(b)||b.items.length-a.items.length);
+ for(const t of list){
+  const siblings=list.filter(s=>s.role===t.role&&s.kind===t.kind);
+  t.title=t.role+' '+t.kind+(siblings.length>1?' · '+(siblings.indexOf(t)+1):'');
+  t.family=family(t.group)
+ }
+ return list
 }

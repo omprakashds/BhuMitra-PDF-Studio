@@ -88,6 +88,8 @@ export function excelMapping(opts){
  const ids=t=>[...new Set(refs[t].map(e=>e.o.group))];
  for(const [t,k] of [['red','rs'],['blue','ss']])for(const id of ids(t))$(k).add(new Option(names.get(id)||id,id));
  if(ids('blue').length)$('ss').selectedIndex=1;
+ if(ids('blue').includes(opts.initialSS))$('ss').value=opts.initialSS;
+ if(ids('red').includes(opts.initialRS))$('rs').value=opts.initialRS;
  const trusted=opts.scale>0&&!state.unverified;
  if(trusted&&state.sourceRatio>0)$('ratio').placeholder='Current · '+dec(state.sourceRatio);
  let scale=trusted?opts.scale:0,f=factor(scale),groups=[],rows=[],active,table,map,filename,source,red,blue,choices={},history=[],db,project,meta,working=false;

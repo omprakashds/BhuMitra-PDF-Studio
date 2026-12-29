@@ -56,9 +56,10 @@ const filterCode=dock.slice(dock.indexOf('let lastSearchGroup;'),dock.indexOf(' 
 const picker={value:'blue-strokes',parentElement:{style:{setProperty(){}},classList:{toggle(){}}},selectedOptions:[]};
 const refilter=Function('$','layers','live',`
  const names=new Map(),bm={},objects=[],targets=()=>[],locked=()=>false,layerPen=()=>({ink:'#0000ff'});
- let pdfTargets,visible;
+ let pdfTargets,visible,task=null;
+ const boundaryTask=role=>({group:role==='SS'?'blue-strokes':'red'});
  ${filterCode}
- return filter
+ return (next=null)=>{task=next;filter()}
 `)(()=>picker,layers,()=>({followLayer:follow}));
 refilter();
 assert.equal(scope,'layer:SS');
@@ -68,3 +69,7 @@ assert.equal(scope,'base');
 picker.value='red';
 refilter();
 assert.equal(scope,'layer:RS');
+
+picker.value='number-layer';
+refilter({role:'SS',group:picker.value,items:[]});
+assert.equal(scope,'layer:SS');

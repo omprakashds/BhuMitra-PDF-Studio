@@ -78,3 +78,22 @@ const exampleLine={type:'line',points:[{x:0,y:0},{x:1,y:0}]};
 const targets=segments([{...exampleLine,group:'20R',ink:'#000000'},{...exampleLine,group:'19R',ink:'#0000ff'}],new Map([['20R','CS_Merge']]),saved);
 assert.equal(targets.red.length,1);
 assert.equal(targets.blue.length,1);
+
+import {editingTasks} from '../dist/layers.js';
+{
+ const groups=new Map([['b','Survey X'],['t','Survey X - Default'],['r','CS_Merge'],['c','CS Geometry'],['x','misc']]);
+ const lines=['b','r','c','x'].map(group=>({group,type:'line',ink:group==='b'?'#0055ff':'#000000'}));
+ const labels=['679','१२३/४','Canal',''].map(text=>({group:'t',type:'text',text}));
+ const data=[...lines,...labels,{type:'line',group:'b',removed:true}];
+ const original=structuredClone(data);
+ const tasks=editingTasks(data,groups,{styles:{b:{ink:'#ff0000'}}});
+ assert.equal(tasks[0].title,'SS Boundaries');
+ assert.deepEqual(tasks[0].items,[lines[0]]);
+ assert.deepEqual(tasks.find(t=>t.title==='SS Plot numbers').items,labels.slice(0,2));
+ assert.deepEqual(tasks.find(t=>t.title==='SS Text').items,[labels[2]]);
+ assert.equal(tasks.find(t=>t.title==='RS Boundaries').group,'r');
+ assert.equal(tasks.find(t=>t.title==='CS Boundaries').group,'c');
+ assert.equal(tasks.find(t=>t.title==='Other Objects').group,'x');
+ assert.equal(editingTasks([lines[3]],groups,{styles:{x:{survey:'SS'}}})[0].role,'SS');
+ assert.deepEqual(data,original);
+}

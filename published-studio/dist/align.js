@@ -10,6 +10,9 @@ export function colour(o,names,styles){
  if(style?.opacity===0)return '';
  const name=names.get(o.group)||'';
  if(referenceName(name))return 'red';
+ if(style?.survey==='SS')return 'blue';
+ if(['CS','RS'].includes(style?.survey))return 'red';
+ if(style?.survey==='Other')return '';
  const ink=(!o.draw?.independent&&style?.ink)||o.ink;
  if(typeof ink==='string'&&/^#[0-9a-f]{6}$/i.test(ink)){
   const [r,g,b]=[1,3,5].map(i=>parseInt(ink.slice(i,i+2),16));
