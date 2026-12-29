@@ -44,7 +44,7 @@ import {layout as paperPlan} from '../dist/print-layout.js';
 {
  const [rs,ss]=mapChoices([[refs[0],{name:'Red'}],[refs[1],{name:'Blue'}]],[]);
  const sources={rs,ss,work:ss};
- const changes=newStroke({},[{x:40,y:40},{x:70,y:80}],false,refs[1],'#00ff00',.25);
+ const changes=newStroke(newStroke({},[{x:11,y:12},{x:23,y:35}],false,refs[0],'#ff0000',.25),[{x:40,y:40},{x:70,y:80}],false,refs[1],'#00ff00',.25);
  const plan=paperPlan([841,1189],{paper:'A0',source:1000,target:4000});
  assert.equal(filename('Dhawai (428).pdf',1,'compareSS',plan),'Dhawai_428_Kistwar_vs_Khanapuri_1-4000.pdf');
  for(const key of ['rsMap','kistwar','khanapuri','compareSS','compareRS']){
@@ -59,6 +59,7 @@ import {layout as paperPlan} from '../dist/print-layout.js';
   assert.equal(forms.length,names.length);
   for(const [i,stream] of forms.entries()){
    assert.equal(stream.includes('40 40 m 70 80 l'),names[i]==='Khanapuri SS');
+   assert(!stream.includes('11 12 m 23 35 l'))
    assert.equal(stream.includes('[4 2] 0 d'),key==='compareSS'&&i===0);
    assert.match(stream,names[i]==='Khanapuri SS'?/0 0 0 RG/:names[i]==='RS'?/0\.827451 0\.1254902 0\.172549 RG/:/0 0\.3607843 0\.8392157 RG/);
    assert(!stream.includes('/OC /'))

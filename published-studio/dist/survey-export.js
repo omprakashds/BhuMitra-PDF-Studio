@@ -1,3 +1,4 @@
+import {referenceName} from './layers.js';
 import lib from './writer.js';
 import {write} from './vector.js';
 import {sheetMatrix} from './map-export.js';
@@ -76,7 +77,7 @@ export function mapChoices(groups,sheets,objects=[]){
    if(b>Math.max(r,g)+20)inks.add('ss')
   }
   const name=item.name.replace(/[_-]/g,' ');
-  const red=/\b(red|rs)\b|लाल/i.test(name),blue=/\b(blue|ss|kistwar)\b|नील/i.test(name);
+  const red=referenceName(item.name)||/\b(red|rs)\b|लाल/i.test(name),blue=/\b(blue|ss|kistwar)\b|नील/i.test(name);
   item.role=inks.size===1?[...inks][0]:inks.size===0&&red!==blue?red?'rs':'ss':null
  }
  for(const [i,sheet] of sheets.entries())if(sheet.kind==='pdf'&&sheet.layerIds?.length)

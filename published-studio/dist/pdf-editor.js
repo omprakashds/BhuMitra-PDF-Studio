@@ -13,7 +13,7 @@ import {segments,nearby,redPoint,pointTargets,nudgePoint,viableMatches,nearestLi
 import {newStroke} from './drawn-line.js';
 import {checkPath,sharedRemoval,grips,gripAt,splitAt,bendGroup,bend,span,connected,offsetPath,nearestSide,deletion} from './path-edit.js';
 import * as gis from "./gis.js";
-import {manageLayers,lockedChange} from './layers.js';
+import {manageLayers,lockedChange,protectReferences} from './layers.js';
 import {makeLabels,labelBar} from './label-tools.js';
 import {labelObject} from './map-labels.js';
 import {plan,replacePaths} from './linework.js';
@@ -246,8 +246,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const names=new Map();
  for(const layer of layers)for(const id of layer.ids)names.set(id,layer.name);
  try{
-  for(const [id,item] of await bm.doc.getOptionalContentConfig())if(item.name)names.set(id,item.name)
- }catch{}
+  const config=await bm.doc.getOptionalContentConfig();
+  protectReferences(bm,config,layers);
+  for(const [id,item] of config)if(item.name)names.set(id,item.name)
+ }catch{protectReferences(bm,names,layers)}
  let refs={red:[],blue:[],types:new Map()},aligning=false,blueEdge=null,choice=null;
  let guardObjects=[],objects=[],visible=[],selection=null,ring=null,drag=null,zoom=1,history=bm.undo??=[],redo=bm.redo??=[],changes=bm.changes,busy=true;
  const project=()=>{const v=live().viewport();return new DOMMatrix().translate(v.tx,v.ty).rotate(v.rotation*180/Math.PI).scale(v.scale)};
@@ -825,7 +827,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('layer').classList.toggle('protected',locked());
   if(locked()){
    for(const id of ['drawLine','offset','cad','reset','workTool','newLabel','replace','text','submitLabel','removeLabel'])$(id).disabled=true;syncRail();
-   hint('Layer locked. Open Layers and clear Lock to edit. You can still select, measure or copy a boundary to Plots.')
+   hint(bm.referenceIds?.has($('layer').value)?'🔒 Reference Layer – Locked. Search or measure RS here. Select Blue to edit.':'Layer locked. Open Layers and clear Lock to edit. You can still select, measure or copy a boundary to Plots.')
   }
   $('add').disabled=busy||!ring||!validLoop(ring)||offset;
   syncBoundaryLock();
@@ -863,7 +865,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   chosen=Math.min(chosen,Math.max(0,pieces.length-1));
   ring=pieces[chosen]?.points??(o?.type==='line'?ringFor(o,visible):null);
   if(labels.editing()&&!o?.added)labels.stop();
-  $('entry').hidden=o?.type!=='text'||!!o.added;
+  $('entry').hidden=locked()||o?.type!=='text'||!!o.added;
   if(o?.type==='text')$('text').value=o.text;
   hint(!objects.length?'No editable strokes or text on this page. For a scan, trace a plot with Draw.':!o?
    (visible.length?(dialog.pickActive?'Select a PDF object, then drag its handles to edit.':'Pan only. Choose Auto Select to edit a boundary or text.'):$('mode').value==='pan'?'Drag to pan. Choose Lines or Text to edit.':'No matching objects on this layer.'):
@@ -1202,6 +1204,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    $('area').textContent='Open line · '+(scale>0?(n*scale).toFixed(3)+' m':n.toFixed(1)+' px')+' · No closed area. Reach both boundaries to split.'
   }else $('area').textContent='Text · '+o.text;
   path(points,o.closed||o.type==='text');ctx.strokeStyle='#5045c5';ctx.lineWidth=2.5/zoom;ctx.stroke();
+  if(locked()){pin=null;return}
   if(o.type==='line'&&drag?.shape){
    const mid=drag.shape.corner||span(drag.shape,drag.start).mid;
    ctx.fillStyle='#008469';ctx.beginPath();ctx.arc(mid.x,mid.y,7/zoom,0,Math.PI*2);ctx.fill();return
@@ -1234,6 +1237,11 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(closed)return;
    const added=(changes.labels||[]).filter(l=>l.group==='base'||config?.getGroup?.(l.group)?.visible!==false).map(l=>labelObject(l,labelScale));
    guardObjects=list;objects=[...added.reverse(),...list.filter(o=>!o.removed)];refs=segments(objects,names,bm.styles||{});clearWork();
+   // Optional-content membership paths can reference several layer IDs.
+   for(const o of objects)if(o.group.includes(',')&&o.group.split(',').some(id=>bm.referenceIds?.has(id))){
+    bm.referenceIds.add(o.group);
+    bm.styles[o.group]={...bm.styles[o.group],lock:!bm.referenceUnlocked}
+   }
    const alert=$('detached');
    alert.hidden=true;alert.onclick=null;
    if(previousRefs?.blue&&previousRefs!==refs){
@@ -1259,8 +1267,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     for(const [id,count] of groups)$('layer').add(new Option((bm.styles?.[id]?.lock?'🔒 ':'')+(names.get(id)||(id==='base'?'Page content':id))+' · '+count,id));
 
     if(groups.has(previous))$('layer').value=previous;
-    else if(!previous){
-     const initial=layers.find(l=>l.key===live().searchLayer)?.ids.find(id=>groups.has(id));
+    else{
+     const blue=bm.referenceIds?.size&&refs.blue.find(e=>groups.has(e.o.group)&&!bm.styles[e.o.group]?.lock);
+     const initial=blue?.o.group||layers.find(l=>l.key===live().searchLayer)?.ids.find(id=>groups.has(id));
      if(initial)$('layer').value=initial
     }
 
@@ -1277,7 +1286,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function commit(next,checkAffected=false,studio=false){
   if(!studio&&touchesHeld(changes,next,objects)){hint('Retained plot. Use Plot Studio to overlay it or release it for editing.');return false}
   if(busy)return;
-  if(checkAffected?lockedChange(changes,next,bm.styles):locked()){hint('Unlock this layer first.');return false}
+  if(!checkAffected&&locked()){hint('Unlock this layer first.');return false}
   const prev=changes;
   if(!persist(next))return false;
   history.push(prev);if(history.length>50)history.shift();redo.length=0;return true
@@ -1291,7 +1300,6 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  $('text').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();updateText()}};
  function step(from,to){
   const next=from.at(-1);if(!next||busy)return;
-  if(lockedChange(changes,next,bm.styles||{})){hint('This change affects a locked layer. Unlock it first.');return}
   const prev=changes;
   if(persist(restoreLand(prev,next))){to.push(prev);from.pop()}
  }
@@ -1532,6 +1540,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  };
  let pendingRender;
  function persist(next){
+  // Also guard shared vertices, batch tools, undo and redo, regardless of the active layer.
+  if(lockedChange(changes,next,bm.styles)){
+   hint('This change affects a locked layer. Review its lock in Layers.');return false
+  }
   const conflict=gis.lockedPlotConflict(live().plots,changes,next,guardObjects);
   if(conflict){
    const msg=conflict.unknown?'Show the source layer to check locked plots.':(conflict.name||'Plot')+' is locked. Unlock it in Worked Plots before changing its boundary.';

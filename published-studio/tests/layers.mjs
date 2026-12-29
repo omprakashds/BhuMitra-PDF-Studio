@@ -40,3 +40,41 @@ for(const fit of [false,true]){
  assert.equal(commands.match(/BMAlpha50 gs/g).length,1)
 }
 console.log('Physical stroke width verified at actual size and fit')
+
+import {protectReferences,storedStyles,referenceName} from '../dist/layers.js';
+const config=new Map([['20R',{name:'CS_Merge'}],['18R',{name:'CS_Merge - Default'}],['19R',{name:'SS'}],['red',{name:'Red road'}]]);
+config.getOrder=()=>[{name:'CS Merge',order:['20R',{name:'Labels',order:['18R','22R']}]},'19R','red'];
+const bm={styles:{'20R':{lock:false,opacity:50},'19R':{print:true}}};
+protectReferences(bm,config);
+assert(referenceName('cs-merge - Default'));
+assert(!referenceName('CS_Merge copy'));
+assert(!referenceName('red'));
+assert.equal(bm.styles['20R'].opacity,50);
+assert.equal(bm.styles['19R'].lock,undefined);
+assert.equal(bm.styles.red,undefined);
+for(const id of ['20R','18R','22R']){
+ assert.equal(bm.styles[id].lock,true);
+ const patch={['p/'+id+'/4/123']:{removed:{0:true}},'p/19R/3/2':{1:4}};
+ assert(lockedChange({},patch,bm.styles));
+ assert(lockedChange(patch,{},bm.styles));
+ assert(lockedChange({},{['t/'+id+'/3/old']:{text:'new'}},bm.styles));
+ assert(lockedChange({},{copies:[{key:'copy/1',draw:{group:id}}]},bm.styles));
+ assert(lockedChange({},{labels:[{key:'k',group:id}]},bm.styles))
+}
+assert(lockedChange({},{'p/19R,20R/3/4':{}},bm.styles));
+assert(!lockedChange({},{'p/19R/3/4':{},labels:[{group:'19R'}]},bm.styles));
+bm.referenceUnlocked=true;protectReferences(bm,config);
+assert(!lockedChange({},{'p/20R/3/4':{}},bm.styles));
+const saved=storedStyles(bm.styles,bm.referenceIds);
+assert.equal(saved['20R'].lock,true);
+assert.equal(bm.styles['20R'].lock,false);
+const reopened={styles:saved};protectReferences(reopened,config);
+assert(lockedChange({},{'p/20R/3/4':{}},reopened.styles));
+console.log('CS_Merge family, default, session unlock, relock, text, draws, composite layers and batch guards passed');
+import {mapChoices} from '../dist/survey-export.js';
+import {segments} from '../dist/align.js';
+assert.equal(mapChoices([...config],[]).find(s=>s.ids.includes('20R')).role,'rs');
+const exampleLine={type:'line',points:[{x:0,y:0},{x:1,y:0}]};
+const targets=segments([{...exampleLine,group:'20R',ink:'#000000'},{...exampleLine,group:'19R',ink:'#0000ff'}],new Map([['20R','CS_Merge']]),saved);
+assert.equal(targets.red.length,1);
+assert.equal(targets.blue.length,1);

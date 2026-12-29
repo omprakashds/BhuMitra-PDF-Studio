@@ -1,6 +1,6 @@
 import {loadEdits} from './edit-recovery.js';
 import {pdfWidth} from './line-style.js';
-import {applyPaint} from './layers.js';
+import {applyPaint,protectReferences} from './layers.js';
 import {overlay} from './map-labels.js';
 // Store changes in PDF object space. Repaint them at the current zoom without
 // copying a bitmap or changing the user's original document.
@@ -247,6 +247,10 @@ export async function attachEdits(doc,page,scale){
  const bm=page.bm={key,changes,applied:[],scale,doc,userUnit:page.userUnit||1};
  try{bm.styles=JSON.parse(localStorage.getItem(key+':styles')||'{}')}catch{}
  bm.styles??={};bm.pens={};
+ if(doc.getOptionalContentConfig){
+  try{protectReferences(bm,await doc.getOptionalContentConfig())}
+  catch{/* The editor retries with the visible layer list before enabling edits. */}
+ }
  try{bm.pens=JSON.parse(localStorage.getItem(key+':pens')||'{}')||{}}catch{}
  const render=page.render.bind(page);
  page.render=opts=>{

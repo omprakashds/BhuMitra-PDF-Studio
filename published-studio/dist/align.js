@@ -1,3 +1,4 @@
+import {referenceName} from './layers.js';
 import {intersection} from './linework.js';
 import {sharedSide,applySide,localLines} from './shared-side.js';
 export {localLines};
@@ -8,6 +9,7 @@ export function colour(o,names,styles){
  const style=styles[o.group];
  if(style?.opacity===0)return '';
  const name=names.get(o.group)||'';
+ if(referenceName(name))return 'red';
  const ink=(!o.draw?.independent&&style?.ink)||o.ink;
  if(typeof ink==='string'&&/^#[0-9a-f]{6}$/i.test(ink)){
   const [r,g,b]=[1,3,5].map(i=>parseInt(ink.slice(i,i+2),16));
