@@ -1130,7 +1130,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   sketch={points:[],future:[],group};$('lineLayer').textContent=name;
   openPen('line',reference);
   $('drawBar').hidden=false;$('drawLine').setAttribute('aria-pressed','true');dialog.classList.add('drawing-line');
-  hint('Tap to place points. Drag to pan. Tap the first point to close a boundary.');draw()
+  hint('Tap to place points. Drag to pan. Tap the first point to close a boundary.');draw();positionCard()
  };
  // Seed a normal, cancellable sketch. Never commit while transferring.
  dialog.fromReading=points=>{
@@ -1217,8 +1217,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    ctx.fillStyle=!i?'#008363':p===q&&q.kind?'#523ab9':'white';ctx.beginPath();ctx.arc(p.x,p.y,(i?4:6)/zoom,0,2*Math.PI);ctx.fill();ctx.stroke()
   });
   ctx.restore();
-  const unit=$('units'),distance=n+' points · '+(scale>0?(sum*scale/+unit.value).toFixed(2)+' '+unit.selectedOptions[0].text:sum.toFixed(1)+' px');
-  $('area').textContent=distance;
+  const unit=$('units'),distance=n+(n===1?' point · ':' points · ')+(scale>0?(sum*scale/+unit.value).toFixed(2)+' '+unit.selectedOptions[0].text:sum.toFixed(1)+' px');
+  // The sketch readout floats above the map. Never resize the stage on hover.
   if(sketch.lastPoints!==ps||sketch.lastCount!==n){
    sketch.lastPoints=ps;sketch.lastCount=n;sketch.parts=[];
    if(!sketch.studio&&n>=2)try{sketch.parts=previewCut(ps,sketch.group,visible)}catch{hint('Could not measure this cut. Check the outline.')}
@@ -1237,7 +1237,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    meter(parts.map((f,i)=>({name:'Part '+(i+1),pixels:f.pixels})),selected,'',{parts,selected,key:sketch,canFit:n===2&&parts.length===2&&parts[0].parent===parts[1].parent});
    return
   }
-  meter(pts.length<3?[]:validLoop(pts)?[{name:'If closed',pixels:area(pts)}]:[{name:'Check boundary'}],-1,distance);
+  if(pts.length<3)meter([{name:distance}]);
+  else meter(validLoop(pts)?[{name:'If closed',pixels:area(pts)}]:[{name:'Check boundary'}],-1,distance);
  }
  let fine=null;
  const fineBar=$('fineBar');
@@ -1378,10 +1379,18 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  });
  let cardTop=false,cardRing,cardTasks,cardGroup;
  function positionCard(){
-  if(card.hidden)return;
+  if(card.hidden&&!sketch)return;
   const box=stage.getBoundingClientRect();
   if(!box.height||!box.width)return;
   const pad=5;
+  if(sketch){
+   const meterStyle=$('readout').style;
+   meterStyle.setProperty('--draw-left',(box.left+pad)+'px');
+   meterStyle.setProperty('--draw-top',(box.top+pad)+'px');
+   meterStyle.setProperty('--draw-width',Math.max(0,box.width-2*pad)+'px');
+   meterStyle.setProperty('--draw-height',Math.max(44,box.height*.35)+'px');
+   return
+  }
   card.style.left=(box.left+pad)+'px';
   card.style.width=(box.width-2*pad)+'px';
   card.style.top=(cardTop?box.top+pad:box.bottom-pad)+'px';
@@ -1402,7 +1411,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     cardRing=cardTasks=cardGroup=null
    }
   }
-  if(!active)return;
+  if(!active)return
   const group=$('layer').value;
   if(cardRing===ring&&cardTasks===tasks&&cardGroup===group)return;
   cardRing=ring;cardTasks=tasks;cardGroup=group;

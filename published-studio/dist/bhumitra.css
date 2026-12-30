@@ -1110,3 +1110,13 @@ html.bm-booting .auth-card.gate-card{opacity:0}
  padding:6px 10px;background:#232555ed;color:white;border-radius:9px;text-align:center;
  font:600 12px/1.45 system-ui;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px #191b3c26
 }
+
+/* A moving pointer must never reflow the map between hit testing and paint. */
+.pdf-dock.drawing-line [data-id=area]{display:none!important}
+.pdf-dock.drawing-line .pdf-meter:not([hidden]){
+ position:fixed;z-index:9;left:var(--draw-left);top:var(--draw-top);
+ width:fit-content;max-width:var(--draw-width);max-height:var(--draw-height);
+ overflow:auto;pointer-events:none;box-shadow:0 1px 4px #202a5026;font-size:12px
+}
+.pdf-dock.drawing-line .pdf-meter :is(button,input,select),
+.pdf-dock.drawing-line .pdf-meter:has([data-id=cutSummary]:not([hidden])){pointer-events:auto}
