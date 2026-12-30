@@ -44,7 +44,21 @@ function plotName(face,labels,n){
  }
  return matches.length===1?matches[0]:'Area '+n
 }
-export function impactPlan(visible,source,types,moves,mid,labels=[]){
+// Use the editable PDF outline for Rakba when a tiny remote intersection
+// clips its polygonized face. The actual faces still drive topology checks.
+function originalOutline(face,lines){
+ let match;
+ for(const o of lines){
+  if(!o.closed||Math.abs(area(o.points)-face.size)>face.size*.001)continue;
+  if(!intersects(face.box,bounds(o.points)))continue;
+  const check=audit([o.points],face.points,true,true);
+  if(check.invalid||check.gap+check.beyond>face.size*.001)continue;
+  if(match)return null;
+  match=o
+ }
+ return match
+}
+export function impactPlan(visible,source,types,moves,mid,labels=[],lines=[]){
  if(source.source&&!source.linked)return;
  const graph=layerGraph(visible,source,types),touched=new Set();
  for(const id of moves.keys())for(const f of graph.nodes.get(id)||[])touched.add(f);
@@ -55,7 +69,8 @@ export function impactPlan(visible,source,types,moves,mid,labels=[]){
    const k=edges(loop(points)).findIndex(([a,b])=>on(mid,a,b));
    if(k>=0)points.splice(k+1,0,mid)
   }
-  return {name:plotName(face,labels,i+1),points,before:face.size}
+  const outline=originalOutline(face,lines.map(l=>l.carrier||l));
+  return {name:plotName(face,labels,i+1),points,before:face.size,outline}
  });
  return {graph,initial,read(next){
   const rows=[];
@@ -67,6 +82,15 @@ export function impactPlan(visible,source,types,moves,mid,labels=[]){
   }
   return rows
  }}
+}
+
+export function measuredRows(rows,replacements){
+ return rows.map(row=>{
+  const path=replacements.get(row.outline);
+  if(!path)return row;
+  const points=row.outline.points,before=area(points),after=area(path);
+  return {...row,points,path,before,after,delta:after-before}
+ })
 }
 
 // Reconstruct the edited linework on release. A moved vertex alone does not

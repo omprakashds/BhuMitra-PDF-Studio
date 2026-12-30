@@ -1,4 +1,4 @@
-import {impactPlan,impactText,verifyImpact,reviewImpact} from './boundary-impact.js';
+import {impactPlan,measuredRows,impactText,verifyImpact,reviewImpact} from './boundary-impact.js';
 import {smallParts,previewJoin,reviewSmall} from './small-parts.js';
 import {smartPicks} from './smart-pick.js';
 import {bounds as selectionBounds} from './print-boundary.js';
@@ -1315,12 +1315,15 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(step.planKey!==key||step.planSource!==source){
    const survey=tasks.find(t=>t.kind==='Boundaries'&&t.items.includes(source))||task;
    const labels=survey?tasks.filter(t=>t.role===survey.role&&t.kind==='Plot numbers'&&t.family===survey.family).flatMap(t=>t.items):[];
-   step.impact=impactPlan(visible,source,refs.types,moves,midpoint,labels);
+   step.impact=impactPlan(visible,source,refs.types,moves,midpoint,labels,midpoint?[...lines,source]:lines);
    step.planKey=key;step.planSource=source
   }
   const rows=step.impact?.read(moves)||[];
   if(rows.length<2&&lines.length+(midpoint?1:0)<2)return;
-  return {rows,lines,source,moves,graph:step.impact?.graph}
+  const replacements=new Map();
+  for(const line of lines)replacements.set(line.carrier||line,line.points.map(p=>moves.get(nodeId(p))||p));
+  if(step.junction)replacements.set(source,step.shape.points);
+  return {rows:measuredRows(rows,replacements),faces:rows,replacements,graph:step.impact?.graph}
  }
  function liveImpact(step){
   impactBadge.hidden=true;
@@ -1347,10 +1350,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   try{
    info=readImpact(step);
    if(info?.rows.length){
-    const replacements=new Map();
-    for(const line of info.lines)replacements.set(line.carrier||line,line.points.map(p=>info.moves.get(nodeId(p))||p));
-    if(step.junction)replacements.set(info.source,step.shape.points);
-    if(!verifyImpact(info.graph,info.rows,replacements)){
+    if(!verifyImpact(info.graph,info.faces,info.replacements)){
      cancel();hint('A neighbouring outline would open or cross. Try a smaller move.');return
     }
    }

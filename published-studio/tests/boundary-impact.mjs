@@ -49,3 +49,15 @@ let commits=0,cancelled=0;
 const show=()=>reviewImpact(rows,1,()=>commits++,()=>cancelled++);
 show();assert.equal(commits,0);cancel.onclick();assert.equal(cancelled,1);assert.equal(commits,0);
 show();apply.onclick();assert.equal(commits,1);assert.equal(cancelled,1);
+// A short crossing clips the opposite corner by 0.5 square pixels.
+import {measuredRows} from '../dist/boundary-impact.js';
+const left={...line(p(0,0),a,b,p(0,100)),closed:true};
+const right={...line(a,p(100,0),p(100,100),b),closed:true};
+const network=[left,right,line(p(0,1),p(1,0))];
+const check=impactPlan(network,left,types,moves,null,[],[left,right]);
+const faces=check.read(moves),repl=moved([left,right],moves);
+assert(faces.some(f=>f.before===4999.5));
+const measured=measuredRows(faces,repl);
+assert.equal(measured.find(r=>r.outline===left).after,6000);
+assert.equal(measured.reduce((total,r)=>total+r.after,0),10000);
+assert(verifyImpact(check.graph,faces,repl));
