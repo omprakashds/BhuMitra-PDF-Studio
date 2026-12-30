@@ -43,7 +43,7 @@ import {pick} from '../dist/pdf-objects.js';
 // must also discard the previous selection index.
 const find=Function('selectionBounds',`let visible;
  ${section(' let hitList,hitBounds;', ' function dividedFace(p)')}
- return (list,p,r)=>{visible=list;return candidates(p,r)}
+ return (list,p,r)=>{visible=list;return pickObjects(p,r)}
 `)(bounds);
 const lines=Array.from({length:1000},(_,i)=>({type:'line',closed:true,points:[{x:i*10,y:0},{x:i*10+8,y:0},{x:i*10+8,y:9},{x:i*10,y:9}]}));
 const centre={x:2464,y:5};

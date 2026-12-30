@@ -122,3 +122,31 @@ assert.deepEqual(manualJunction.point,p(30,0));
 assert(!pointTargets(p(31,2),[horizontal,{...through,o:{group:'other'}}],6).some(h=>h.kind==='Junction'));
 assert.deepEqual(nudgePoint(p(4,3),1,0,.05,0),p(4.05,3));
 assert.deepEqual(nudgePoint(p(4,3),1,0,.05,Math.PI/2),p(4,2.95));
+
+// Exercise Auto-align and manual taps in the same scope as the editor's
+// hit-test helper. A shadowed matcher used to return blue PDF objects here.
+{
+ const {readFileSync}=await import('node:fs');
+ const {length}=await import('../dist/pdf-objects.js');
+ const editor=readFileSync('dist/pdf-editor.js','utf8');
+ const section=(a,b)=>editor.slice(editor.indexOf(a),editor.indexOf(b,editor.indexOf(a)));
+ const matcher=editor.match(/nearestLine,candidates(?: as (\w+))?,aligned/)[1]||'candidates';
+ const make=Function(matcher,'nearestLine','aligned','viableMatches','length','refs','objects','vp','visible','auto',`
+  const bm={},changes={},guardObjects=[],zoom=1,gis={permitPdf:()=>true};
+  const $=key=>({checked:auto,value:refs.blue[0].o.group});
+  let suggestions=[],which=0,choice=null,blueEdge=null,hoverEdge=null,edgeIndex,vertex;
+  function clearMatch(){blueEdge=choice=null}
+  function draw(){} function hint(){} function filter(){}
+  ${section(' let hitList,hitBounds;', ' function dividedFace(')}
+  ${section(' function setBlue(edge)', ' function paintAlign(')}
+  return {tap(p){chooseAlign(p,4);return choice}}
+ `);
+ for(const count of [3,1500])for(const auto of [false,true]){
+  const tool=make(candidates,nearestLine,aligned,viableMatches,length,{red,blue,types},paths,vp,Array(count).fill(paths[1]),auto);
+  const first=tool.tap(p(45,20));
+  if(!auto)assert.equal(first,null);
+  const result=auto?first:tool.tap(p(45,15));
+  assert.equal(result?.target.o,paths[0]);
+  assert.deepEqual(result.next,next);
+ }
+}

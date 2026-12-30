@@ -14,7 +14,7 @@ import {outlines} from './mauja.js';
 import {reviewPlots} from './parcel-review.js';
 import {layerPen} from './line-style.js';
 import {motion,splitMotion} from "./point-motion.js";
-import {segments,nearby,redPoint,pointTargets,nudgePoint,viableMatches,nearestLine,candidates,aligned} from './align.js';
+import {segments,nearby,redPoint,pointTargets,nudgePoint,viableMatches,nearestLine,candidates as redMatches,aligned} from './align.js';
 import {newStroke} from './drawn-line.js';
 import {checkPath,sharedRemoval,grips,cornerAt,gripAt,splitAt,bendGroup,bend,span,connected,offsetPath,nearestSide,deletion} from './path-edit.js';
 import * as gis from "./gis.js";
@@ -648,7 +648,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   edgeIndex=edge.i;vertex=-1;
   if($('autoRed').checked){
    const radius=Math.max(72/zoom,Math.min(length(edge.a,edge.b)*.25,240/zoom));
-   const hits=candidates([edge.a,edge.b],refs.red,radius);
+   const hits=redMatches([edge.a,edge.b],refs.red,radius);
    if(hits[0]?.max<1e-6){hint('Already aligned. Tap a different red edge or choose another blue line.');draw();return}
    if(hits.length){showMatches(hits);return}
    hint('No nearby match. Tap a parallel red edge to preview it.')
@@ -678,7 +678,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function chooseAlign(p,r){
   const blue=nearestLine(refs.blue,p,r,$('layer').value);
   if(!blueEdge){setBlue(blue);return}
-  const options=candidates([blueEdge.a,blueEdge.b],refs.red,48/zoom,{p,r});
+  const options=redMatches([blueEdge.a,blueEdge.b],refs.red,48/zoom,{p,r});
   if(options.length){
    showMatches(options);return
   }
@@ -971,6 +971,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function showPick(state){
   const item=state.items[state.index],hit=item?.line;
   select(hit||null);
+  if(hit?.type==="line")edgeIndex=closestEdge(hit,state.p);
   if(item?.points){
    pieces=[];cutLines=[];ring=item.points;controls();draw();
    hint('Blue plot · '+measurement(area(ring),live().scale))
@@ -1655,7 +1656,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  // PDF renders replace the visible list. Keep the bounds local to that
  // list so switching layers, undoing and editing invalidate them together.
  let hitList,hitBounds;
- function candidates(p,radius){
+ function pickObjects(p,radius){
   if(visible.length<100)return visible;
   if(hitList!==visible){
    hitBounds=visible.map(o=>o.type==='line'?selectionBounds(o.points):null);
@@ -1708,7 +1709,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
      const top=at.y>stage.clientHeight*.62;
      if(top!==cardTop){cardTop=top;positionCard()}
     }
-    const items=smartPicks(candidates(p,radius),p,radius,(e.pointerType==='touch'?4:3)/zoom,vp.width*vp.height*.96,()=>{
+    const items=smartPicks(pickObjects(p,radius),p,radius,(e.pointerType==='touch'?4:3)/zoom,vp.width*vp.height*.96,()=>{
      try{return dividedFace(p)}catch{return null}
     });
     showPick({items,index:0,p,list});
@@ -1743,7 +1744,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    }
   }
   const held=byPin?selection.points[vertex]:nearest>=0?selection.points[nearest]:null;
-  let obj=held?selection:pick(candidates(p,radius),p,radius);
+  let obj=held?selection:pick(pickObjects(p,radius),p,radius);
   if(!offset&&!same(selection,obj))return pickOnTap();
   e.stopImmediatePropagation();e.preventDefault();
   stage.setPointerCapture(e.pointerId);

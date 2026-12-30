@@ -21,19 +21,20 @@ assert.equal(JSON.stringify(objects),snap);
 
 // Exercise the real Next object handler, including stale layer and dirty text guards.
 import {readFileSync} from 'node:fs';
+import {closestEdge} from '../dist/pdf-offset.js';
 const editor=readFileSync('dist/pdf-editor.js','utf8');
 const code=editor.slice(editor.indexOf(' function showPick(state)'),editor.indexOf(' function filter(){'));
 const button={},input={},dialog={pickActive:true};
-const run=Function('button','input','dialog',`
+const run=Function('button','input','dialog','closestEdge',`
  const $=id=>id==='nextPick'?button:input;
  const changes={},busy=false,drag=null,fine=null,native=true,protectedRing=false,labels={active:()=>false};
- let visible=[],selection,pieces=[],ring;
+ let edgeIndex,visible=[],selection,pieces=[],ring;
  function select(o){resetCycle();selection=o;ring=o?.points}
  function neighbourRing(){return null}
  function hint(){}
  ${code}
- return {tap(items){showPick({items,index:0,list:visible})},selected:()=>selection,change(){visible=[]},clear:resetCycle}
-`)(button,input,dialog);
+ return {tap(items,p={x:7,y:50}){showPick({items,index:0,list:visible,p})},edge:()=>edgeIndex,selected:()=>selection,change(){visible=[]},clear:resetCycle}
+`)(button,input,dialog,closestEdge);
 run.tap([{line:narrow},{line:other}]);
 assert.equal(button.hidden,false);
 button.onclick();assert.equal(run.selected(),other);
@@ -45,3 +46,7 @@ run.tap([{line:text},{line:other}]);input.value='247';
 button.onclick();assert.equal(run.selected(),text);
 input.value='246';button.onclick();assert.equal(run.selected(),other);
 run.tap([{line:narrow}]);assert.equal(button.hidden,true);
+run.tap([{line:narrow}],{x:14,y:50});
+assert.equal(run.edge(),1);
+run.tap([{line:narrow}],{x:0,y:50});
+assert.equal(run.edge(),3);
