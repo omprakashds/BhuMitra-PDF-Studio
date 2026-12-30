@@ -3,7 +3,6 @@ import {inside} from './pdf-offset.js';
 import {outlines} from './mauja.js';
 import {bounds} from './print-boundary.js';
 import {factor} from './rakba-import.js';
-import {labelPoint} from './rakba-geometry.js';
 import {audit} from './gis.js';
 
 const cache=new WeakMap();
@@ -140,40 +139,4 @@ export function impactText(rows,scale){
   return [name,fmt.format(a*k),fmt.format(b*k),abs==='0'?'0':(delta>0?'+':'−')+abs]
  };
  return {unit,items:rows.map(r=>row(r.name,r.before,r.after)),total:row('Total',rows.reduce((s,r)=>s+r.before,0),rows.reduce((s,r)=>s+r.after,0))}
-}
-export function reviewImpact(rows,scale,apply,cancel){
- const d=document.createElement('dialog');
- d.className='bm-impact';
- d.setAttribute('aria-label','Shared boundary');
- const {unit,items,total}=impactText(rows,scale);
- d.innerHTML='<strong>Shared boundary</strong><p></p><svg aria-label="Old and proposed boundaries"></svg><small>Dashed · current &nbsp; Green · proposed</small><table><thead><tr><th>Plot</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody></tbody></table><footer><button autofocus>Cancel</button><button>Apply</button></footer>';
- d.querySelector('p').textContent=rows.length>1?rows.length+' plots · '+unit+(scale>0?'':' · Set scale for decimal'):'Connected lines will move together. Neighbouring areas could not all be measured.';
- const svg=d.querySelector('svg'),table=d.querySelector('tbody');
- if(rows.length){
-  const b=bounds(rows.flatMap(r=>[...r.points,...r.path])),size=Math.max(b.width,b.height),pad=size*.08;
-  svg.setAttribute('viewBox',[b.x-pad,b.y-pad,b.width+2*pad,b.height+2*pad].join(' '));
-  const add=(tag,attrs)=>{
-   const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
-   for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
-   svg.append(node);return node
-  };
-  for(const before of [false,true])for(const r of rows){
-   add('polygon',{points:(before?r.points:r.path).map(p=>p.x+','+p.y).join(' '),fill:before?'none':'#dcf5ef',stroke:before?'#39366e':'#00785f','stroke-dasharray':before?'4 4':'none','stroke-width':before?1.3:2.5,'vector-effect':'non-scaling-stroke'})
-  }
-  for(const r of rows){
-   const p=labelPoint(r.path);
-   add('text',{x:p.x,y:p.y,'text-anchor':'middle','font-size':size*.045,fill:'#20224e'}).textContent=r.name
-  }
-  for(const values of [...items,total]){
-   const tr=table.insertRow();
-   for(const v of values)tr.insertCell().textContent=v
-  }
- }else{svg.remove();d.querySelector('small').remove();d.querySelector('table').remove()}
- const [no,yes]=d.querySelectorAll('button');
- no.onclick=()=>d.close();
- yes.onclick=()=>d.close('apply');
- d.onclose=()=>{d.onclose=null;d.remove();if(d.returnValue==='apply')apply();else cancel()};
- d.onkeydown=e=>e.stopPropagation();
- document.body.append(d);d.showModal();
- return d
 }

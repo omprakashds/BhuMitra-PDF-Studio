@@ -122,6 +122,16 @@ export function grips(o,zoom){
  }
  return items
 }
+// A touch can cover several vertices. Prefer the closest visible handle.
+export function cornerAt(o,p,radius){
+ let index=-1,best=radius;
+ o.points.forEach((v,i)=>{
+  const d=length(v,p);
+  if(d>best||o.bends?.some(([a,b])=>a<i&&i<b))return;
+  if(index<0||d<best){index=i;best=d}
+ });
+ return index
+}
 export function gripAt(o,p,radius,zoom){
  let best,dist=Infinity;
  for(const g of grips(o,zoom)){

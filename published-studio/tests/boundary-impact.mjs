@@ -40,15 +40,24 @@ assert(verifyImpact(bent.graph,shares,edits));
 edits.delete(branch);
 assert(!verifyImpact(bent.graph,shares,edits));
 console.log('Shared divider, SS identity, decimal gains/losses, no scale, midpoint, T junction and open neighbour checks passed')
-import {reviewImpact} from '../dist/boundary-impact.js';
-const cancel={},apply={},tbody={insertRow(){return {insertCell(){return {}}}}};
-const ui={querySelectorAll(){return [cancel,apply]},querySelector(tag){return tag==='tbody'?tbody:{append(){},setAttribute(){}}},
- setAttribute(){},showModal(){this.open=true},close(value){this.returnValue=value;this.open=false;this.onclose()},remove(){}};
-globalThis.document={createElement:()=>ui,createElementNS:()=>({setAttribute(){}}),body:{append(){}}};
-let commits=0,cancelled=0;
-const show=()=>reviewImpact(rows,1,()=>commits++,()=>cancelled++);
-show();assert.equal(commits,0);cancel.onclick();assert.equal(cancelled,1);assert.equal(commits,0);
-show();apply.onclick();assert.equal(commits,1);assert.equal(cancelled,1);
+// Run the actual editor release handler without a DOM. It must never open a dialog.
+import {readFileSync} from 'node:fs';
+const editor=readFileSync(new URL('../dist/pdf-editor.js',import.meta.url),'utf8');
+const finish=editor.slice(editor.indexOf(' function finishImpact('),editor.indexOf(' const point=p=>',editor.indexOf(' function finishImpact(')));
+const release=Function('readImpact','verifyImpact',`
+ const closed=false,busy=false,changes={},bm={changes},impactBadge={},choice={},fine={};
+ function draw(){} function hint(){} function clearFine(){} function clearMatch(){}
+ ${finish}
+ return finishImpact
+`)(s=>s,verifyImpact);
+let saves=0;
+const step={graph:preview.graph,faces:rows,rows,replacements:moved(plan.lines,moves)};
+release(step,()=>saves++);
+assert.equal(saves,1);
+release({...step,replacements:new Map([[divider,[p(60,0),p(60,94)]]])},()=>saves++);
+assert.equal(saves,1);
+release(null,()=>saves++);
+assert.equal(saves,2);
 // A short crossing clips the opposite corner by 0.5 square pixels.
 import {measuredRows} from '../dist/boundary-impact.js';
 const left={...line(p(0,0),a,b,p(0,100)),closed:true};

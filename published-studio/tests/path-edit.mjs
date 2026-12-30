@@ -90,3 +90,9 @@ const commands=Buffer.from(lib.decodePDFRawStream(splitFile.getPage(0).node.Cont
 assert.match(commands,/0 0 m 42 18 l 100 0 l/);
 assert.doesNotMatch(commands,/ c /);
 console.log('Recursive midpoint splits, shared corner removal and straight vector export passed')
+import {cornerAt} from '../dist/path-edit.js';
+const crowded={points:[p(0,0),p(6,0),p(12,0)]};
+assert.equal(cornerAt(crowded,p(11,0),17),2);
+assert.equal(cornerAt(crowded,p(7,0),9),1);
+assert.equal(cornerAt({...crowded,bends:[[0,2]]},p(7,0),9),2);
+assert.equal(cornerAt(crowded,p(60,0),17),-1);

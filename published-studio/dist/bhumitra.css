@@ -1110,16 +1110,3 @@ html.bm-booting .auth-card.gate-card{opacity:0}
  padding:6px 10px;background:#232555ed;color:white;border-radius:9px;text-align:center;
  font:600 12px/1.45 system-ui;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px #191b3c26
 }
-dialog.bm-impact{box-sizing:border-box;width:min(530px,96vw);border:0;border-radius:16px;max-height:90dvh;overflow:auto;padding:16px;color:#232555;background:white;font:14px/1.4 system-ui}
-.bm-impact::backdrop{background:#14173f75}
-.bm-impact strong{font-size:18px}
-.bm-impact p{margin:4px 0 10px}
-.bm-impact svg{display:block;width:100%;height:clamp(100px,24vh,200px);background:#f6f8fc;border-radius:9px}
-.bm-impact small{display:block;text-align:center;padding:5px;color:#475873}
-.bm-impact table{width:100%;border-collapse:collapse;font-size:clamp(11px,3vw,14px);font-variant-numeric:tabular-nums}
-.bm-impact :is(th,td){padding:7px 3px;text-align:right;border-bottom:1px solid #e1e5ef}
-.bm-impact :is(th,td):first-child{text-align:left;max-width:10ch;overflow-wrap:anywhere}
-.bm-impact tbody tr:last-child{background:#e4f5ef;font-weight:700;color:#006351}
-.bm-impact footer{display:flex;gap:9px;padding:12px 0 0;justify-content:flex-end;background:white;position:sticky;bottom:0}
-.bm-impact button{min-width:98px;min-height:44px;padding:8px 12px;border-radius:9px;border:1px solid #d4d8e2;background:white;color:#242653;font-weight:600}
-.bm-impact button:last-child{color:white;background:#007660;border-color:#007660}
