@@ -1,3 +1,4 @@
+import {smartPicks} from './smart-pick.js';
 import {bounds as selectionBounds} from './print-boundary.js';
 const retentionPages=new WeakSet();
 import {desktopGuidance} from './desktop-guidance.js';
@@ -62,7 +63,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  <select data-id="fineStep" aria-label="Point step"></select>
  <button data-step="-1,0" aria-label="Move left">←</button><button data-step="0,-1" aria-label="Move up">↑</button><button data-step="0,1" aria-label="Move down">↓</button><button data-step="1,0" aria-label="Move right">→</button>
  <button data-id="fineRed">Snap to red</button><output data-id="fineInfo" aria-live="polite"></output><button data-id="fineApply" class="apply">Apply</button><button data-id="fineCancel">Cancel</button></div>
- <button type="button" hidden data-id="detached" style="color:#a33122;background:#fff1ec"></button><span data-id="hint" role="status"></span>`;
+ <button type="button" hidden data-id="detached" style="color:#a33122;background:#fff1ec"></button><button type="button" hidden data-id="nextPick"></button><span data-id="hint" role="status"></span>`;
  desktopGuidance(dialog,'Vertex editing, snapping and checking PDF objects need room and a precise pointer. On a phone, zoom in and review each change before applying it.','कोनों को संपादित करना, स्नैप करना और PDF ऑब्जेक्ट जाँचना सटीक पॉइंटर और अधिक जगह माँगता है। फोन पर ज़ूम करके हर बदलाव लागू करने से पहले जाँचें।');
  const drawer=document.createElement('div');
  drawer.className='bm-pdf-drawer';
@@ -193,8 +194,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  body.before(dialog);body.after(drawer);stage.append(view);body.classList.add('editing-pdf');
  const strip=body.querySelector('.tool-strip');
  const railDefs=[
-  {id:'drawLine',slot:'move',label:'Draw line',title:'Draw line (opens options below)',svg:'<path d="M4 20 20 4"/><circle cx="4" cy="20" r="2.1"/><circle cx="20" cy="4" r="2.1"/>'},
   {id:'select',slot:'move',label:'Auto Select',title:'Auto Select PDF lines, labels or boundaries',svg:'<path d="m5 3 13 8-6 1.5L9.5 19Z"/>'},
+  {id:'drawLine',slot:'move',label:'Draw line',title:'Draw line (opens options below)',svg:'<path d="M4 20 20 4"/><circle cx="4" cy="20" r="2.1"/><circle cx="20" cy="4" r="2.1"/>'},
   {id:'align',slot:'batwara',label:'Align to red',title:'Align blue lines to red (opens options below)',svg:'<path d="M4 6h10M4 18h10M16 4v16M10 12h6m-2.5-2.5L16 12l-2.5 2.5"/>'},
   {id:'newLabel',slot:'batwara',label:'Text',title:'Add text label (opens options below)',svg:'<path d="M5 6h14M12 6v13M8.5 19h7"/>'},
   {id:'studio',slot:'batwara',label:'Plot Studio',title:'Open Plot Studio',svg:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/>'},
@@ -953,8 +954,38 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(taskKeys)next[o.key].taskKeys=taskKeys;
   for(const part of o.run?.slice(1)||[])commitText(next,part,part.points[0],'')
  }
+ function showPick(state){
+  const item=state.items[state.index],hit=item?.line;
+  select(hit||null);
+  if(item?.points){
+   pieces=[];cutLines=[];ring=item.points;controls();draw();
+   hint('Blue plot · '+measurement(area(ring),live().scale))
+  }else if(hit?.type==='line'&&!pieces.length){
+   const adjacent=neighbourRing(changes,visible,hit,state.p);
+   if(adjacent||hit.closed&&ring!==hit.points){ring=adjacent||hit.points;controls();draw()}
+  }
+  if(protectedRing)hint('Plot locked. Tap Unlock plot to edit.');
+  if(state.items.length>1&&!labels.active()){
+   cycle=state;
+   const button=$('nextPick');
+   button.textContent='Next object · '+(state.index+1)+'/'+state.items.length;
+   button.hidden=false
+  }
+ }
+ $('nextPick').onclick=()=>{
+  if(!cycle||busy||drag||fine||cycle.list!==visible||!dialog.pickActive||!native)return;
+  if(selection?.type==='text'&&$('text').value!==selection.text){hint('Update text before selecting another object.');return}
+  cycle.index=(cycle.index+1)%cycle.items.length;
+  showPick(cycle)
+ };
  let lastSearchGroup;
+ let cycle;
+ function resetCycle(){
+  if(cycle)$('nextPick').hidden=true;
+  cycle=null
+ }
  function filter(){
+  resetCycle();
   const layer=$('layer'),group=layer.value;
   if(task&&group!==task.group){
    const match=tasks.find(t=>t.group===group&&t.kind==='Boundaries')||tasks.find(t=>t.group===group);
@@ -973,6 +1004,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   visible=(task?task.items:objects).filter(o=>o.group===$('layer').value&&($('mode').value==='any'||$('mode').value===o.type))
  }
  function select(o){
+  resetCycle();
   clearFine();
   if(o?.type==='line'&&edgeIndex>=o.points.length-(o.closed?0:1))edgeIndex=0;
   if(!same(selection,o)||!o){edgeIndex=0;vertex=-1;pin=null}
@@ -1255,7 +1287,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const card=document.createElement('div'),caption=document.createElement('b');
  card.className='bm-selection-card';card.hidden=true;
  caption.className='bm-selected-number';dialog.append(card);
- const homes=['readout','reset','drop','straight','hint','add'].map(id=>{
+ const homes=['readout','nextPick','reset','drop','straight','hint','add'].map(id=>{
   const node=$(id),home=document.createComment(id);
   node.before(home);return {node,home}
  });
@@ -1309,6 +1341,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  phone.addEventListener('change',()=>{selectionCard();positionCard()},{signal:events.signal});
  window.addEventListener('resize',positionCard,{signal:events.signal});
  function draw(){
+  if(cycle&&(!native||!dialog.pickActive||fine||sketch||offset||aligning||tool()||labels.active()||cycle.list!==visible||cycle.items[cycle.index].line!==selection))resetCycle();
   selectionCard();
   if(fine&&(fine.object!==selection||fine.index!==vertex||!native||busy||locked()||protectedRing||sketch||aligning||offset||tool()))clearFine();
   if(fine){
@@ -1600,25 +1633,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
      const top=at.y>stage.clientHeight*.62;
      if(top!==cardTop){cardTop=top;positionCard()}
     }
-    const nearby=candidates(p,radius);
-    let hit=pick(nearby,p,radius),smallest=vp.width*vp.height*.96;
-    if(!hit){
-     try{
-      const face=dividedFace(p);
-      if(face){
-       select(face.line);pieces=[];cutLines=[];ring=face.points;controls();draw();
-       hint('Blue plot · '+measurement(area(ring),live().scale));return
-      }
-     }catch{hint('Select a boundary edge to inspect the plot.')}
-    }
-    if(!hit)for(const o of nearby)if(o.closed&&o.type==='line'&&inside(o.points,p)){
-     const size=area(o.points);if(size<smallest){smallest=size;hit=o}
-    }
-    if(!same(selection,hit))select(hit||null);
-    if(hit?.type==='line'&&!pieces.length){
-     const adjacent=neighbourRing(changes,visible,hit,p);
-     if(adjacent||hit.closed&&ring!==hit.points){ring=adjacent||hit.points;controls();draw()}
-    }
+    const items=smartPicks(candidates(p,radius),p,radius,(e.pointerType==='touch'?4:3)/zoom,vp.width*vp.height*.96,()=>{
+     try{return dividedFace(p)}catch{return null}
+    });
+    showPick({items,index:0,p,list});
     if(ring&&!card.hidden&&!cardTop){
      const m=project(),h=stage.clientHeight;
      let min=h,max=0;
@@ -1628,7 +1646,6 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
      }
      if(max>h-76&&min>76){cardTop=true;positionCard()}
     }
-    if(protectedRing)hint('Plot locked. Tap Unlock plot to edit.')
    })
   };
   if(locked())return pickOnTap();
