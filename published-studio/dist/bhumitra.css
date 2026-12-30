@@ -1073,7 +1073,7 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .measure-pop .bm-reading small{color:#566078;font-size:12px}
 @media(pointer:coarse){.measure-pop .bm-reading :is(button,select){min-height:40px}}
 
-/* Keep mobile Auto Select feedback over the canvas, outside its layout. */
+/* Keep Auto Select feedback over the canvas, outside its layout. */
 .site-shell .compact-dock .bm-selection-card:not([hidden]){
  position:fixed;z-index:9;display:flex;align-items:center;flex-wrap:wrap;
  gap:3px;box-sizing:border-box;max-height:30dvh;overflow:auto;pointer-events:none
@@ -1120,3 +1120,7 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 }
 .pdf-dock.drawing-line .pdf-meter :is(button,input,select),
 .pdf-dock.drawing-line .pdf-meter:has([data-id=cutSummary]:not([hidden])){pointer-events:auto}
+.site-shell .compact-dock .bm-selection-card [data-id=area]:not(:empty){
+ background:#effbf8;border:1px solid #9ecdc3;border-radius:8px;padding:4px 8px;pointer-events:none
+}
+.site-shell .compact-dock .bm-selection-card [data-id=hint]{pointer-events:none}

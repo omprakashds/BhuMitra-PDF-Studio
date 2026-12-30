@@ -50,3 +50,20 @@ run.tap([{line:narrow}],{x:14,y:50});
 assert.equal(run.edge(),1);
 run.tap([{line:narrow}],{x:0,y:50});
 assert.equal(run.edge(),3);
+
+import {parcelPicker} from '../dist/smart-pick.js';
+import {outlines} from '../dist/mauja.js';
+import {area} from '../dist/pdf-objects.js';
+const grid=[path([[50,50],[350,50],[350,350],[50,350]],true),
+ path([[200,50],[200,350]]),path([[50,170],[350,170]]),path([[200,275],[350,275]])];
+const before=JSON.stringify(grid);
+const pickFace=parcelPicker(grid,outlines(grid,400,400,true),153600);
+for(const [x,y,size] of [[170,100,18000],[270,100,18000],[130,240,27000],[245,210,15750],[245,310,11250]]){
+ const p={x,y};
+ const hit=smartPicks(grid,p,9,3,153600,()=>pickFace(p))[0];
+ assert.equal(area(hit.points),size);
+ assert.ok(hit.sources.every(s=>grid.includes(s.line)&&s.line.points.includes(s.u)))
+}
+assert.equal(smartPicks(grid,{x:201,y:110},9,3,153600,()=>assert.fail('direct edge'))[0].line,grid[1]);
+assert.equal(pickFace({x:10,y:100}),undefined);
+assert.equal(JSON.stringify(grid),before);
