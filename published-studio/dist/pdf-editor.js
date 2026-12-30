@@ -1541,12 +1541,13 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    await page.render({canvas:base,canvasContext:g,viewport:vp,intent:'print',bmEditor:true,...config?{optionalContentConfigPromise:Promise.resolve(config)}:{}}).promise;
    if(closed)return;
    const added=(changes.labels||[]).filter(l=>l.group==='base'||config?.getGroup?.(l.group)?.visible!==false).map(l=>labelObject(l,labelScale));
-   guardObjects=list;objects=[...added.reverse(),...list.filter(o=>!o.removed)];refs=segments(objects,names,bm.styles||{});clearWork();
+   guardObjects=list;objects=[...added.reverse(),...list.filter(o=>!o.removed)];clearWork();
    // Optional-content membership paths can reference several layer IDs.
    for(const o of objects)if(o.group.includes(',')&&o.group.split(',').some(id=>bm.referenceIds?.has(id))){
     bm.referenceIds.add(o.group);
     bm.styles[o.group]={...bm.styles[o.group],lock:!bm.referenceUnlocked}
    }
+   refs=segments(objects,names,bm.styles||{},bm.referenceIds);
    const alert=$('detached');
    alert.hidden=true;alert.onclick=null;
    if(previousRefs?.blue&&previousRefs!==refs){
@@ -2049,8 +2050,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(existing.locked){hint('Unlock this plot before dividing it.');return false}
    live().choose(existing.id);return true
   }
-  const numbers=objects.filter(o=>o.group===$('layer').value&&o.type==='text'&&/^[०-९0-9]+(?:[/.-][०-९0-9]+)?$/.test(o.text.trim())&&inside(points,{x:(o.points[0].x+o.points[2].x)/2,y:(o.points[0].y+o.points[2].y)/2}));
-  const added=live().add(points,numbers.length===1?numbers[0].text.trim():'',layerPen(bm,$('layer').value,names.get($('layer').value)||'',objects,selection),$('layer').value,lock,divide);
+  const type=refs.types.get(selection)||'other';
+  const numbers=readLabels(objects,names,$('layer').value,type,new Set()).filter(l=>inside(points,l));
+  const added=live().add(points,numbers.length===1?numbers[0].value:'',layerPen(bm,$('layer').value,names.get($('layer').value)||'',objects,selection),$('layer').value,lock,divide);
   if(added){
    if(divide)division.temp=added;
    select(null);hint('Added an editable copy. Select another boundary or open Plots to edit and merge.');return true

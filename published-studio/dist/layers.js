@@ -134,33 +134,53 @@ export function applyPaint(g,style,method,draw){
 
 // Classify visible objects without rewriting the PDF's optional content groups.
 // Layer colours chosen for printing must never change the inferred survey.
-export function editingTasks(objects,names,bm){
- const family=id=>String(names.get(id)||id).toLowerCase().replace(/[\s_-]+(?:default|plot numbers?|labels?|boundaries|geometry|text|numbers?)$/i,'').trim();
- const survey=id=>{
-  if(bm.referenceIds?.has(id)||referenceName(names.get(id)))return 'RS';
-  if(bm.styles?.[id]?.survey)return bm.styles[id].survey;
-  const name=String(names.get(id)||'').toLowerCase().replace(/[_-]/g,' ');
-  if(/\b(?:ss|kistwar|kishtwar|khanapuri|kp)\b/.test(name))return 'SS';
-  if(/\brs\b/.test(name))return 'RS';
-  if(/\bcs\b/.test(name))return 'CS';
-  return ''
- };
- function ink(o){
-  const hex=o.color||o.ink;
-  if(!/^#[0-9a-f]{6}$/i.test(hex))return '';
-  const [r,g,b]=hex.slice(1).match(/../g).map(v=>parseInt(v,16));
-  return b>Math.max(r,g)+20?'SS':r>Math.max(g,b)+20?'RS':''
+export const layerFamily=name=>String(name||'').trim().toLowerCase()
+ .replace(/(?:[\s_-]+(?:default|plot[\s_-]+numbers?|labels?|boundaries|geometry|text|numbers?))+$/i,'').trim();
+
+export function surveyRole(name,style,ink,reference=false){
+ if(reference||referenceName(name))return 'RS';
+ if(style?.survey)return style.survey;
+ // Original ink separates the two surveys in a flattened OCG. A display
+ // override is never a survey assignment. Named layers can also be black.
+ if(/^#[0-9a-f]{6}$/i.test(ink)){
+  const [r,g,b]=ink.slice(1).match(/../g).map(v=>parseInt(v,16));
+  if(b>Math.max(r,g)+20)return 'SS';
+  if(r>Math.max(g,b)+20)return 'RS'
  }
- const families=new Map(),native=new Map();
+ const n=String(name||'').toLowerCase().replace(/[_-]/g,' ');
+ const ss=/\b(?:blue|ss|kistwar|kishtwar|khanapuri|kp)\b|नील/.test(n);
+ const rs=/\b(?:red|rs)\b|लाल/.test(n);
+ if(ss&&rs)return '';
+ if(ss)return 'SS';
+ if(rs)return 'RS';
+ return /\bcs\b/.test(n)?'CS':''
+}
+// New strokes inherit their source survey even when the active pen is
+// black or recoloured. Never collapse a mixed red/blue PDF into one role.
+export function objectSurvey(objects,names,styles={},references){
+ const native=new Map(),families=new Map();
+ const family=id=>layerFamily(names.get(id)||id);
+ const survey=(id,ink)=>surveyRole(names.get(id),styles[id],ink,references?.has(id));
  for(const o of objects){
-  if(o.removed)continue;
-  const role=survey(o.group)||(o.type==='line'&&!o.filled?ink(o):'');
+  if(o.removed||o.draw||o.type!=='line'||o.filled)continue;
+  const role=survey(o.group,o.ink);
   if(!role)continue;
   for(const [map,key] of [[families,family(o.group)],[native,o.group]]){
    if(!map.has(key))map.set(key,new Set());
    map.get(key).add(role)
   }
  }
+ return o=>{
+  const group=o.group,own=native.get(group);
+  const set=own||(o.type==='text'?families.get(family(group)):null);
+  if(!own&&(styles[group]?.survey||references?.has(group)||referenceName(names.get(group))))return survey(group);
+  if(set?.size===1)return set.values().next().value;
+  return survey(group,o.color||o.ink)||'Other'
+ }
+}
+export function editingTasks(objects,names,bm){
+ const family=id=>layerFamily(names.get(id)||id);
+ const roleFor=objectSurvey(objects,names,bm.styles,bm.referenceIds);
  const tasks=new Map();
  function task(role,kind,group){
   const key=JSON.stringify([role,kind,group]);
@@ -169,8 +189,7 @@ export function editingTasks(objects,names,bm){
  }
  for(const o of objects){
   if(o.removed||o.type==='text'&&!o.text?.trim())continue;
-  const group=o.group,set=native.get(group)||families.get(family(group));
-  const role=survey(group)||(set?.size===1?[...set][0]:ink(o))||'Other';
+  const group=o.group,role=roleFor(o);
   let kind=o.type==='line'?'Boundaries':/^[0-9०-९]+[a-z]?(?:[/.⁄∕-][0-9०-९]+[a-z]?)*$/i.test(o.text.trim())?'Plot numbers':'Text';
   if(role==='Other')kind=o.type==='line'?'Objects':'Text';
   if(o.filled){task('Other','Objects',group).items.push(o);continue}

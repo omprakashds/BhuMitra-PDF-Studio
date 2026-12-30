@@ -86,3 +86,18 @@ import {labelObject} from '../dist/map-labels.js';
  assert.throws(()=>divideBlue(setup(original),'rs',parent,parts),/Blue/);
  console.log('Blue Batwara · three shares, label retention, closed junctions, save/reopen and repeat division passed')
 }
+
+// Sibling plot-number OCGs must participate in numbering and label retention.
+{
+ const ring=rect(10,10,180,120);
+ const pieces=[rect(10,10,90,120),rect(100,10,90,120)].map(points=>({points}));
+ const changes=newStroke({},ring,true,'b','#2255bb',.18);
+ const names=new Map([['b','SS Boundaries'],['t','SS Plot Numbers'],['r','RS Labels'],['s','South SS Labels']]);
+ const tag=(group,text,x)=>({type:'text',key:'t/'+group+'/'+text,group,text,points:rect(x,40,6,8)});
+ const objects=[...drawnObjects(changes),tag('t','1551',133),tag('t','1552',230),tag('r','9000',40),tag('s','3333',43)];
+ const setup={objects,refs:segments(objects,names,{}),names,bm:{scale:1,styles:{}},changes,vp:{width:500,height:500}};
+ const draft=divideBlue(setup,'b',ring,pieces);
+ assert.equal(draft.original,'1551');
+ assert.deepEqual(draft.numbers(draft.initial),['1553','1551']);
+ assert.deepEqual(draft.finish(1).labels.map(l=>l.text),['1553']);
+}

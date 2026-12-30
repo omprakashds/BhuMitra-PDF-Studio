@@ -97,3 +97,25 @@ import {editingTasks} from '../dist/layers.js';
  assert.equal(editingTasks([lines[3]],groups,{styles:{x:{survey:'SS'}}})[0].role,'SS');
  assert.deepEqual(data,original);
 }
+
+// Editing, alignment and snapping must agree even when print ink changes.
+{
+ const names=new Map([['b','SS Boundaries'],['r','RS Boundaries'],['n','Unnamed'],['m','Mixed']]);
+ const stroke=(group,ink)=>({...exampleLine,group,ink});
+ const lines=[stroke('b','#000000'),stroke('r','#111111'),stroke('n','#0055ff'),stroke('m','#cc0000'),stroke('m','#0000ff')];
+ const styles={n:{ink:'#ff0000'},m:{ink:'#000000'}};
+ const refs=segments(lines,names,styles);
+ assert.deepEqual(lines.map(o=>refs.types.get(o)),['blue','red','blue','red','blue']);
+ assert.deepEqual(segments([...lines,{...lines[2],filled:true}],names,styles).blue.length,3);
+ assert.equal(segments([lines[2]],names,{n:{survey:'RS'}}).red.length,1);
+ assert.equal(segments([lines[2]],names,{n:{opacity:0}}).blue.length,0);
+}
+{
+ const group='unknown',names=new Map(),styles={[group]:{ink:'#111111'}};
+ const original={...exampleLine,group,ink:'#0033cc'};
+ const draw={...original,ink:'#111111',draw:{group}};
+ const lines=[original,draw];
+ assert.equal(segments(lines,names,styles).types.get(draw),'blue');
+ assert.deepEqual(editingTasks(lines,names,{styles})[0].items,lines);
+ assert.equal(segments(lines,names,styles,new Set([group])).red.length,2);
+}

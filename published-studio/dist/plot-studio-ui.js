@@ -127,7 +127,7 @@ export async function studio(opts){
    list.push({...src,...c,points,index:0,removed:false,filled:false})
   }
   list.push(...drawnObjects(next),...(next.labels||[]).map(l=>labelObject(l,bm.scale*(opts.page?.userUnit||1))));
-  const refs=segments(list,names,bm.styles||{}),model={...bm,changes:next};
+  const refs=segments(list,names,bm.styles||{},bm.referenceIds),model={...bm,changes:next};
   return {objects:list,refs,bm:model,blue:indexLayer(list,refs,names,model,vp,$('SS').value,'blue',new Set())}
  }
  function previewRetention(table){
@@ -327,7 +327,6 @@ export async function studio(opts){
   p.warnings.push(...extraWarnings,...selectionWarnings);
   if(readError&&(merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated)))p.warnings.push(readError);
   if((merged||!p.keepLabel||p.neighbours.some(n=>n.created||n.relocated))&&!excel&&opts.savedGroup&&opts.savedGroup!==blue.group)p.warnings.push('Check the worksheet layer in Excel Mapping first.');
-  if(blue.locked)p.errors.push('Unlock the Blue layer to apply this change.');
   const neighbours=p.neighbours;
   const labels=blue.labels.filter(l=>p.ids.includes(l.value)||neighbours.some(n=>n.from===l.value));
   const resultLabels=[...(p.keepLabel?labels.filter(l=>l.value===p.id):[{...labelPoint(ps),value:p.id}]),

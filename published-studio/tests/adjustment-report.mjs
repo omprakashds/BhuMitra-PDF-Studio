@@ -126,3 +126,7 @@ const paired=await run(reverse,[parent],blank);
 assert.equal(paired.outlines.length,1);
 assert.equal(paired.review.filter(r=>r[1]==='SS/KP').length,1);
 assert.equal((await run({cells:[{points:box(50,100)}],labels:[]},[parent],blank)).outlines.length,2);
+
+const separate=new Map([['red','RS Boundaries'],['blue','SS Boundaries'],['rt','RS Labels'],['bt','SS Plot Numbers']]);
+const siblingMap=map.map(o=>o.type==='text'?{...o,group:o.group==='red'?'rt':'bt'}:o);
+assert.deepEqual((await fromMap({...params,names:separate,objects:siblingMap})).rows,automatic.rows);

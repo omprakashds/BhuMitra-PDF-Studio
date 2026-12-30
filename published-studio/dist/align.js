@@ -1,33 +1,22 @@
-import {referenceName} from './layers.js';
+import {objectSurvey,surveyRole} from './layers.js';
 import {intersection} from './linework.js';
 import {sharedSide,applySide,localLines} from './shared-side.js';
 export {localLines};
 import {edges,length,nodeId,projectPoint,area} from './pdf-objects.js';
 import {localCheck} from './point-motion.js';
 
+const surveyInk=role=>role==='SS'?'blue':role==='RS'||role==='CS'?'red':'';
 export function colour(o,names,styles){
  const style=styles[o.group];
  if(style?.opacity===0)return '';
- const name=names.get(o.group)||'';
- if(referenceName(name))return 'red';
- if(style?.survey==='SS')return 'blue';
- if(['CS','RS'].includes(style?.survey))return 'red';
- if(style?.survey==='Other')return '';
- const ink=(!o.draw?.independent&&style?.ink)||o.ink;
- if(typeof ink==='string'&&/^#[0-9a-f]{6}$/i.test(ink)){
-  const [r,g,b]=[1,3,5].map(i=>parseInt(ink.slice(i,i+2),16));
-  if(r>Math.max(g,b)+20)return 'red';
-  if(b>Math.max(g,r)+20)return 'blue'
- }
- if(/\bred\b|लाल/i.test(name))return 'red';
- if(/\bblue\b|नील/i.test(name))return 'blue';
- return ''
+ return surveyInk(surveyRole(names.get(o.group),style,o.ink))
 }
-export function segments(objects,names,styles){
+export function segments(objects,names,styles={},references){
+ const roleFor=objectSurvey(objects,names,styles,references);
  const red=[],blue=[],types=new Map(),adjacent=new Map();
  for(const o of objects){
-  if(o.type!=='line'||o.removed)continue;
-  const type=colour(o,names,styles);
+  if(o.type!=='line'||o.removed||o.filled||styles[o.group]?.opacity===0)continue;
+  const type=surveyInk(roleFor(o));
   if(!type)continue;
   types.set(o,type);
   if(type==='blue')for(const p of o.points){

@@ -1,3 +1,4 @@
+import {layerFamily} from './layers.js';
 import {plotId} from './plot-id.js';
 import {union} from './plot-union.js';
 import {outlines} from './mauja.js';
@@ -26,12 +27,12 @@ function closest(p,poly){
 // positions each digit with a separate Tj inside one BT/ET text object.
 export const layerKey=name=>name?.replace(/\s+-\s+Default$/i,'').trim().toLowerCase();
 export function readLabels(objects,names,group,type,wanted){
- const labels=[],name=layerKey(names.get(group));
+ const labels=[],name=layerFamily(names.get(group));
  let last=null;
  for(const o of objects){
-  if(o.type!=='text'||o.group!==group&&(!name||layerKey(names.get(o.group))!==name))continue;
+  if(o.type!=='text'||o.group!==group&&(!name||layerFamily(names.get(o.group))!==name))continue;
   const ink=o.color||o.ink;
-  if(ink&&colour({group,ink},new Map(),{})===(type==='red'?'blue':'red'))continue;
+  if(ink&&type!=='other'&&colour({group,ink},new Map(),{})===(type==='red'?'blue':'red'))continue;
   const value=clean(o.text).replace(/[⁄∕]/g,'/').replace(/\s+/g,'');
   if(!value)continue;
   const [a,b,c]=o.points,h=length(b,c),w=length(a,b);
