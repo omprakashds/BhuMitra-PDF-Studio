@@ -65,3 +65,32 @@ for(const x of [43,45]){
  assert.equal(fit.chosen,0);
  assert(Math.abs(cutReadings(previewCut(fit.points,'ss',visible),0,mpp,28.76543).delta)<1e-6)
 }
+
+// Measure uses unrotated sheet coordinates, and keeps each leg as an
+// ordinary editable measurement when projects are saved and reopened.
+import * as measures from '../dist/_next/static/chunks/measureTool-DRpNz0se.js';
+{
+ const a={x:0,y:0},b={x:3,y:0},c={x:3,y:4};
+ const data=new Float32Array([0,0,3,0,.5,3,0,3,4,.5]);
+ const sides=measures.nearVectors(data,b,1);
+ assert.equal(sides.length,2);
+ assert.deepEqual(measures.surveySnap({x:3.1,y:.1},sides,[],[],.2).point,b);
+ assert.deepEqual(measures.surveySnap({x:1,y:.1},sides,[],[],.2).point,{x:1,y:0});
+ const guide=measures.v(a,b,{x:1,y:2});
+ assert.equal(measures.surveySnap({x:1,y:.1},sides,[],[guide],.2).kind,'crossing');
+ assert.equal(measures.surveySnap({x:1,y:2.1},sides,[],[guide],.2).kind,'guide');
+ const pair=measures.angleRays({edge:[a,b],at:a},{edge:[b,c],at:c});
+ assert.equal(measures.i(...pair).inner,90);
+ assert.equal(measures.angleRays({edge:[a,b],at:a},{edge:[a,b],at:b}),null);
+ const north={kind:'sheet',angle:0};
+ assert.equal(measures.a(a,b,north),90);
+ assert.equal(measures.b(93),"S 87°00′ E");
+ const items=[{id:'first',kind:'distance',pts:[a,b]},{id:'second',kind:'distance',previous:'first',pts:[b,c]}];
+ const copy=measures.S(measures.E({measures:items,guides:[]}).measures,()=>0);
+ assert.equal(measures.routeFor(copy,copy[1]).length,2);
+ assert.equal(measures.routeFor([copy[1]],copy[1]).length,1);
+ const moved=measures.moveStation(copy,'first',1,{x:4,y:1});
+ assert.deepEqual(moved[1].pts[0],moved[0].pts[1]);
+ assert.deepEqual(copy[0].pts[1],b);
+ assert.deepEqual(measures.cutAcross([a,b],[a,b,c]),[{x:-1,y:0},{x:4,y:0}]);
+}

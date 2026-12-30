@@ -9,7 +9,7 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
  const groups=[...await doc.getOptionalContentConfig()];
  if(groups.length&&(changes.copies?.some(c=>c.draw?.group==="base")||Object.values(page.bm.pens||{}).some(p=>p.group==="base"))&&!groups.some(([k])=>k==="base"))groups.push(["base",{name:"Page content",visible:true}]);
  const dialog=document.createElement('dialog');dialog.className='studio-dialog';
- dialog.innerHTML='<h2>Print &amp; export vector PDF</h2><strong>Page '+page.pageNumber+' · '+mm.map(n=>n.toFixed(1)).join(' × ')+' mm'+(Math.abs(Math.min(...mm)-841)<2&&Math.abs(Math.max(...mm)-1189)<2?' · A0':'')+'</strong><label>Map type<select><option value="all">Full page · all source layers</option><option value="drawing">Full page + survey plots and Batwara</option><option value="plots">Survey plots and Batwara only</option><option value="layers">Choose PDF layers</option><optgroup label="Separate solid vector colours"><option value="red">Red only</option><option value="blue">Blue only</option></optgroup></select></label><fieldset hidden><legend>Layers to print</legend><div class="layer-choices"></div><label><input type="checkbox" id="survey"> Include survey plots and Batwara</label></fieldset><p>Print the saved PDF at Actual size (100%). Colour separation uses source colours and excludes images. Layer styles affect vector strokes and text. Scans retain their resolution.</p><label><input type="checkbox" id="lines"> Include measurement lines with survey plots</label><output role="status"></output><footer><button>Cancel</button><button class="primary">Download PDF</button></footer>';
+ dialog.innerHTML='<h2>Print &amp; export vector PDF</h2><strong>Page '+page.pageNumber+' · '+mm.map(n=>n.toFixed(1)).join(' × ')+' mm'+(Math.abs(Math.min(...mm)-841)<2&&Math.abs(Math.max(...mm)-1189)<2?' · A0':'')+'</strong><label>Map type<select><option value="all">Full page · all source layers</option><option value="drawing">Full page + survey plots and Batwara</option><option value="plots">Survey plots and Batwara only</option><option value="layers">Choose PDF layers</option><optgroup label="Separate solid vector colours"><option value="red">Red only</option><option value="blue">Blue only</option></optgroup></select></label><fieldset hidden><legend>Layers to print</legend><div class="layer-choices"></div><label><input type="checkbox" id="survey"> Include survey plots and Batwara</label></fieldset><p>Print the saved PDF at Actual size (100%). Colour separation uses source colours and excludes images. Layer styles affect vector strokes and text. Scans retain their resolution.</p><label><input type="checkbox" id="lines"> Include measurement lines with survey plots</label><label hidden><input type="checkbox" id="printGuides"> Include construction guides</label><output role="status"></output><footer><button>Cancel</button><button class="primary">Download PDF</button></footer>';
  desktopGuidance(dialog,'Layer selection, paper size, orientation, margins and preview are easier to compare on desktop. Mobile can still make a simple export; inspect the preview before downloading.','लेयर चयन, पेपर आकार, दिशा, मार्जिन और पूर्वावलोकन की तुलना डेस्कटॉप पर आसान है। मोबाइल से साधारण निर्यात हो सकता है; डाउनलोड से पहले पूर्वावलोकन देखें।');
  document.body.append(dialog);
  const sel=dialog.querySelector('select'),box=dialog.querySelector('fieldset'),msg=dialog.querySelector('output'),[cancel,save]=dialog.querySelectorAll('button');
@@ -136,6 +136,7 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
   mapBox.hidden=sel.value!=='map';
   box.hidden=sel.value!=='layers';
   lines.parentElement.hidden=!(['plots','drawing'].includes(sel.value)||!box.hidden&&survey.checked);
+  dialog.querySelector('#printGuides').parentElement.hidden=lines.parentElement.hidden||!window.__mauzaMeasure?.guides?.length;
   const n=checks.filter(c=>c.checked).length;
   save.disabled=!box.hidden&&!n;
   box.querySelector('legend').textContent='Print '+n+' of '+checks.length+' PDF layers';controls.update();
@@ -160,7 +161,20 @@ export async function showPrint(page,changes=page.bm.changes,current,live,ring){
    }
    const plots=surveyLines(window.__mauzaAreas||[],window.__mauzaBatwara,page.bm);
    const marks=window.__mauzaMeasure;
-   const measures=dialog.querySelector('#lines').checked?(marks?.measures||[]).map((v,i)=>({...v,label:marks.labels[i]})):[];
+   const measures=!lines.parentElement.hidden&&lines.checked?(marks?.measures||[]).map((v,i)=>({...v,label:marks.labels[i]})):[];
+   const guides=dialog.querySelector('#printGuides');
+   if(!guides.parentElement.hidden&&guides.checked){
+    const frame=page.getViewport({scale:page.bm.scale});
+    for(const {p,d} of marks?.guides||[]){
+     let lo=-Infinity,hi=Infinity;
+     for(const [axis,max] of [['x',frame.width],['y',frame.height]]){
+      if(Math.abs(d[axis])<1e-10){if(p[axis]<0||p[axis]>max)hi=-Infinity;continue}
+      const a=-p[axis]/d[axis],b=(max-p[axis])/d[axis];
+      lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
+     }
+     if(Number.isFinite(lo+hi)&&lo<hi)measures.push({pts:[lo,hi].map(v=>({x:p.x+v*d.x,y:p.y+v*d.y}))})
+    }
+   }
    let mode=sel.value,pickedMap=[];
    if(mode==='map'){
     const picked=mapChecks.filter(x=>x.input.checked);

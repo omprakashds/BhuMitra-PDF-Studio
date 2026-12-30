@@ -1064,10 +1064,23 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   $('drawBar').hidden=false;$('drawLine').setAttribute('aria-pressed','true');dialog.classList.add('drawing-line');
   hint('Tap to place points. Drag to pan. Tap the first point to close a boundary.');draw()
  };
+ // Seed a normal, cancellable sketch. Never commit while transferring.
+ dialog.fromReading=points=>{
+  if(sketch||busy||closed||division||!native){hint('Finish the current tool before drawing.');return}
+  const blue=boundaryTask('SS');
+  if(!blue||bm.styles[blue.group]?.lock){hint('Show an unlocked SS boundary layer first.');return}
+  if(task!==blue&&!switchTask(blue))return;
+  if(!gis.allow(bm,points))return;
+  $('drawLine').click();
+  if(!sketch)return;
+  sketch.points=points.map(({x,y})=>({x,y}));
+  draw();hint('Measured segment · Finish line to save, or Cancel to discard.')
+ };
  function aim(raw,touch){
   const ps=sketch.points,radius=(touch?16:10)/zoom;
   if(ps.length>=3&&length(raw,ps[0])<=radius)return {...ps[0],close:true};
-  return constrain(raw,raw,{anchor:ps.at(-1),ortho,value:$('length').value,unit:+$('units').value,scale:live().scale,snap:$('snap').value,lists:[pdfTargets,plotTargets],radius})
+  const guide=live().guideHit?.(raw,radius);
+  return constrain(raw,guide?.point||raw,{anchor:ps.at(-1),ortho,value:$('length').value,unit:+$('units').value,scale:live().scale,snap:$('snap').value,lists:[pdfTargets,plotTargets],radius})
  }
  function placeLine(raw,touch){
   try{
@@ -1454,6 +1467,20 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  function coords(e){const box=view.getBoundingClientRect();return{x:e.clientX-box.left,y:e.clientY-box.top}}
  // A divided parcel can consist entirely of open vector strokes. Resolve
  // the tapped face from the live network, never from a saved preview.
+ // Use the current visible paths while working in the editor, including
+ // unexported changes. Build only on first use after an edit.
+ let measuredList,measuredEdges;
+ dialog.measureEdges=()=>{
+  if(measuredList!==objects){
+   const data=[];
+   for(const line of objects){
+    if(line.type!=='line'||line.filled||line.removed||bm.styles?.[line.group]?.opacity===0)continue;
+    for(const [a,b] of edges(line))data.push(a.x,a.y,b.x,b.y,.5)
+   }
+   measuredEdges=data.length?Float32Array.from(data):null;measuredList=objects
+  }
+  return measuredEdges
+ };
  let faceCache;
  function dividedFace(p){
   const group=$('layer').value;

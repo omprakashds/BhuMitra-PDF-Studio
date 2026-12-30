@@ -1063,3 +1063,12 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 @container map (max-width:600px){
  .site-shell .map-toolbar .bm-modes button{height:36px;padding:0 7px}
 }
+
+.measure-pop .bm-reading{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:5px 0}
+.measure-pop .bm-reading:empty{display:none}
+.measure-pop .bm-reading output{flex:1 1 135px;font-weight:650;color:#242556;font-size:15px;line-height:1.35;font-variant-numeric:tabular-nums}
+.measure-pop .bm-reading strong{display:block;color:#006c58;font-size:13px}
+.measure-pop .bm-reading :is(button,select),.site-shell .bm-reference{width:auto;max-width:155px;min-height:33px;font-size:12px;padding:4px 6px;border:1px solid #cbd2e2;border-radius:7px;background:white;color:#252557}
+.measure-pop .bm-reading button[aria-pressed=true]{background:#007963;color:white}
+.measure-pop .bm-reading small{color:#566078;font-size:12px}
+@media(pointer:coarse){.measure-pop .bm-reading :is(button,select){min-height:40px}}
