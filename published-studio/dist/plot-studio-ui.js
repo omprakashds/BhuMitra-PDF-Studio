@@ -2,7 +2,7 @@ import {segments} from './align.js';
 import {drawnObjects} from './drawn-line.js';
 import {labelObject} from './map-labels.js';
 import {desktopGuidance} from './desktop-guidance.js';
-import {state,source,retain,retentionList,mergeRing,mergeRS,plan,applyPlan} from './plot-studio.js';
+import {state,source,retain,retentionList,mergeRing,mergeRS,plan,applyPlan,workedPlan,retainWorked} from './plot-studio.js';
 import {numbers,indexLayer} from './parcel-align.js';
 import {area} from './pdf-objects.js';
 import {inside} from './pdf-offset.js';
@@ -61,7 +61,7 @@ export async function studio(opts){
  <div class="lssum" id="statusBar"><span class="lssum-lbl">Saved in this map:</span><button type="button" class="lspill" id="toggleHeld" aria-expanded="false" aria-controls="held"></button><button type="button" class="lspill" id="toggleMerged" aria-expanded="false" aria-controls="merged"></button></div>
  <section id="held" hidden></section><section id="merged" hidden></section><section id="review"></section><output role="alert"></output>
  <footer><button id="cancel">Cancel</button><button id="apply" class="main" disabled>Confirm and apply</button></footer>`;
- desktopGuidance(d,'Selecting many plot numbers and reviewing transfer or merge proposals takes less scrolling on desktop. Mobile is suitable for smaller batches; check the preview before transfer.','कई प्लॉट चुनना और स्थानांतरण या मर्ज प्रस्ताव जाँचना डेस्कटॉप पर कम स्क्रॉल में होता है। मोबाइल छोटे समूह के लिए ठीक है; स्थानांतरण से पहले पूर्वावलोकन देखें।');
+ if(!opts.worked)desktopGuidance(d,'Selecting many plot numbers and reviewing transfer or merge proposals takes less scrolling on desktop. Mobile is suitable for smaller batches; check the preview before transfer.','कई प्लॉट चुनना और स्थानांतरण या मर्ज प्रस्ताव जाँचना डेस्कटॉप पर कम स्क्रॉल में होता है। मोबाइल छोटे समूह के लिए ठीक है; स्थानांतरण से पहले पूर्वावलोकन देखें।');
  const $=k=>d.querySelector('#'+k),out=d.querySelector('output'),review=$('review');
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
  const selectionWarnings=[];
@@ -219,7 +219,7 @@ export async function studio(opts){
   const h=land.held.find(p=>p.kind==='RS'&&p.id===ps[0].id&&p.group===ps[0].group);
   proposal((h||ps[0]).points,h||ps[0],h?changes:retain(changes,ps),true)
  });
- const mergedList=land.green.filter(g=>!g.linked&&!g.retainedRS);
+ const mergedList=land.green.filter(g=>!g.linked&&!g.retainedRS&&g.workedId==null);
  function syncSummaryBar(){
   const th=$('toggleHeld'),tm=$('toggleMerged');
   th.textContent='Retained ('+land.held.length+')';
@@ -261,7 +261,7 @@ export async function studio(opts){
    const info=el('div','');info.append(el('b',p.kind+' '+p.id));
    const aVal=opts.factor?(p.area*opts.factor).toFixed(4)+' dec':p.area.toFixed(1)+' px²';
    const applied=p.kind==='RS'&&land.green.findLast(g=>g.retainedRS?.group===p.group&&g.retainedRS.id===p.id);
-   const meta=el('div',(applied?'Applied to Blue · SS '+applied.id:'Linked Green copy')+' · '+aVal);meta.className='lsitem-meta';
+   const meta=el('div',(p.workedId!=null?'Worked plot · '+p.workedName:applied?'Applied to Blue · SS '+applied.id:'Linked Green copy')+' · '+aVal);meta.className='lsitem-meta';
    info.append(meta);
    const acts=el('div','');acts.className='lsitem-acts';
    if(p.kind==='RS'&&!applied){
@@ -331,7 +331,8 @@ export async function studio(opts){
   const labels=blue.labels.filter(l=>p.ids.includes(l.value)||neighbours.some(n=>n.from===l.value));
   const resultLabels=[...(p.keepLabel?labels.filter(l=>l.value===p.id):[{...labelPoint(ps),value:p.id}]),
    ...neighbours.map(n=>({...n.position,value:n.id}))];
-  if(merged)review.append(el('article','RS '+parent.id+' → '+(p.ids.length?'SS ':'New SS ')+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')+' · Red originals stay unchanged'));
+  if(draft?.workedSource)review.append(el('article',draft.workedSource.name+' → SS '+p.id+' · Retain on Blue · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(2)+' px²')));
+  else if(merged)review.append(el('article','RS '+parent.id+' → '+(p.ids.length?'SS ':'New SS ')+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')+' · Red originals stay unchanged'));
   else if(trace)review.append(el('article','Copy RS '+parent.id+' to Blue'+(p.ids.length?' · Keep SS ':' · New SS ')+p.id+(p.keepLabel?' · No renumbering':' · '+p.moves.length+' tail changes')));
   maps(picture(ps,p.before,labels,false,p.trimmed,parent?.rsPlots,neighbours),picture(ps,p.after,resultLabels,true,[],[],neighbours,p.staged?.junctions,p.staged?.connections,p.staged?.openEnds));
   const fixes=p.staged?.connections?.length,open=p.staged?.openEnds?.length;
@@ -357,7 +358,7 @@ export async function studio(opts){
    }
    review.append(summary)
   }
-  if(!trace)review.append(el('article','SS '+p.ids.join(', ')+' → SS '+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')));
+  if(!trace&&!draft?.workedSource)review.append(el('article','SS '+p.ids.join(', ')+' → SS '+p.id+' · '+(p.actual?p.actual.toFixed(5)+' dec':area(ps).toFixed(3)+' px²')));
   if(p.affected.length&&!p.keepLabel)review.append(el('p','Covered SS '+p.affected.map(h=>h.id).join(', ')+' stay linked in Plot Studio.'));
   for(const n of p.ids.slice(1)){
    const m=p.moves.find(m=>m.to===n);
@@ -408,6 +409,7 @@ export async function studio(opts){
   }
   if(draft){
    const next=applyPlan(context,p,warned);
+   if(draft.workedSource)return next;
    next.land.green.at(-1).retainedRS={group:parent.group,id:parent.id};
    return next
   }
@@ -442,6 +444,43 @@ export async function studio(opts){
  if(!d.open)return;
  if(excel){$('RS').disabled=true;$('SS').disabled=true}
  $('kind').value=opts.kind||'RS';$('ids').value=opts.ids||'';
+ if(opts.worked){
+  d.querySelector('h2').textContent='Convert to Blue';
+  d.querySelector('p').textContent='Review the boundary and SS number for each plot. The original Worked Plots stay in place. Release retained boundaries in Plot Studio.';
+  for(const node of [$('ids').parentElement,$('blueOption'),$('retentionFiles'),$('merge').closest('details'),$('statusBar')])node.style.display='none';
+  const ss=$('SS');
+  $('layers').replaceWith(ss);
+  ss.setAttribute('aria-label','Working Blue SS layer');
+  ss.hidden=ss.options.length<2;
+  if(!ss.hidden){
+   ss.add(new Option('Choose Blue SS layer…',''),0);
+   ss.value=''
+  }
+  const preview=run(()=>{
+   if(!ss.value)throw Error(ss.options.length?'Choose the Blue SS layer.':'Show the Blue SS layer first.');
+   const token=revision;
+   let next=changes,draft={blue:get('SS')},i=0;
+   const step=()=>{
+    if(token!==revision||!d.open)return;
+    const plot=opts.worked[i];
+    try{
+     const context={...opts,...draft,changes:next};
+     const p=workedPlan(context,draft.blue,plot,rows);
+     const pendingMap=proposal(p.ring,null,next,false,p,[],{...draft,workedSource:plot});
+     draft=draftContext(pendingMap);
+     next=retainWorked(pendingMap,p,plot,draft.blue);
+     draft.bm.changes=next;
+     if(++i<opts.worked.length){out.textContent='Preparing '+(i+1)+' / '+opts.worked.length+'…';setTimeout(step,0);return}
+     out.textContent='';
+     $('apply').textContent='Confirm and apply ('+i+')';
+     arm(()=>next)
+    }catch(e){out.textContent=plot.name+' · '+e.message+' No changes applied.'}
+   };
+   step()
+  });
+  ss.onchange=preview;
+  preview();return
+ }
  if(ring){
   for(const k of ['blueOption','retentionFiles','copyRS','merge','cover','hold','draw'])$(k).hidden=true;
   $('ids').parentElement.hidden=true;

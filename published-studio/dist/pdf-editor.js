@@ -27,9 +27,9 @@ import {magnifier,drawPin,navigation,dragThreshold} from './precision.js';
 import {constrain,targets,setCad} from './cad.js';
 import {sheetDistance,closestEdge,sideOf,inside,createOffset} from './pdf-offset.js';
 import {validLoop,renderer,commitText,commitVertex,length,area,nodeId,ringFor,pick,projectPoint,edges} from './pdf-objects.js';
-export async function editPdf({page,layers,live,startOffset=false,startExcelScale=false,startLayers=false}){
+export async function editPdf({page,layers,live,startOffset=false,startExcelScale=false,startLayers=false,conversion=null}){
  const prior=document.querySelector('.pdf-dock');
- if(prior){if(startExcelScale)prior.openExcelScale?.();else if(startLayers)prior.manageLayers?.();else prior.resume(startOffset);return}
+ if(prior){if(conversion)return prior.convertWorked(conversion);if(startExcelScale)prior.openExcelScale?.();else if(startLayers)prior.manageLayers?.();else prior.resume(startOffset);return}
  const stage=document.querySelector('.map-stage'),body=stage?.closest('.map-body');
  if(!page?.bm||!body)return;
  const dialog=document.createElement('div');
@@ -741,6 +741,16 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   tip.lastElementChild.onclick=()=>tip.remove();
   document.body.append(tip)
  }
+ dialog.convertWorked=async({items,refresh})=>{
+  if(closed||busy||sketch||drag||fine?.next||division||proposal||choice||labels.active()||selection?.type==='text'&&!selection.added&&$('text').value!==selection.text){
+   hint('Finish the current edit before converting plots.');return
+  }
+  if(!refs.blue.length){hint('Show a Blue SS boundary layer in Layers first.');return}
+  const valid=()=>!live().open&&live().page===page&&items.every(p=>live().plots.some(q=>q.id===p.id&&!q.locked&&q.name===p.name&&JSON.stringify(q.points)===JSON.stringify(p.points)));
+  if(!valid()){hint('Selection changed. Reopen Worked Plots.');return}
+  resume();
+  await openStudio({worked:items,valid,refresh})
+ };
  async function openStudio(extra={}){
   if(closed||busy||sketch||drag){hint('Finish drawing first.');return}
   retentionTip?.remove();
@@ -751,7 +761,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    await studio({objects,refs,names,bm,page,vp,changes,scale:live().scale,blueGroup:boundaryTask('SS')?.group||$('layer').value,redGroup:boundaryTask('RS')?.group||boundaryTask('CS')?.group||$('layer').value,...extra,
     draw:group=>{$('layer').value=group;filter();$('drawLine').click();if(sketch){sketch.studio=true;hint('Trace the boundary and close it to preview trimming and numbers.')}} ,
     apply:async next=>{
-     if(saved!==changes||busy||closed||bm.changes!==changes)throw Error('Map changed. Reopen Plot Studio.');
+     if(saved!==changes||busy||closed||bm.changes!==changes||extra.valid&&!extra.valid())throw Error('Map changed. Reopen Plot Studio.');
      if(!commit(next,true,true))throw Error('Check layer locks, Mauja boundary and available storage.');
      await pendingRender;
      select(null);hint('Plot Studio saved. Use PDF Undo to restore the previous working map.');
@@ -2121,5 +2131,5 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  $('text').oninput=()=>{$('add').disabled=true};
  [...dialog.querySelectorAll('button'),...drawer.querySelectorAll('button')].forEach(b=>b.type='button');
  requestAnimationFrame(tick);await render();
- if(!closed){if(startExcelScale)dialog.openExcelScale();else if(startLayers)dialog.manageLayers()}
+ if(!closed){if(conversion)await dialog.convertWorked(conversion);else if(startExcelScale)dialog.openExcelScale();else if(startLayers)dialog.manageLayers()}
 }

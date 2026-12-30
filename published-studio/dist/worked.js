@@ -161,7 +161,7 @@ export function sortedRows(rows,matches,filter,order){
   return direction*natural.compare(a.key,b.key)
  }).map(item=>item.row)
 }
-export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,focus,remove,lock,rename,editLayer,classify,filter,search,matches,checked,toggle,merge,source,page,lockMap,unit,setUnit,units}){
+export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,focus,remove,lock,rename,editLayer,classify,filter,search,matches,checked,toggle,merge,convert,source,page,lockMap,unit,setUnit,units}){
  const [langTick,bumpLang]=R.useReducer(n=>n+1,0);
  R.useEffect(()=>{
   if(typeof MutationObserver==='undefined')return;
@@ -256,6 +256,7 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
   setOffset(Math.floor(Math.max(0,index)/size)*size);goTop()
  },[filter,order]);
  R.useLayoutEffect(()=>{goTop()},[start]);
+ const retained=new Map((page?.bm?.changes?.land?.held||[]).filter(h=>h.workedId!=null).map(h=>[h.workedId,h.id]));
  const chosen=visible.filter(r=>checked.includes(r.plot.id));
  const submit=e=>{
   e.preventDefault();const data=new FormData(e.currentTarget);
@@ -296,12 +297,16 @@ export function Worked({R,plots,active,open,scale,total,setTotal,ready,close,foc
     ];
     return classToolsEnabled&&entries.length?h('div',{className:'wp-class-key',role:'note','aria-label':isHi?'वर्ग रंग संकेत':'Classification color key'},...entries.map((entry,i)=>h('span',{key:i},h('i',{style:{backgroundColor:entry.color}}),entry.label))):null
    })(),
+   page?.bm&&convert&&chosen.length>0&&h('div',{className:'wp-line',style:{position:'sticky',top:0,zIndex:2,background:'white',padding:'5px 0'}},
+    btn((isHi?'ब्लू में बदलें':'Convert to Blue')+' ('+chosen.length+')',()=>convert(chosen.map(r=>r.plot)),!!open||chosen.length!==checked.length||chosen.some(r=>!r.box||r.plot.locked||retained.has(r.plot.id)),{className:'wp-primary'}),
+    h('small',null,open?'Finish drawing first.':chosen.length!==checked.length?'Clear the search to review all selected plots.':chosen.some(r=>retained.has(r.plot.id))?'Already retained. Release in Plot Studio to replace.':chosen.some(r=>!r.box||r.plot.locked)?'Check the outline and lock.':isHi?'पुष्टि से पहले सीमा देखें।':'Review before applying.')),
    chosen.length>1&&btn((isHi?'चुने हुए मिलाएँ (':'Merge selected (')+chosen.length+')',()=>{if(confirm(isHi?'चुने हुए प्लॉट को एक सीमा में मिलाएँ?':'Merge the selected plots into one boundary?'))merge()},chosen.length!==checked.length||chosen.some(r=>r.plot.locked)),
    !visible.length&&h('p',null,t(rows.length?'No matching plots.':'Draw a plot or use Add to Plots in Edit PDF.')),
    visible.length>size&&h('div',{className:'wp-line'},btn(t('Previous'),()=>setOffset(start-size),!start),h('span',null,(start+1)+'–'+Math.min(start+size,visible.length)+' / '+visible.length),btn(t('Next'),()=>setOffset(start+size),start+size>=visible.length)),
    ...visible.slice(start,start+size).map(({plot:p,status,sqm})=>h('article',{key:p.id,'data-latest':p.id===latest?'':undefined,className:p.id===active?'wp-current':''},
     h('div',{className:'wp-line'},h('input',{type:'checkbox',checked:checked.includes(p.id),disabled:(p.locked&&!checked.includes(p.id))||p.id===open,onChange:()=>toggle(p.id),'aria-label':'Select '+p.name}),
      btn(p.name,()=>focus(p),false,{className:'wp-name',title:t('Open on map')}),h('b',null,dec(sqm))),
+    retained.has(p.id)&&h('small',{style:{color:'#007962'}},(isHi?'ब्लू में सुरक्षित · SS ':'Retained on Blue · SS ')+retained.get(p.id)),
     classToolsEnabled&&h('div',{className:'wp-classification','aria-label':t('Land class')+' · '+p.name},
      ...[
       ['landClass','Land class',LAND_CLASSES],['featureClass','Map feature',FEATURE_CLASSES]

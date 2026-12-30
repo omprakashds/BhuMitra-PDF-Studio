@@ -187,7 +187,7 @@ export function plan(opts,blue,ring,rows=[],parent){
  // A label covered by the RS outline can still belong to land outside it.
  // Keep the lowest number on RS and reposition other surviving SS labels.
  const relocate=new Set();
- if(parent?.kind==='RS'&&covered.length>1){
+ if((parent?.kind==='RS'||opts.workedSource)&&covered.length>1){
   const first=covered.slice().sort((a,b)=>+a.value-+b.value)[0];
   for(const l of covered){
    if(l===first)continue;
@@ -217,7 +217,7 @@ export function plan(opts,blue,ring,rows=[],parent){
    errors.push('Check the protected label SS '+l.value+' before moving it.')
  }
  const trace=!!opts.trace&&parent?.kind==='RS'&&eq(xy(parent.points),xy(ring));
- const keepLabel=trace&&ids.length===1;
+ const keepLabel=(trace||!!opts.workedSource)&&ids.length===1;
  const notes=[],coverage=trace&&!opts.operator?notes:review;
  const box=bounds(ring),cells=blue.cells.filter(c=>near(box,c.box)&&(!trace||previewTrim({points:c.points,closed:true},ring)||inside(c.points,ring[0])));
  if(!cells.length)coverage.push('No closed SS geometry found.');
@@ -392,4 +392,30 @@ export function retentionList(table){
  }
  if(!entries.length&&!issues.length)fail('Enter at least one plot number.');
  return {entries,issues}
+}
+
+
+// Build a private draft. The editor commits the entire reviewed batch once.
+export function workedPlan(opts,blue,plot,rows=[]){
+ if(plot.locked||!validLoop(plot.points)||plot.holes?.length||plot.region?.holes?.length)
+  fail('Choose an unlocked, closed outline without holes.');
+ if(plot.points.some(({x,y})=>!Number.isFinite(x+y)||x<0||y<0||x>opts.vp.width||y>opts.vp.height))
+  fail('Position the entire plot on this PDF first.');
+ if(state(opts.changes).held.some(h=>h.workedId===plot.id))fail('Already retained. Release it in Plot Studio first.');
+ const p=plan({...opts,operator:true,workedSource:plot},blue,plot.points,rows);
+ if(p.errors.length)fail(p.errors.join(' '));
+ return p
+}
+export function retainWorked(next,p,plot,blue){
+ const label=blue.labels.filter(l=>l.value===p.id);
+ const covered=blue.labels.filter(l=>inside(p.ring,l));
+ if(label.length!==1||covered.length!==1||covered[0]!==label[0]||on(label[0],p.ring))
+  fail('Check the SS labels inside the new boundary before converting.');
+ const land=state(next);
+ if(land.held.some(h=>h.kind==='SS'&&h.group===p.group&&h.id===p.id))fail('SS '+p.id+' is already retained.');
+ const meta={workedId:plot.id,workedName:plot.name,sourceSheet:plot.onSheet||plot.foundOn,sourceLayer:plot.foundLayer,
+  landClass:plot.landClass,featureClass:plot.featureClass};
+ const result={...land.green.at(-1),...meta};
+ const held={...meta,kind:'SS',id:p.id,group:p.group,points:xy(p.ring),area:area(p.ring),label:label[0],links:p.links};
+ return {...next,land:{...land,green:[...land.green.slice(0,-1),result],held:[...land.held,held]}}
 }

@@ -79,3 +79,26 @@ for(const points of [[],a.points.slice(0,2),a.points]){
  assert.deepEqual(reviewCounts(register([draft,bad],'draft',1).rows),{drawing:true,excluded:1});
 }
 assert.deepEqual(reviewCounts(register([a,b],null,1).rows),{drawing:false,excluded:0});
+
+import {Worked} from '../dist/worked.js';
+{
+ const react={...R,useState:x=>[typeof x==='function'?x():x,()=>{}],useReducer:(_,x)=>[x,()=>{}],useMemo:f=>f(),useRef:current=>({current}),useEffect(){},useLayoutEffect(){}};
+ let selected;
+ const page={bm:{limits:{},changes:{}}};
+ const items=[{...a,name:'From transfer'},{...b,name:'Normal'}];
+ const button=(checked,params={})=>{
+  const tree=Worked({R:react,plots:items,checked,scale:1,convert:plots=>selected=plots,source:()=>'Map',units:{},matches:()=>true,page,filter:'',...params});
+  const find=o=>o?.children&&(o.tag==='button'&&String(o.children[0]).startsWith('Convert to Blue')?o:o.children.map(find).find(Boolean));
+  return find(tree)
+ };
+ assert.equal(button([]),undefined);
+ assert.equal(button([a.id],{page:null}),undefined);
+ button([a.id]).props.onClick();
+ assert.deepEqual(selected,[items[0]]);
+ button([a.id,b.id]).props.onClick();
+ assert.equal(selected.length,2);
+ assert(button([a.id],{open:a.id}).props.disabled);
+ page.bm.changes.land={held:[{workedId:a.id,id:'77'}]};
+ assert(button([a.id]).props.disabled);
+ assert.equal(button([b.id]).props.disabled,false)
+}

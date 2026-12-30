@@ -86,7 +86,11 @@ class Element {
  get content(){return [this.textContent,...this.children.map(n=>n?.content??n)].join(' ')}
  querySelector(k){if(!this.byId.has(k))this.byId.set(k,new Element());return this.byId.get(k)}
  setAttribute(){}
- add(option){this.value??=option.value}
+ get parentElement(){return this}
+ closest(){return this}
+ replaceWith(){}
+ querySelectorAll(){return []}
+ add(option){(this.options??=[]).push(option);this.value??=option.value}
  click(){if(!this.disabled)return this.onclick?.()}
  showModal(){this.open=true}
  close(){this.open=false;this.onclose?.()}
@@ -305,3 +309,60 @@ assert.equal(batchResult,undefined);
 await multi.querySelector('#apply').click();
 assert.deepEqual(batchResult.land.green.filter(g=>g.retainedRS).map(g=>g.retainedRS.id),['2','3']);
 assert.equal(pair.land,undefined);
+
+import {workedPlan,retainWorked,touchesHeld} from '../dist/plot-studio.js';
+{
+ const convert=(m,plot)=>{
+  const opts={...m.opts,operator:true},p=workedPlan(opts,m.blue,plot);
+  const draft=applyPlan(opts,p,true);
+  const next=retainWorked(draft,p,plot,open(draft).blue);
+  return open(JSON.parse(JSON.stringify(next)))
+ };
+ const plot={id:'draw1',name:'Drawn',points:bent,landClass:'government'};
+ const converted=convert(map,plot);
+ const c=converted.opts.changes,h=c.land.held[0];
+ assert.equal(h.id,'5');assert.equal(h.landClass,plot.landClass);
+ assert.deepEqual(h.points,bent);
+ assert.equal(c.land.green.length,1);
+ assert.equal(c.land.green[0].workedId,plot.id);
+ assert.deepEqual(converted.blue.cells.map(f=>f.size).sort(),reopened.blue.cells.map(f=>f.size).sort());
+ assert.equal(JSON.stringify(map.opts.changes),before);
+ assert.throws(()=>convert(converted,plot),/Already retained/);
+ assert.throws(()=>convert(map,{...plot,locked:true}));
+ assert.throws(()=>convert(map,{...plot,points:rect(-1,10,100,90)}));
+ assert.throws(()=>convert(converted,{...plot,id:'overlap'}),/retained/i);
+ const parent=make([all],[['5',50,60]]);
+ const one=convert(parent,{...plot,points:first});
+ const two=convert(one,{id:'draw2',name:'Imported',onSheet:'transfer',points:rect(110,10,100,100)});
+ assert.deepEqual(two.opts.changes.land.held.map(h=>h.id),['5','6']);
+ assert.equal(two.opts.changes.land.held[1].sourceSheet,'transfer');
+ assert.deepEqual(two.blue.cells.map(c=>c.size),[10000,10000]);
+ assert.equal(retain(c,[h],true).land.held.length,0);
+ assert.equal(touchesHeld(c,{...c,labels:c.labels.filter(l=>l.text!=='5')},converted.opts.objects),true);
+ console.log('Worked to Blue: exact retained outline, neighbours, imported siblings, numbering and release passed')
+}
+{
+ let received;
+ const worked=[{id:'a',name:'Hand drawn',points:first},{id:'b',name:'Imported',points:rect(110,10,100,100)}];
+ const original=JSON.stringify(context.changes);
+ const launch=async items=>{
+  await studio({...context,worked:items,blueGroup:'ss',scale:1,apply:async value=>{received=value}});
+  await new Promise(resolve=>setTimeout(resolve,30));
+  return document.body.lastChild
+ };
+ const proposal=await launch(worked);
+ assert.equal(proposal.querySelector('output').textContent,'');
+ assert.match(proposal.querySelector('#review').content,/Hand drawn → SS 5/);
+ assert.match(proposal.querySelector('#review').content,/Imported → SS 6/);
+ proposal.querySelector('#cancel').click();
+ assert.equal(received,undefined);
+ const invalid=await launch([worked[0],worked[0]]);
+ assert.equal(invalid.querySelector('#apply').disabled,true);
+ invalid.querySelector('#cancel').click();
+ const confirmed=await launch(worked);
+ await confirmed.querySelector('#apply').click();
+ assert.deepEqual(received.land.held.map(h=>h.workedId),['a','b']);
+ assert.deepEqual(received.copies.filter(c=>c.draw?.group==='rs'),context.changes.copies.filter(c=>c.draw?.group==='rs'));
+ assert.equal(JSON.stringify(context.changes),original);
+ console.log('Worked preview, cancel, failed batch and one confirmed Blue conversion passed')
+}
