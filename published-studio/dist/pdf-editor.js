@@ -1,4 +1,4 @@
-import {impactPlan,measuredRows,impactText,verifyImpact} from './boundary-impact.js';
+import {impactPlan,measuredRows,impactText,verifyImpact,anchorJunctions} from './boundary-impact.js';
 import {smallParts,previewJoin,reviewSmall} from './small-parts.js';
 import {smartPicks} from './smart-pick.js';
 import {bounds as selectionBounds} from './print-boundary.js';
@@ -495,7 +495,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   labels.start(null,boundary);if(task?.role==='SS')$('ink').value='#1757cc';draw();$('caption').focus();$('caption').select()
  };
  $('stopLabel').onclick=()=>{labels.stop();select(null)};
- const beginPan=navigation(stage,live,()=>native,()=>{box=drag=null;draw()},watch);
+ const beginPan=navigation(stage,live,()=>native,()=>{box=drag=null;if(sketch)sketch.hover=null;draw()},watch);
  $('focus').onclick=()=>selection&&live().focusObject(selection.points);
  $('fit').onclick=()=>live().focusObject();
  dialog.gis=()=>({lines:busy?null:objects.filter(o=>o.type==='line'),group:$('layer').value,ring:native&&ring&&validLoop(ring)?ring:null,polys:objects.filter(o=>o.group===$('layer').value&&o.type==='line'&&o.closed).map(o=>o.points)});
@@ -1130,7 +1130,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   sketch={points:[],future:[],group};$('lineLayer').textContent=name;
   openPen('line',reference);
   $('drawBar').hidden=false;$('drawLine').setAttribute('aria-pressed','true');dialog.classList.add('drawing-line');
-  hint('Tap to place points. Drag to pan. Tap the first point to close a boundary.');draw();positionCard()
+  hint('Tap the start, then tap or drag to place points. Pan with two fingers or the middle button.');draw();positionCard()
  };
  // Seed a normal, cancellable sketch. Never commit while transferring.
  dialog.fromReading=points=>{
@@ -1159,7 +1159,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(ps.length)checkPath(next,false);
    if(!gis.allow(bm,next))return;
    sketch.future.length=0;sketch.points=next;sketch.hover=null;draw();
-   hint(next.length===1?'Tap the next point to draw a straight segment.':'Finish line to save, or tap the first point to close. Undo removes the last point.')
+   hint(next.length===1?'Tap or drag to place the next point. Pan with two fingers or the middle button.':'Finish line to save, or tap the first point to close. Undo removes the last point.')
   }catch(err){hint(err.message)}
  }
  function finishLine(close){
@@ -1175,7 +1175,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    const pen=penValue();
    if(pen.independent&&pen.width<.01)throw Error('Enter a width between 0.01 and 10 mm.');
    const next=newStroke(changes,points,close,group,pen.ink,pen.width,undefined,!!pen.independent);
-   if(commit(next)){chosen=sketch.chosen||0;stopLine();selection={key:next.copies.at(-1).key,index:0};edgeIndex=0;vertex=-1;pin=null}
+   if(commit(next)){chosen=sketch.chosen||0;stopLine();selection={key:next.copies.at(-1).key,index:0};edgeIndex=0;vertex=-1;pin=null;dialog.pickActive=true;updateMode()}
   }catch(err){hint(err.message)}
  }
  $('finishLine').onclick=()=>finishLine(false);
@@ -1310,8 +1310,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  $('fineCancel').onclick=()=>{clearFine();vertex=-1;pin=null;draw();hint('Point preview cancelled.')};
  $('fineApply').onclick=()=>{
   if(!fine?.next||busy||drag||locked()||protectedRing||fine.object!==selection||fine.index!==vertex)return;
-  const next=fine.next;
-  finishImpact(fine,()=>{clearFine();vertex=-1;pin=null;if(!commit(next))draw()})
+  finishImpact(fine,()=>{const next=fine.next;clearFine();vertex=-1;pin=null;if(!commit(next))draw()})
  };
  const impactBadge=document.createElement('div');
  impactBadge.className='bm-impact-live';impactBadge.hidden=true;stage.append(impactBadge);
@@ -1355,12 +1354,25 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   let valid;
   try{
    const info=readImpact(step);
-   valid=!info?.rows.length||verifyImpact(info.graph,info.faces,info.replacements)
+   valid=!info?.rows.length||verifyImpact(info.graph,info.faces,info.replacements);
+   if(!valid&&step.motion&&!step.snap&&step.moves){
+    // Preserve the exact pointer target. Materialize implicit intersections
+    // only if the ordinary edit failed and the rebuilt neighbours all close.
+    const pinned=anchorJunctions(step.motion.lines,step.moves,info.faces);
+    if(pinned){
+     const repaired=readImpact({...step,motion:{...step.motion,lines:pinned}});
+     if(repaired&&verifyImpact(info.graph,info.faces,repaired.replacements)){
+      if(step===fine)step.next=applySide(changes,pinned,step.moves);
+      step.motion={...step.motion,lines:pinned};
+      valid=true
+     }
+    }
+   }
   }catch{valid=null}
   if(!valid){
    if(step===choice)clearMatch();
    if(step===fine)clearFine();
-   draw();hint(valid===null?'Could not check the shared boundary. Reselect the edge.':'A neighbouring outline would open or cross. Try a smaller move.');
+   draw();hint(valid===null?'Could not check the shared boundary. Reselect the edge.':'This move would break a shared boundary. Move its junction instead.');
    return
   }
   try{save()}catch(err){draw();hint(err.message)}
@@ -1712,7 +1724,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(fine)clearFine();
   if(aligning||sketch){
    e.preventDefault();e.stopImmediatePropagation();dialog.querySelector(':focus')?.blur();stage.setPointerCapture(e.pointerId);
-   drag={id:e.pointerId,alignTap:true,lineTap:!!sketch,at,p,r:e.pointerType==='touch'?22/zoom:13/zoom,viewport:live().viewport()};
+   drag={id:e.pointerId,alignTap:true,lineTap:!!sketch,placing:!!sketch?.points.length&&!e.shiftKey,at,p,r:e.pointerType==='touch'?22/zoom:13/zoom,viewport:live().viewport()};
    return
   }
   if(labels.active()&&!labels.editing()){e.preventDefault();e.stopImmediatePropagation();labels.position(p);return}
@@ -1798,6 +1810,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!drag||drag.id!==e.pointerId)return;
   const here=coords(e);let q=world(here);
   if(drag.alignTap){
+   if(drag.placing&&sketch){
+    try{sketch.hover=aim(q,e.pointerType==='touch')}catch{sketch.hover=null}
+    draw();return
+   }
    if(length(here,drag.at)>=dragThreshold(e)||drag.panned){
     drag.panned=true;hoverEdge=null;
     const v=drag.viewport;
@@ -1805,7 +1821,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    }
    return
   }
-  if(!drag.started&&length(here,drag.at)<dragThreshold(e))return;
+  const cornerDrag=drag.pts?.length===1&&selection?.type==='line';
+  const threshold=cornerDrag?(e.pointerType==='touch'?5:2):dragThreshold(e);
+  if(!drag.started&&length(here,drag.at)<threshold)return;
+  drag.lastClientX=e.clientX;drag.lastClientY=e.clientY;
   drag.started=true;
   if(drag.bending){
    drag.shape=drag.junction=null;
@@ -1832,7 +1851,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     q=next;hint((next.kind?next.kind+' · ':'')+'Edge '+(live().scale>0?(length(anchor,q)*live().scale/+$('units').value).toFixed(4)+' '+$('units').selectedOptions[0].text:length(anchor,q).toFixed(1)+' px'))
    }catch(error){drag.moves=null;hint(error.message);draw();return}
   }
-  if(drag.pts&&(length(here,drag.at)>2||drag.moves))drag.moves=new Map(drag.pts.map(p=>[nodeId(p),drag.pts.length===1&&selection.type==='line'?q:{x:p.x+q.x-drag.p.x,y:p.y+q.y-drag.p.y}]));
+  if(drag.pts&&(length(here,drag.at)>=2||drag.moves))drag.moves=new Map(drag.pts.map(p=>[nodeId(p),drag.pts.length===1&&selection.type==='line'?q:{x:p.x+q.x-drag.p.x,y:p.y+q.y-drag.p.y}]));
   const lastSnap=drag.snap,previous=drag.redPoint;
   drag.snap=drag.redPoint=null;
   // Align to red consumes its own gestures as taps or pans. Normal PDF
@@ -1879,12 +1898,21 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(drag?.id!==e.pointerId)return;
   if(drag.alignTap){
    const tap=drag;drag=null;
+   if(tap.placing&&sketch&&!busy){
+    sketch.hover=null;
+    const here=coords(e);
+    if(here.x<0||here.y<0||here.x>view.clientWidth||here.y>view.clientHeight){draw();return}
+    placeLine(world(here),e.pointerType==='touch');draw();return
+   }
    if(!tap.panned&&!busy&&length(coords(e),tap.at)<dragThreshold(e)){
     if(tap.lineTap&&sketch)placeLine(tap.p,e.pointerType==='touch');
     else if(aligning)chooseAlign(tap.p,tap.r)
    }
    return
   }
+  // Fast releases may arrive without a final pointermove.
+  if((drag.bending||drag.pts?.length===1&&selection?.type==='line')&&
+     (drag.lastClientX!==e.clientX||drag.lastClientY!==e.clientY))move(e);
   if(drag.bending){
    const step=drag,{shape,start,junction}=step;drag=null;
    if(!shape){draw();return}
@@ -2081,7 +2109,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  watch(stage,'pointerdown',down);
  watch(stage,'pointermove',e=>{if(windowMove(e,false))return;if(drag?.id===e.pointerId){e.stopImmediatePropagation();move(e)}});
  watch(stage,'pointerup',e=>{if(windowMove(e,true))return;if(drag?.id===e.pointerId){e.stopImmediatePropagation();up(e)}});
- watch(stage,'pointercancel',()=>{box=drag=null;draw()});
+ watch(stage,'pointercancel',()=>{box=drag=null;if(sketch)sketch.hover=null;draw()});
  watch(stage,'pointermove',e=>{
   if(sketch&&!busy&&!drag&&e.pointerType!=='touch'){
    try{sketch.hover=aim(world(coords(e)),false)}catch{sketch.hover=null}

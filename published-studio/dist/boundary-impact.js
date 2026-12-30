@@ -140,3 +140,34 @@ export function impactText(rows,scale){
  };
  return {unit,items:rows.map(r=>row(r.name,r.before,r.after)),total:row('Total',rows.reduce((s,r)=>s+r.before,0),rows.reduce((s,r)=>s+r.after,0))}
 }
+
+// A PDF can draw through a junction without encoding a vertex there. If a
+// drag would swing the entire long stroke, keep the existing junction fixed
+// and bend only the incident segment. Never invent a join across a gap.
+export function anchorJunctions(lines,moves,faces){
+ const nodes=new Map();
+ for(const face of faces)for(const p of face.points){
+  const id=nodeId(p);
+  if(!moves.has(id))nodes.set(id,p)
+ }
+ let changed=false;
+ const result=lines.map(line=>{
+  if(line.filled||line.bends?.length)return line;
+  const points=[];
+  for(const [a,b] of edges(line)){
+   points.push(a);
+   if(!moves.has(nodeId(a))&&!moves.has(nodeId(b)))continue;
+   const cuts=[];
+   for(const p of nodes.values()){
+    if(length(a,p)>1e-5&&length(b,p)>1e-5&&on(p,a,b))cuts.push(p)
+   }
+   cuts.sort((p,q)=>length(a,p)-length(a,q));
+   points.push(...cuts)
+  }
+  if(!line.closed)points.push(line.points.at(-1));
+  if(points.length===line.points.length)return line;
+  changed=true;
+  return {...line,points,carrier:line.carrier||line}
+ });
+ return changed?result:null
+}

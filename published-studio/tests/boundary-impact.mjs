@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {impactPlan,impactText,verifyImpact} from '../dist/boundary-impact.js';
+import {anchorJunctions,impactPlan,impactText,verifyImpact} from '../dist/boundary-impact.js';
 import {motion,splitMotion} from '../dist/point-motion.js';
 import {nodeId} from '../dist/pdf-objects.js';
 import {splitAt} from '../dist/path-edit.js';
@@ -44,12 +44,12 @@ console.log('Shared divider, SS identity, decimal gains/losses, no scale, midpoi
 import {readFileSync} from 'node:fs';
 const editor=readFileSync(new URL('../dist/pdf-editor.js',import.meta.url),'utf8');
 const finish=editor.slice(editor.indexOf(' function finishImpact('),editor.indexOf(' const point=p=>',editor.indexOf(' function finishImpact(')));
-const release=Function('readImpact','verifyImpact',`
+const release=Function('readImpact','verifyImpact','anchorJunctions',`
  const closed=false,busy=false,changes={},bm={changes},impactBadge={},choice={},fine={};
  function draw(){} function hint(){} function clearFine(){} function clearMatch(){}
  ${finish}
  return finishImpact
-`)(s=>s,verifyImpact);
+`)(s=>s?.motion?{...s,replacements:moved(s.motion.lines,s.moves)}:s,verifyImpact,anchorJunctions);
 let saves=0;
 const step={graph:preview.graph,faces:rows,rows,replacements:moved(plan.lines,moves)};
 release(step,()=>saves++);
@@ -70,3 +70,41 @@ const measured=measuredRows(faces,repl);
 assert.equal(measured.find(r=>r.outline===left).after,6000);
 assert.equal(measured.reduce((total,r)=>total+r.after,0),10000);
 assert(verifyImpact(check.graph,faces,repl));
+
+// The horizontal stroke crosses the divider without an explicit vertex.
+// The preview holds the junction in place, so the written PDF must too.
+
+const cross=line(p(0,40),p(100,40));
+const grid=[outer,divider,cross,red];
+const drag=motion({selection:divider,visible:grid,types,pts:[a],vp});
+const wanted=drag.fit(new Map([[nodeId(a),p(67,4)]])).moves;
+const scene=impactPlan(grid,divider,types,wanted);
+const parcels=scene.read(wanted);
+assert.equal(parcels.length,2);
+assert(!verifyImpact(scene.graph,parcels,moved(drag.lines,wanted)));
+const pinned=anchorJunctions(drag.lines,wanted,parcels);
+assert(pinned);
+assert(verifyImpact(scene.graph,parcels,moved(pinned,wanted)));
+assert.deepEqual(pinned.find(o=>o.carrier===divider).points,[a,p(50,40),b]);
+assert.deepEqual(divider.points,[a,b]);
+assert(!pinned.includes(red));
+assert(!verifyImpact(scene.graph,parcels,new Map([[divider,[p(67,4),p(50,40),b]]])));
+const action={motion:drag,moves:wanted,graph:scene.graph,faces:parcels,rows:parcels};
+release(action,()=>saves++);
+assert.equal(saves,3);
+assert.deepEqual(action.motion.lines,pinned);
+console.log('Release preserves the requested corner, implicit crossing and closed neighbours')
+
+// A stroke finished from Pan used to display grips but keep Pan active.
+const lineFinish=editor.slice(editor.indexOf(' function finishLine('),editor.indexOf(" $('finishLine').onclick"));
+const finishDrawing=Function('commit',`
+ let sketch={points:[{x:0,y:0},{x:20,y:20}],group:'SS'},busy=false,chosen,selection,edgeIndex,vertex,pin;
+ const dialog={pickActive:false},gis={allow:()=>true},bm={},changes={};
+ const checkPath=()=>{},penValue=()=>({}),newStroke=()=>({copies:[{key:'saved'}]});
+ const stopLine=()=>{sketch=null},updateMode=()=>{},hint=msg=>{throw Error(msg)};
+ ${lineFinish}
+ finishLine(false);
+ return [dialog.pickActive,selection?.key,!!sketch]
+`);
+assert.deepEqual(finishDrawing(()=>true),[true,'saved',false]);
+assert.deepEqual(finishDrawing(()=>false),[false,undefined,true]);
