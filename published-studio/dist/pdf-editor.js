@@ -1,3 +1,4 @@
+import {smallParts,previewJoin,reviewSmall} from './small-parts.js';
 import {smartPicks} from './smart-pick.js';
 import {bounds as selectionBounds} from './print-boundary.js';
 const retentionPages=new WeakSet();
@@ -92,6 +93,18 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   sketch.points=next.points;sketch.chosen=next.chosen;sketch.future=[];sketch.hover=null;
   draw();hint('Preview only. Finish line to save or Cancel to discard.')
  });
+ function reviewFragments(){
+  if(busy||drag||fine||!native||!pieces.length)return;
+  const source=selection,parts=pieces,previous=changes,unit=live().scale;
+  const flags=smallParts(parts,unit);
+  if(!flags.length)return;
+  const canEdit=()=>!closed&&!busy&&!locked()&&!protectedRing&&native&&selection===source&&parts===pieces&&previous===changes&&live().scale===unit;
+  reviewSmall(parts,flags,unit,measurement,i=>canEdit()&&previewJoin(parts,i,source,cutLines),plan=>{
+   if(!canEdit())return false;
+   // Only cut the selected line. Adjacent outlines stay byte-for-byte unchanged.
+   return commit(replacePaths(previous,[source],plan.trim.paths))
+  })
+ }
  const cadModes=['draw','cut','piece','measure'];
  dialog.onMode=value=>live().setPdfTools(value);
  dialog.panMode=()=>{
@@ -1417,7 +1430,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
      ctx.restore()
     }
     if(parts.length===1)meter([{name:'Area',pixels:parts[0].pixels}]);
-    else if(parts.length)meter(parts.map((f,i)=>({name:'Part '+(i+1),pixels:f.pixels})),moving?-1:chosen,'',{parts,selected:Math.min(chosen,parts.length-1),key:o.key+'/'+o.index});
+    else if(parts.length)meter(parts.map((f,i)=>({name:'Part '+(i+1),pixels:f.pixels})),moving?-1:chosen,'',{parts,selected:Math.min(chosen,parts.length-1),key:o.key+'/'+o.index,flags:moving||fine?[]:smallParts(parts,live().scale),review:reviewFragments});
     else meter([{name:'Divider open · reconnect the ends'}]);
    }else{
     const pts=drag?.shape?(o.closed?points:ringFor({...o,points},visible.map(x=>x===o?{...o,points}:x))):ring.map(point);

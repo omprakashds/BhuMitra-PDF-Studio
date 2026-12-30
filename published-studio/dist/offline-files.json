@@ -84,6 +84,8 @@
  "/path-edit.js",
  "/edit-recovery.js",
  "/live-area.js",
+ "/smart-pick.js",
+ "/small-parts.js",
  "/pdf-editor.js",
  "/pdf-objects.js",
  "/pdf-offset.js",

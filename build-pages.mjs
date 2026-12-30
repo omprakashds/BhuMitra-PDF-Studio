@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const source='published-studio/dist', out='dist';
 const base='/BhuMitra-PDF-Studio';
-const version='studio-v141';
+const version='studio-v142';
 const qv='?v='+version;
 const cacheName='naapi-field-'+version;
 const chunks='_next/static/chunks';
@@ -44,6 +44,7 @@ for(const file of fs.readdirSync(out,{recursive:true})){
   }
   if(file==='index.html'||file.includes('page-B'))s=s.replace(/(["'`])\/manual\1/g,'$1https://github.com/omprakashds/BhuMitra-PDF-Studio#readme$1');
   if(file==='index.html'){
+   s=s.replace('<title>BhuMitra PDF Studio</title>', '<title>BhuMitra PDF Studio · '+version.slice(7)+'</title>');
    s=s.replace(`href="${base}/phone.css"`,`href="${base}/phone.css${qv}"`).replace(`href="${base}/bhumitra.css"`,`href="${base}/bhumitra.css${qv}"`);
   }
   if(file.endsWith('/page-B0C3LDIf.js'))s=s.replace('studioView.current={setPdfTools','studioView.current={fileName:U,setPdfTools');

@@ -183,6 +183,9 @@ export function makeMeter(root,live,choose,fit){
  setup.onclick=()=>live().openScale();
  const tools=root.querySelector('[data-id="cutSummary"]'),value=tools.querySelector('input');
  const result=tools.querySelector('output'),remaining=tools.querySelector('span'),apply=tools.querySelector('button');
+ const review=document.createElement('button');
+ review.type='button';review.className='bm-review-small';review.hidden=true;
+ tools.prepend(review);
  let state,prev='';
  function update(){
   if(!state)return;
@@ -205,8 +208,15 @@ export function makeMeter(root,live,choose,fit){
   if(cut&&state?.key!==cut.key)value.value='';
   state=cut?{...cut,scale}:null;
   tools.hidden=!state;
+  const flags=cut?.flags||[];
+  review.hidden=!flags.length;
+  if(flags.length){
+   const label='Review '+flags.length+' small '+(flags.length===1?'part':'parts');
+   if(review.textContent!==label)review.textContent=label;
+   review.onclick=cut.review
+  }else review.onclick=null;
   update();
-  const captions=pieces.map(({name,pixels})=>name+(pixels?' · '+measurement(pixels,scale):''));
+  const captions=pieces.map(({name,pixels},i)=>(flags.includes(i)?'⚠ ':'')+name+(pixels?' · '+measurement(pixels,scale):''));
   const key=JSON.stringify([captions,current,detail,!!scale,excelEstimate]);
   if(key===prev)return;
   prev=key;

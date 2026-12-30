@@ -1090,3 +1090,16 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .site-shell .compact-dock .bm-selection-card [data-id=hint]:not(:empty){background:#fffef8;color:#272960;padding:4px;border-radius:5px;font-size:12px}
 .site-shell .compact-dock .bm-selection-card .bm-grip-tip{display:none}
 .site-shell .compact-dock .bm-selection-card .pdf-meter:has([data-id=cutSummary]:not([hidden])){flex-wrap:wrap}
+
+.pdf-meter .bm-review-small{background:#fff2d4;color:#854000;border:1px solid #d49a45}
+.bm-small-review{width:min(520px,94vw);box-sizing:border-box;max-height:88dvh;overflow:auto;border:0;border-radius:15px;padding:18px;color:#272960;background:white;font:15px/1.45 system-ui}
+.bm-small-review::backdrop{background:#14173f85}
+.bm-small-review strong{font-size:19px}
+.bm-small-review :is(select,button){padding:8px;min-height:42px;border:1px solid #cdd3df;border-radius:8px;background:white;color:inherit;font:inherit}
+.bm-small-review select{width:100%}
+.bm-small-review>div,.bm-small-review footer{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.bm-small-review section{flex:1;text-align:center;font-weight:600;min-width:110px}
+.bm-small-review svg{display:block;width:100%;height:clamp(108px,24vh,210px);background:#f7f9fc;margin:5px 0 12px;border-radius:8px}
+.bm-small-review footer{justify-content:flex-end}
+.bm-small-review .apply{background:#007661;color:white}
+.bm-small-review [hidden]{display:none!important}
