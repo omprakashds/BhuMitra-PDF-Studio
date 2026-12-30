@@ -1834,11 +1834,16 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     if(gis.allow(bm,shape.points,shape.closed)){
      if(drag.split&&!selection.bends?.length){
       drag.plan??=splitMotion(selection,splitAt(selection,drag.start,drag.mid),visible,refs.types,bm,vp);
-      drag.junction=drag.plan(shape)
+      drag.junction=drag.plan(shape);
+      shape.points=drag.junction.points;
+      checkPath(shape.points,shape.closed);
+      if(drag.junction.limited)hint('At the shared edge. Release here or drag back.');
+      else if(drag.limited)hint('Drag to place the new corner.');
+      drag.limited=drag.junction.limited;
      }
      drag.shape=shape;
     }
-   }catch(err){hint(err.message)}
+   }catch(err){drag.junction=null;hint(err.message)}
    draw();return
   }
   if(drag.pts?.length===1&&selection.type==='line'){
@@ -1857,19 +1862,25 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   // Align to red consumes its own gestures as taps or pans. Normal PDF
   // drags share the saved Auto-align preference without entering that tool.
   const snapBlue=drag.moves&&selection.type==='line'&&refs.types.get(selection)==='blue'&&$('autoRed').checked&&!e.altKey;
+  if(drag.moves&&selection.type==='line'){
+   try{drag.motion??=motion({selection,visible,types:refs.types,pts:drag.pts,ring,bm,vp,checkFaces:true})}
+   catch(err){drag.moves=null;draw();hint(err.message);return}
+  }
   if(snapBlue&&drag.pts?.length===2){
    const hit=nearby(drag.pts.map(point),refs.red,(e.pointerType==='touch'?18:12)/zoom,lastSnap);
    if(hit&&!hit.ambiguous){
     const [a,b]=drag.pts,source={o:selection,a,b};
     try{
-     drag.snap={...alignment(source,hit),source};
+     const match=alignment(source,hit);
+     const goal=new Map(drag.pts.map(p=>[nodeId(p),match.moves.get(nodeId(p))]));
+     if(drag.motion.fit(goal,true).limited)throw Error('Shared edge limit.');
+     drag.snap={...match,source};
      drag.moves=drag.snap.moves;
      hint('Snapped to red. Release to save or hold Alt to bypass.')
     }catch(err){hint('Snap unavailable. Moving freely within the boundary.')}
    }else hint(hit?'Multiple red edges. Use Align to red to choose.':'Drag closer to a red line to snap.')
   }
   if(drag.moves&&selection.type==='line'&&!drag.snap){
-   drag.motion??=motion({selection,visible,types:refs.types,pts:drag.pts,ring,bm,vp});
    const exact=drag.pts.length===1&&!!$('length').value.trim();
    let step;
    if(drag.pts.length===1&&!exact&&!ortho&&$('snap').value==='Off'&&snapBlue){

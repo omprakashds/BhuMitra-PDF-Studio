@@ -1,5 +1,6 @@
 import {sharedSide} from './shared-side.js';
 import {length,nodeId} from './pdf-objects.js';
+import {impactPlan,anchorJunctions} from './boundary-impact.js';
 import {canShift} from './gis.js';
 
 const turn=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
@@ -33,11 +34,17 @@ export function localCheck(points,closed,keys){
   return true
  }
 }
-export function motion({selection,visible,types,pts,ring,bm,vp}){
+export function motion({selection,visible,types,pts,ring,bm,vp,checkFaces=false,split=null}){
  const origin=new Map(pts.map(p=>[nodeId(p),p]));
  const {lines,expand,keys}=sharedSide(visible,selection,pts,types);
  const checks=lines.map(o=>localCheck(o.points,o.closed,keys));
  if(!selection.closed&&ring)checks.push(localCheck(ring,true,keys));
+ // A parcel may be formed by several open strokes. Limit the drag against
+ // those closed faces as well, before accepting a red snap or pointer preview.
+ // The layer graph is cached and these checks only visit incident segments.
+ const faces=split?impactPlan(split.visible,split.selection,split.types,keys,split.mid)?.initial:
+  checkFaces?impactPlan(visible,selection,types,keys)?.initial:null;
+ for(const f of faces||[])checks.push(localCheck(f.points,true,keys));
  let last=origin;
  const changed=m=>[...origin].some(([id,p])=>length(p,m.get(id))>1e-5);
  function allowed(goal){
@@ -64,7 +71,7 @@ export function motion({selection,visible,types,pts,ring,bm,vp}){
   last=best;
   return {moves:changed(last)?expand(last):null,limited:true}
  }
- return {lines,fit}
+ return {lines,fit,keys,faces}
 }
 
 // Treat the straight midpoint as a temporary vertex during the drag.
@@ -72,11 +79,17 @@ export function motion({selection,visible,types,pts,ring,bm,vp}){
 export function splitMotion(selection,midShape,visible,types,bm,vp){
  const virtual={...selection,...midShape};
  const items=visible.map(o=>o===selection?virtual:o);
- const plan=motion({selection:virtual,visible:items,types:{get:o=>types.get(o===virtual?selection:o)},bm,vp,pts:[midShape.corner]});
+ const plan=motion({selection:virtual,visible:items,types:{get:o=>types.get(o===virtual?selection:o)},bm,vp,pts:[midShape.corner],split:{visible,selection,types,mid:midShape.corner}});
+ // Resolve crossings against the unsplit source graph once per gesture.
+ // The inserted midpoint is virtual until the operator releases it.
+ const others=plan.lines.filter(o=>o!==virtual);
+ const anchored=anchorJunctions([virtual,...others],plan.keys,plan.faces||[]);
+ const adjacent=anchored?anchored.slice(1):others;
  return shape=>{
-  const step=plan.fit(new Map([[nodeId(midShape.corner),shape.corner]]),true);
+  const step=plan.fit(new Map([[nodeId(midShape.corner),shape.corner]]));
   if(!step.moves)throw Error('Keep the new corner inside the boundary and clear of adjacent edges.');
-  const others=plan.lines.filter(o=>o!==virtual);
-  return {others,moves:step.moves,preview:others.map(o=>[o,{closed:o.closed,points:o.points.map(p=>step.moves.get(nodeId(p))||p)}])}
+  const move=p=>step.moves.get(nodeId(p))||p;
+  const points=(anchored?.[0]||virtual).points.map(move);
+  return {points,limited:step.limited,others:adjacent,moves:step.moves,preview:adjacent.map(o=>[o,{closed:o.closed,points:o.points.map(move)}])}
  }
 }

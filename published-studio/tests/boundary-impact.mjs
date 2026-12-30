@@ -108,3 +108,30 @@ const finishDrawing=Function('commit',`
 `);
 assert.deepEqual(finishDrawing(()=>true),[true,'saved',false]);
 assert.deepEqual(finishDrawing(()=>false),[false,undefined,true]);
+
+// A midpoint on a long PDF stroke must leave an implicit crossing in place.
+const midEdit=splitMotion(divider,start,grid,types,{},vp);
+const midResult=midEdit(end),midInfo=impactPlan(grid,divider,types,midResult.moves,start.corner);
+const midFaces=midInfo.read(midResult.moves);
+assert.deepEqual(midResult.points,[a,p(50,40),p(65,50),b]);
+assert.equal(midResult.limited,false);
+assert(!verifyImpact(midInfo.graph,midFaces,new Map([[divider,end.points]])));
+assert(verifyImpact(midInfo.graph,midFaces,new Map([[divider,midResult.points]])));
+assert.deepEqual(divider.points,[a,b]);
+
+// A T branch can be dragged through an adjoining parcel without folding
+// any individual stroke. Stop before the crossing and allow dragging back.
+const tip=p(50,60),arm=line(tip,p(100,60)),network2=[...grid,arm];
+types.set(arm,'blue');
+const interactive=motion({selection:arm,visible:network2,types,pts:[tip],vp,checkFaces:true});
+const target=y=>new Map([[nodeId(tip),p(50,y)]]);
+assert.equal(interactive.fit(target(25),true).moves,null);
+const limited=interactive.fit(target(25));
+assert(limited.limited);
+const y=limited.moves.get(nodeId(tip)).y;
+assert(y>40&&y<40.01);
+const checkT=impactPlan(network2,arm,types,limited.moves);
+assert(verifyImpact(checkT.graph,checkT.read(limited.moves),moved(interactive.lines,limited.moves)));
+assert.deepEqual(interactive.fit(target(75)).moves.get(nodeId(tip)),p(50,75));
+assert.deepEqual(arm.points,[tip,p(100,60)]);
+console.log('Implicit crossing held during midpoint edit, T junction limited before crossing and exact target protected')
