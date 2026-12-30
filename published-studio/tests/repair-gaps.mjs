@@ -60,3 +60,14 @@ const raw=out.node.Contents().asArray().map(r=>Buffer.from(lib.decodePDFRawStrea
 assert.match(raw,/60 10 m 59.5 10 l S/);
 assert.match(raw,/110 10 l 110 110 l/);
 console.log('A0 single-layer vector repair and original lines passed');
+{
+ const side=line(p(110,20),p(110,150)),branch=line(p(180,80),p(110.4,80));
+ const setup=config([side,branch]);
+ setup.bm.changes={land:{held:[{group:'ss',points:rectangle(p(10,20),p(110,150))}]}};
+ const joins=scanGaps(setup,.25).candidates;
+ assert.equal(joins.length,1);
+ assert.equal(joins[0].kind,'T junction');
+ assert.equal(repairChanges(setup,joins).copies.length,1);
+ assert.equal(scanGaps(setup,.25,true).candidates.length,0);
+ assert.throws(()=>repairChanges(setup,[{...joins[0],points:[p(110.4,80),p(109,80)]}]));
+}

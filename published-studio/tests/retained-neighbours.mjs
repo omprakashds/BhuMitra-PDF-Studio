@@ -366,3 +366,31 @@ import {workedPlan,retainWorked,touchesHeld} from '../dist/plot-studio.js';
  assert.equal(JSON.stringify(context.changes),original);
  console.log('Worked preview, cancel, failed batch and one confirmed Blue conversion passed')
 }
+
+// A retained plot locks its land and number, not all adjoining PDF paths.
+{
+ const h=source(map.blue,'5','SS');
+ const c=retain(map.opts.changes,[h]),snapshot=JSON.stringify(c);
+ const objects=map.opts.objects;
+ const blocked=next=>touchesHeld(c,next,objects);
+ const add=(points,closed=false)=>newStroke(c,points,closed,'ss','#2255bb',.18);
+ const junction=point(110,35);
+ const divided=add([junction,point(210,35)]);
+ assert(!blocked(divided));
+ const reopened=open(divided);
+ assert.deepEqual(reopened.blue.cells.map(f=>f.size).sort((a,b)=>a-b),[2500,2500,5000,10000]);
+ assert.deepEqual(divided.land.held[0],h);
+ assert(!blocked(add([point(110,10),point(120,0)])));
+ assert(!blocked(add(rect(110,10,30,30),true)));
+ assert(blocked(add([point(50,0),point(50,120)])));
+ assert(blocked(add([junction,point(90,35)])));
+ assert(blocked(add([point(10,10),point(110,110)])));
+ const [heldCopy,adjacent]=c.copies;
+ assert(!blocked({...c,[adjacent.key]:{1:point(218,10)}}));
+ assert(blocked({...c,[adjacent.key]:{0:point(115,10)}}));
+ assert(blocked({...c,[heldCopy.key]:{1:point(120,10)}}));
+ assert(blocked({...c,copies:c.copies.slice(1)}));
+ assert(blocked({...c,labels:c.labels.filter(l=>l.text!=='5')}));
+ assert.equal(JSON.stringify(c),snapshot);
+ console.log('Retained SS: neighbour edits, touching corners, T joins and reopening pass. Interior cuts, moves and renumbering blocked.')
+}

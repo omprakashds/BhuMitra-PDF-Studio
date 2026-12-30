@@ -801,7 +801,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(closed||busy)return;
    const {guidedReview}=await import('./guide.js');
    guidedReview({objects,refs,names,bm,vp,scale,changes,page,
-    allowed:next=>!touchesHeld(changes,next,objects)&&!lockedChange(changes,next,bm.styles||{})&&gis.permitPdf(bm,changes,next,guardObjects),
+    allowed:next=>!touchesHeld(changes,next,objects,guardObjects)&&!lockedChange(changes,next,bm.styles||{})&&gis.permitPdf(bm,changes,next,guardObjects),
     focus:r=>live().focusObject(r.red||[r.label])
    },reconcileUI)
   }catch(err){hint(err.message)}
@@ -816,7 +816,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   const group=candidates.includes($('layer').value)?$('layer').value:candidates[0];
   const before=changes,baseObjects=objects;
   reviewPlots({query,objects,refs,names,bm,vp,group,scale,changes,search:normalSearch,
-   allowed:next=>!touchesHeld(changes,next,objects)&&!lockedChange(changes,next,bm.styles)&&gis.permitPdf(bm,changes,next,guardObjects),
+   allowed:next=>!touchesHeld(changes,next,objects,guardObjects)&&!lockedChange(changes,next,bm.styles)&&gis.permitPdf(bm,changes,next,guardObjects),
    focus(row){
     const p=row.label,ps=row.red||[{x:p.x-30,y:p.y-30},{x:p.x+30,y:p.y+30}];
     live().focusObject(ps);hint('Red plot '+row.id+' · '+row.status)
@@ -1279,7 +1279,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(trial.limited)throw Error('This position would cross or collapse an edge.');
    const next=trial.moves&&applySide(changes,f.motion.lines,trial.moves);
    if(next){
-    if(touchesHeld(changes,next,objects))throw Error('This point belongs to a retained plot.');
+    if(touchesHeld(changes,next,objects,guardObjects))throw Error('This point belongs to a retained plot.');
     if(gis.lockedPlotConflict(live().plots,changes,next,guardObjects))throw Error('A locked plot shares this boundary.');
     if(!gis.permitPdf(bm,changes,next,guardObjects))throw Error('Outside the locked boundary.')
    }
@@ -1622,7 +1622,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   }catch(err){$('area').textContent='Could not draw this PDF';hint(err.message);$('save').disabled=false}
  }
  function commit(next,checkAffected=false,studio=false){
-  if(!studio&&touchesHeld(changes,next,objects)){hint('Retained plot. Use Plot Studio to overlay it or release it for editing.');return false}
+  if(!studio&&touchesHeld(changes,next,objects,guardObjects)){hint('Keep the retained boundary and label in place. End the new line at its edge.');return false}
   if(busy)return;
   if(!checkAffected&&locked()){hint('Unlock this layer first.');return false}
   const prev=changes;

@@ -4,7 +4,7 @@ import {area,validLoop,projectPoint,length,edges} from './pdf-objects.js';
 import {inside} from './pdf-offset.js';
 import {intersection} from './linework.js';
 import {edges as sides,labelPoint} from './rakba-geometry.js';
-import {audit} from './gis.js';
+import {audit,lockedPlotConflict} from './gis.js';
 import {union} from './plot-union.js';
 import {blueEdit,previewTrim} from './rakba-blue.js';
 import {bounds} from './print-boundary.js';
@@ -39,32 +39,41 @@ export function restore(current,next){
  const legacy=current.land?.events;
  return legacy?.length?{...next,land:{...state(next),events:legacy}}:next
 }
-export function protectedPath(bm,group,points){
- return bm.changes?.land?.held?.some(h=>h.group===group&&(points.some(p=>inside(h.points,p)||on(p,h.points))||edges({points,closed:false}).some(([a,b])=>sides(h.points).some(([u,v])=>intersection(a,b,u,v)))))
+// Retention protects the perimeter and interior. An outside endpoint may
+// meet the perimeter, including midway along an unsplit PDF stroke.
+function retainedLocks(held){
+ return held.map(h=>({points:h.points,foundLayer:h.group,locked:true}))
 }
-export function touchesHeld(c,next,objects){
+export function protectedPath(bm,group,points,joining=false){
+ const held=bm.changes?.land?.held;
+ if(!held?.length)return false;
+ if(joining){
+  const segment={key:'repair',draw:{group},points,closed:false};
+  return !!lockedPlotConflict(retainedLocks(held),{},{copies:[segment]},[])
+ }
+ // Removal of overlapping strokes remains conservative.
+ return held.some(h=>h.group===group&&(points.some(p=>inside(h.points,p)||on(p,h.points))||edges({points,closed:false}).some(([a,b])=>sides(h.points).some(([u,v])=>intersection(a,b,u,v)))))
+}
+export function touchesHeld(c,next,objects,geometry=objects){
  const {held}=state(c);
  if(!held.length)return false;
- const updates=new Map([...(next.copies||[]),...(next.labels||[])].map(o=>[o.key,o]));
- const old=new Map([...(c.copies||[]),...(c.labels||[])].map(o=>[o.key,o]));
+ // Compare actual before/after edge coverage, including transformed PDF
+ // copies and collinear splits. A shared vertex alone is not a conflict.
+ if(lockedPlotConflict(retainedLocks(held),c,next,geometry))return true;
+ const updates=new Map((next.labels||[]).map(o=>[o.key,o]));
+ const old=new Map((c.labels||[]).map(o=>[o.key,o]));
  for(const h of held){
   const ring=h.points;
   const touches=p=>p&&Number.isFinite(p.x)&&(inside(ring,p)||on(p,ring));
-  const crosses=o=>o.points?.some(touches)||edges(o).some(([a,b])=>sides(ring).some(([u,v])=>intersection(a,b,u,v)));
-  for(const o of objects){
-   if(eq(c[o.key],next[o.key])&&eq(old.get(o.key),updates.get(o.key)))continue;
-   if(h.label.keys?.includes(o.key))return true;
-   if(o.group!==h.group)continue;
-   if(o.type==='line'&&crosses(o)||o.type==='text'&&o.points.some(touches))return true;
-   if(o.type==='line'&&next[o.key]&&o.m){
-    const m=o.m;
-    if(crosses({...o,points:o.points.map(p=>{
-     const q=next[o.key][p.at];
-     return q?{x:m.a*q.x+m.c*q.y+m.e,y:m.b*q.x+m.d*q.y+m.f}:p
-    })}))return true
-   }
+  for(const key of h.label?.keys||[]){
+   if(!eq(c[key],next[key])||!eq(old.get(key),updates.get(key)))return true
   }
-  for(const [key,o] of updates)if(!eq(o,old.get(key))&&(o.group===h.group&&touches(o)||o.draw?.group===h.group&&crosses(o)))return true
+  for(const o of objects){
+   if(o.type!=='text'||o.group!==h.group)continue;
+   if(eq(c[o.key],next[o.key])&&eq(old.get(o.key),updates.get(o.key)))continue;
+   if(o.points.some(touches))return true
+  }
+  for(const [key,o] of updates)if(!eq(o,old.get(key))&&o.group===h.group&&touches(o))return true
  }
  return false
 }

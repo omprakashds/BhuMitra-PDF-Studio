@@ -108,7 +108,8 @@ export function scanGaps({objects,refs,group,bm,page,vp},mm,joinsOnly=false){
  // Ambiguous targets and crossing proposals are never selected for repair.
  const segments=found.flatMap(r=>intervals(r.points).map(([a,b])=>({a,b,r})));
  for(const item of found){
-  item.conflict=protectedPath(bm,group,item.points)||item.tips.some(t=>counts.get(t)>1)||intervals(item.points).some(([a,b])=>
+  // Only an operator-reviewed repair may connect to a retained edge. Keep automatic reconstruction conservative.
+  item.conflict=protectedPath(bm,group,item.points,!joinsOnly)||item.tips.some(t=>counts.get(t)>1)||intervals(item.points).some(([a,b])=>
    localLines(segments,a,radius+eps).some(s=>s.r!==item&&meets(a,b,s.a,s.b)))
  }
  const candidates=found.filter(x=>!x.conflict).sort((a,b)=>a.distance-b.distance);
@@ -123,7 +124,7 @@ export function repairChanges({bm,group,changes,names},chosen){
  if(!chosen.length||bm.styles?.[group]?.lock)throw Error('Choose repairs on an unlocked layer.');
  let next=changes;
  for(const r of chosen){
-  if(r.source.group!==group||protectedPath(bm,group,r.points)||r.conflict||!canShift(bm,[],r.points,false))throw Error('Recheck the proposed connections and locks.');
+  if(r.source.group!==group||protectedPath(bm,group,r.points,!r.keep)||r.conflict||!canShift(bm,[],r.points,false))throw Error('Recheck the proposed connections and locks.');
   if(r.keep){
    next=replacePaths(next,[r.source],r.keep.map(points=>({points,closed:false})));
    continue
