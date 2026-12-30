@@ -269,3 +269,60 @@ export function trimReading(line,preview,visible,vp,scale){
  if(faces.some(f=>f!==face&&f.points.every(p=>inside(face.points,p))))return 'Check inner boundaries.';
  return 'Closed · '+measurement(face.size,scale)
 }
+
+// Desktop-only view of the editor's existing preview. Never store a second
+// geometry model or recalculate the neighbourhood during a pointer move.
+export function plotInspector(panel,signal,refresh,enabled){
+ const desktop=matchMedia('(min-width:901px) and (min-height:521px) and (pointer:fine)');
+ let root,content,previous;
+ function mount(){
+  root?.remove();root=content=previous=null;
+  if(!enabled||!desktop.matches||!panel)return;
+  root=document.createElement('section');
+  root.className='bm-inspector';
+  root.innerHTML='<div role="group" aria-label="PDF panel"><button type="button" aria-pressed="true">Plot Inspector</button><button type="button" aria-pressed="false">Worked Plots</button></div><div class="bm-inspect-body"></div>';
+  content=root.lastElementChild;
+  const buttons=[...root.querySelectorAll('button')];
+  buttons.forEach((button,i)=>button.onclick=()=>{
+   root.classList.toggle('register',i===1);
+   buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+   if(!i)refresh()
+  });
+  panel.prepend(root)
+ }
+ mount();
+ desktop.addEventListener('change',()=>{mount();refresh()},{signal});
+ signal.addEventListener('abort',()=>root?.remove(),{once:true});
+ return {
+  setMode(value){if(enabled!==value){enabled=value;mount()}},
+  get active(){return !!root&&!root.classList.contains('register')},
+  show(title,layer,hero,rows,changes,note){
+   const key=JSON.stringify([title,layer,hero,rows,changes,note]);
+   if(key===previous)return;
+   previous=key;
+   const fragment=document.createDocumentFragment();
+   const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el};
+   add(fragment,'small',layer);
+   add(fragment,'h2',title);
+   if(hero){
+    const block=add(fragment,'section','');
+    add(block,'span',hero[0]);add(block,'strong',hero[1])
+   }
+   function table(items){
+    const list=add(fragment,'dl','');
+    for(const [label,value] of items){
+     add(list,'dt',label);
+     const dd=add(list,'dd',value);
+     if(/^[+−]/.test(value))dd.className=value.startsWith('+')?'gain':'loss'
+    }
+   }
+   table(rows);
+   if(changes?.items.length){
+    add(fragment,'h3','Affected plots · '+changes.unit);
+    table(changes.items.map(([name,,after,delta])=>[name,after+' ('+delta+')']))
+   }
+   if(note)add(fragment,'p',note);
+   content.replaceChildren(fragment)
+  }
+ }
+}

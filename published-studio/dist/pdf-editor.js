@@ -4,7 +4,7 @@ import {smartPicks,parcelPicker} from './smart-pick.js';
 import {bounds as selectionBounds} from './print-boundary.js';
 const retentionPages=new WeakSet();
 import {desktopGuidance} from './desktop-guidance.js';
-import {trimReading,makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
+import {plotInspector,trimReading,makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
 import {neighbourRing,detachedTips} from './neighbours.js';
 import {snapshotPage} from './edit-recovery.js';
 import {touchesHeld,restore as restoreLand} from './plot-studio.js';
@@ -107,7 +107,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   })
  }
  const cadModes=['draw','cut','piece','measure'];
- dialog.onMode=value=>live().setPdfTools(value);
+ dialog.onMode=value=>{dialog.inspector?.setMode(value);live().setPdfTools(value)};
  dialog.panMode=()=>{
   if(busy||drag||sketch||labels.active()||offset||tool()||aligning||division)return;
   dialog.pickActive=false;resume()
@@ -267,6 +267,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  placeRail();
  dialog.finish=()=>close();
  const events=new AbortController();
+ const inspector=dialog.inspector=plotInspector(body.closest('.workbench')?.querySelector('.result-panel'),events.signal,draw,native);
+ let inspectRing,inspectParts,inspectImpact;
  const watch=(node,event,fn)=>node.addEventListener(event,fn,{capture:true,signal:events.signal});
  const bm=page.bm,vp=page.getViewport({scale:bm.scale}),base=document.createElement('canvas');
  base.width=Math.round(vp.width);base.height=Math.round(vp.height);
@@ -302,7 +304,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     if(a.batwara&&parts.length>1){
      chosen=Math.min(chosen,parts.length-1);
      meter(parts,chosen,'',{parts,selected:chosen,key:'batwara:'+a.activePlot?.id})
-    }else meter(parts)}
+    }else meter(parts);inspect()}
   }else surveyToken=null;
   if(token!==last){last=token;draw();$('plots').textContent='Plots ('+a.plots.length+')'}
   raf=requestAnimationFrame(tick)
@@ -1337,13 +1339,79 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(step.junction)replacements.set(source,step.shape.points);
   return {rows:measuredRows(rows,replacements),faces:rows,replacements,graph:step.impact?.graph}
  }
+ function inspect(){
+  if(!inspector.active)return;
+  const a=live(),unit=a.scale;
+  const dist=n=>unit>0?(n*unit).toFixed(3)+' m':n.toFixed(1)+' px';
+  const size=n=>measurement(n,unit);
+  const layer=task?.title||$('layer').selectedOptions[0]?.textContent||'PDF';
+  const rows=[];
+  let title='Auto Select',hero,note='';
+  const parts=(list,i)=>{
+   if(!list?.length)return;
+   hero=['Part '+(i+1),size(list[i]?.pixels)];
+   rows.push(['Total',size(list.reduce((n,f)=>n+f.pixels,0))]);
+   list.forEach((f,j)=>rows.push([f.name||'Part '+(j+1),size(f.pixels)]))
+  };
+  if(!native){
+   title=a.batwara?'Batwara':measuring?'Measure':'Map tools';
+   if(a.batwara)parts(surveyArea(a),chosen);
+   else note=measuring?'Use the Measure panel to check distances and angles.':'Choose Auto Select to inspect a PDF boundary.'
+  }else if(sketch){
+   title='Draw line';
+   const ps=sketch.points,q=sketch.hover;
+   let total=0,segment=0;
+   for(let i=1;i<ps.length;i++)total+=segment=length(ps[i-1],ps[i]);
+   if(q&&ps.length)total+=segment=length(ps.at(-1),q);
+   hero=['Total length',dist(total)];
+   rows.push(['Points',ps.length],['Last segment',dist(segment)]);
+   if(sketch.parts?.length>1)parts(sketch.parts,sketch.chosen||0);
+   else if(ps.length>=3&&validLoop(ps))rows.push(['If closed',size(area(ps))])
+  }else if(aligning){
+   title='Align to Red';
+   if(choice){hero=['Maximum move',dist(choice.max)];rows.push(['Blue paths',choice.shapes.length])}
+   else note=blueEdge?'Select a red reference line.':'Select a blue edge.'
+  }else if(offset||tool()){
+   title=offset?'Offset':$('workTool').selectedOptions[0]?.textContent;
+   note=$('area').textContent
+  }else if(selection?.type==='text'||labels.active()){
+   title='Plot text';
+   if(selection?.type==='text')hero=['Selected text',selection.text]
+  }else if(selection){
+   title=!caption.hidden&&caption.textContent||'Selected boundary';
+   const step=drag||fine;
+   if(inspectParts?.length>1)parts(inspectParts,Math.min(chosen,inspectParts.length-1));
+   else if(inspectRing){
+    const ps=inspectRing,current=area(ps),before=area(ring);
+    hero=['Current Rakba',size(current)];
+    if(step?.shape||step?.moves)rows.push(['Before edit',size(before)],['Change',changeText(current,before,unit)||'0']);
+    rows.push(['Perimeter',dist(ps.reduce((n,p,i)=>n+length(p,ps[(i+1)%ps.length]),0))],['Corners',ps.length],['Boundary','Closed'])
+   }else if(ring)note='Check the outline for gaps or crossings.';
+   else{
+    title='Selected line';
+    const ps=step?.shape?.points||selection.points.map(point);
+    hero=['Length',dist(edges(selection,ps).reduce((n,[u,v])=>n+length(u,v),0))];
+    rows.push(['Points',ps.length],['Boundary','Open'])
+   }
+   if(vertex>=0&&selection.points[vertex]){
+    const origin=selection.points[vertex];
+    rows.push(['Point',vertex+1],['Movement',dist(length(origin,point(origin)))])
+   }
+   if(locked()||protectedRing)rows.push(['Protection','Locked'])
+  }else{
+   title=dialog.pickActive?'Auto Select':'Pan';
+   note='Select a plot to see its area and perimeter. Select a line or label to inspect it.'
+  }
+  if(hero&&title!=='Plot text'&&(!unit||a.excelEstimate))note=unit?'Approximate scale from Excel.':'Set the map scale to see Rakba in decimal and lengths in metres.';
+  inspector.show(title,layer,hero,rows,inspectImpact,note)
+ }
  function liveImpact(step){
   impactBadge.hidden=true;
   if(!step)return;
   try{
    const info=readImpact(step);
    if(!info||info.rows.length<2)return;
-   const {items,unit,total}=impactText(info.rows,live().scale);
+   const {items,unit,total}=inspectImpact=impactText(info.rows,live().scale);
    const text=items.slice(0,3).map(([name,,after,delta])=>name+' · '+after+' ('+delta+')').join('  /  ')+(items.length>3?' +'+(items.length-3)+' more':'')+'\n'+unit+' · Net change '+total[3];
    if(impactBadge.textContent!==text)impactBadge.textContent=text;
    impactBadge.hidden=false
@@ -1455,8 +1523,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    $('boundaryLock').disabled=!!fine.next||!!live().open;
    $('add').disabled=!!fine.next||!ring||!validLoop(ring)
   }
+  inspectRing=inspectParts=inspectImpact=null;
   liveImpact(aligning?choice:drag||fine);
-  paintSelection(drag||fine)
+  paintSelection(drag||fine);
+  inspect()
  }
  function paintSelection(drag){
   const w=view.clientWidth,h=view.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
@@ -1508,6 +1578,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
      const moved=cutLines.map(l=>l===o?{...o,points}:{...l,points:joined.get(l)?.points||l.points.map(point)});
      try{parts=splitAreas(moved[cutLines.indexOf(o)],moved)}catch{parts=[]}
     }
+    inspectParts=parts;
+    if(parts.length===1)inspectRing=parts[0].points;
     for(const [i,f] of parts.entries()){
      path(f.points,true);ctx.fillStyle=i===chosen?'#00866932':'#313b9616';ctx.fill();
      ctx.strokeStyle=i===chosen?'#008469':'#383e87';ctx.lineWidth=(i===chosen?2:1)/zoom;ctx.stroke();
@@ -1531,6 +1603,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     const valid=pts&&validLoop(pts);
     if(pts){path(pts,true);ctx.fillStyle=valid?'rgba(0,165,134,.16)':'rgba(221,54,36,.2)';ctx.fill();ctx.strokeStyle='#078b79';ctx.lineWidth=1.6/zoom;ctx.stroke()}
     if(valid){
+     inspectRing=pts;
      const a=area(pts),original=area(ring),delta=moving&&changeText(a,original,scale);
      meter([{name:o.closed?'Area':'Adjacent area',pixels:a}],-1,delta?'Before '+measurement(original,scale)+' · '+delta:'')
     }else meter([{name:'Check the outline for gaps or crossings'}])
@@ -2158,7 +2231,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  });
  watch(stage,'pointerleave',()=>{if(sketch){sketch.hover=null;draw()}if(marker||hoverEdge){marker=hoverEdge=null;draw()}});
  watch(document,'click',e=>{
-  if(dialog.contains(e.target)||drawer.contains(e.target)||e.target.closest('.studio-dialog,.bm-modes,.bm-pdf-rail-btn,[data-pdf-pan],[data-pdf-measure]'))return;
+  if(dialog.contains(e.target)||drawer.contains(e.target)||e.target.closest('.bm-inspector,.studio-dialog,.bm-modes,.bm-pdf-rail-btn,[data-pdf-pan],[data-pdf-measure]'))return;
   // Keep the selection until the main toolbar has consumed it.
   if(e.target.closest('.bm-plot-lock,#gis-button,.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
