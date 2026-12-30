@@ -102,7 +102,7 @@ export function aligned(changes,objects,types,source,dest,vp,adjacent){
   shapes.push({points:pts,closed:item.closed,delta:item.closed?area(pts)-area(item.points):0})
  }
  if(!shapes.length)throw Error('This edge is already aligned.');
- return {next:applySide(changes,plan.lines,moves),shapes,moves}
+ return {next:applySide(changes,plan.lines,moves),shapes,moves,lines:plan.lines}
 }
 
 // A red side may be split at parcel nodes. Extend a reference only along

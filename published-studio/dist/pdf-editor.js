@@ -1,3 +1,4 @@
+import {impactPlan,impactText,verifyImpact,reviewImpact} from './boundary-impact.js';
 import {smallParts,previewJoin,reviewSmall} from './small-parts.js';
 import {smartPicks} from './smart-pick.js';
 import {bounds as selectionBounds} from './print-boundary.js';
@@ -850,7 +851,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  $('applyRed').onclick=()=>{
   if(!choice||!blueEdge||busy)return;
   const {next}=choice;
-  if(commit(next))clearMatch()
+  finishImpact(choice,()=>{if(commit(next))clearMatch()})
  };
  let lockPlots,protectedRing=false;
  function syncBoundaryLock(){
@@ -1024,6 +1025,15 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(o?.type==='line'&&!o.draw)reference=o;
   if(!same(selection,o))chosen=0;
   selection=o;pieces=[];cutLines=[];
+  // Prepare the face index after the selection is visible, outside the first drag.
+  if(o?.type==='line'&&native&&!locked()&&visible.length>=100&&typeof requestIdleCallback==='function'){
+   const list=visible;
+   requestIdleCallback(()=>{
+    if(!closed&&!busy&&!drag&&selection===o&&visible===list){
+     try{impactPlan(list,o,refs.types,new Map())}catch{ /* Checked on release. */ }
+    }
+   })
+  }
   if(o?.type==='line'&&!o.closed&&!offset&&!tool()){
    try{
     pieces=splitAreas(o,visible);
@@ -1289,9 +1299,69 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  $('fineApply').onclick=()=>{
   if(!fine?.next||busy||drag||locked()||protectedRing||fine.object!==selection||fine.index!==vertex)return;
   const next=fine.next;
-  clearFine();vertex=-1;pin=null;
-  if(!commit(next))draw()
+  finishImpact(fine,()=>{clearFine();vertex=-1;pin=null;if(!commit(next))draw()})
  };
+ const impactBadge=document.createElement('div');
+ impactBadge.className='bm-impact-live';impactBadge.hidden=true;stage.append(impactBadge);
+ let reviewing=null;
+ function readImpact(step){
+  const source=step===choice?blueEdge?.o:selection;
+  const moves=step?.junction?.moves||step?.moves;
+  if(!source||source.type!=='line'||!moves)return;
+  const lines=step.junction?.others||step.snap?.lines||step.motion?.lines||step.lines;
+  if(!lines)return;
+  const midpoint=step.junction?step.mid:null;
+  const key=[...moves.keys()].join('|');
+  if(step.planKey!==key||step.planSource!==source){
+   const survey=tasks.find(t=>t.kind==='Boundaries'&&t.items.includes(source))||task;
+   const labels=survey?tasks.filter(t=>t.role===survey.role&&t.kind==='Plot numbers'&&t.family===survey.family).flatMap(t=>t.items):[];
+   step.impact=impactPlan(visible,source,refs.types,moves,midpoint,labels);
+   step.planKey=key;step.planSource=source
+  }
+  const rows=step.impact?.read(moves)||[];
+  if(rows.length<2&&lines.length+(midpoint?1:0)<2)return;
+  return {rows,lines,source,moves,graph:step.impact?.graph}
+ }
+ function liveImpact(step){
+  impactBadge.hidden=true;
+  if(!step)return;
+  try{
+   const info=readImpact(step);
+   if(!info||info.rows.length<2)return;
+   const {items,unit,total}=impactText(info.rows,live().scale);
+   const text=items.slice(0,3).map(([name,,after,delta])=>name+' · '+after+' ('+delta+')').join('  /  ')+(items.length>3?' +'+(items.length-3)+' more':'')+'\n'+unit+' · Net change '+total[3];
+   if(impactBadge.textContent!==text)impactBadge.textContent=text;
+   impactBadge.hidden=false
+  }catch{ /* Recheck at release before writing. */ }
+ }
+ function finishImpact(step,save){
+  const prev=changes,layer=visible,selected=selection,unit=live().scale;
+  impactBadge.hidden=true;
+  const cancel=()=>{
+   if(closed)return;
+   if(step===choice)clearMatch();
+   if(step===fine)clearFine();
+   draw();hint('Shared boundary unchanged.')
+  };
+  let info;
+  try{
+   info=readImpact(step);
+   if(info?.rows.length){
+    const replacements=new Map();
+    for(const line of info.lines)replacements.set(line.carrier||line,line.points.map(p=>info.moves.get(nodeId(p))||p));
+    if(step.junction)replacements.set(info.source,step.shape.points);
+    if(!verifyImpact(info.graph,info.rows,replacements)){
+     cancel();hint('A neighbouring outline would open or cross. Try a smaller move.');return
+    }
+   }
+  }catch{cancel();hint('Could not check the shared boundary. Reselect the edge.');return}
+  if(!info){save();return}
+  reviewing=reviewImpact(info.rows,unit,()=>{
+   reviewing=null;
+   if(closed||busy||changes!==prev||bm.changes!==prev||visible!==layer||selected!==selection||unit!==live().scale){cancel();return}
+   try{save()}catch(err){draw();hint(err.message)}
+  },()=>{reviewing=null;cancel()})
+ }
  const point=p=>(drag||fine)?.moves?.get(nodeId(p))||p;
 
  // Keep the mobile selection UI out of document flow. Resizing the stage
@@ -1362,6 +1432,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    $('boundaryLock').disabled=!!fine.next||!!live().open;
    $('add').disabled=!!fine.next||!ring||!validLoop(ring)
   }
+  liveImpact(aligning?choice:drag||fine);
   paintSelection(drag||fine)
  }
  function paintSelection(drag){
@@ -1733,9 +1804,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
       drag.plan??=splitMotion(selection,splitAt(selection,drag.start,drag.mid),visible,refs.types,bm,vp);
       drag.junction=drag.plan(shape)
      }
-     const group=drag.junction?[[selection,shape],...drag.junction.preview]:bendGroup(selection,drag.start,shape,linkedLines(selection));
      drag.shape=shape;
-     gis.areas(group.filter(([o])=>o.closed).map(([o,s])=>[o.points,s.points]),scale)
     }
    }catch(err){hint(err.message)}
    draw();return
@@ -1763,7 +1832,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     try{
      drag.snap={...alignment(source,hit),source};
      drag.moves=drag.snap.moves;
-     hint('Snapped to red. Release to apply or hold Alt to bypass.')
+     hint('Snapped to red. Release to review or hold Alt to bypass.')
     }catch(err){hint('Snap unavailable. Moving freely within the boundary.')}
    }else hint(hit?'Multiple red edges. Use Align to red to choose.':'Drag closer to a red line to snap.')
   }
@@ -1777,7 +1846,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
      const trial=drag.motion.fit(new Map([[nodeId(drag.pts[0]),hit.point]]),true);
      if(!trial.limited){
       step=trial;drag.redPoint=hit;
-      hint('Snapped to red '+(hit.corner?'corner':'line')+'. Release to apply or hold Alt to bypass.')
+      hint('Snapped to red '+(hit.corner?'corner':'line')+'. Release to review or hold Alt to bypass.')
      }else hint('Snap blocked by the boundary. Drag to a different point.')
     }else if(hit)hint('Two red targets nearby. Drag closer to one.')
     else if(previous)hint('Free movement. Drag near a red line to snap.')
@@ -1786,9 +1855,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    drag.moves=step.moves;
    if(step.limited)hint(exact?'Exact length is outside the available space. Shorten it or clear Length.':
     step.moves?'At the boundary limit. Release here or drag back.':'This edge is fixed. Drag back inside the plot.');
-   else if(drag.limited)hint('Drag to adjust. Release to save.');
+   else if(drag.limited)hint('Drag to adjust the boundary.');
    drag.limited=step.limited;
-   if(step.moves)gis.areas(drag.motion.lines.filter(o=>o.closed).map(o=>[o.points,o.points.map(point)]),live().scale)
   }else if(drag.moves&&selection.type==='text'&&!gis.allow(bm,selection.points.map(point),true)){
    drag.moves=null;hint('Stay inside the locked boundary.')
   }
@@ -1805,9 +1873,9 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    return
   }
   if(drag.bending){
-   const {shape,start,junction}=drag;drag=null;
+   const step=drag,{shape,start,junction}=step;drag=null;
    if(!shape){draw();return}
-   try{reshape([selection],shape,start,junction?[[selection,shape]]:true,junction)}catch(err){draw();hint(err.message)}
+   try{finishImpact(step,()=>reshape([selection],shape,start,junction?[[selection,shape]]:true,junction))}catch(err){draw();hint(err.message)}
    return
   }
   if(drag.side&&length(coords(e),drag.at)<4){
@@ -1820,7 +1888,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!drag.moves){const limited=drag.limited;drag=null;draw();if(limited&&!$('length').value.trim())hint('No movement available here. Check the locked outline or adjacent edges.');return}
   if(e.altKey&&(drag.snap||drag.redPoint))move(e);
   if(!drag.moves){drag=null;draw();return}
-  if(drag.snap){const next=drag.snap.next;drag=null;commit(next);return}
+  if(drag.snap){const step=drag;drag=null;finishImpact(step,()=>{if(!commit(step.snap.next))draw()});return}
   if([...drag.moves.values()].some(p=>p.x<0||p.x>vp.width||p.y<0||p.y>vp.height)){
    drag=null;draw();hint('Keep points on the PDF page.');return
   }
@@ -1830,7 +1898,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    next.labels=changes.labels.map(l=>l.key===selection.key?{...l,x:l.x+b.x-a.x,y:l.y+b.y-a.y}:l)
   }else if(selection.type==='text')writeText(next,selection,point(selection.points[0]),selection.text);
   else{
-   try{const out=applySide(changes,drag.motion.lines,drag.moves);drag=null;commit(out)}
+   try{const step=drag;drag=null;finishImpact(step,()=>{if(!commit(applySide(changes,step.motion.lines,step.moves)))draw()})}
    catch(err){drag=null;draw();hint(err.message)}
    return
   }
@@ -1862,7 +1930,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
   dialog.cancelDivision();closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
   bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
-  cardResize.disconnect();retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
+  reviewing?.close();impactBadge.remove();cardResize.disconnect();retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
  }
  $('save').onclick=close;
  $('plots').onclick=()=>{survey();live().panel()};
@@ -2022,6 +2090,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
  });
  watch(window,'keydown',e=>{
+  if(reviewing||e.target.closest('.bm-impact'))return;
   if(fine?.next&&e.key==='Escape'&&fineBar.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();$('fineCancel').click();return}
   if(fine&&!e.target.closest('input,textarea,select,[contenteditable],.studio-dialog')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
    const index=['ArrowLeft','ArrowUp','ArrowDown','ArrowRight'].indexOf(e.key);

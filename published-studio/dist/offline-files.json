@@ -86,6 +86,7 @@
  "/live-area.js",
  "/smart-pick.js",
  "/small-parts.js",
+ "/boundary-impact.js",
  "/pdf-editor.js",
  "/pdf-objects.js",
  "/pdf-offset.js",
