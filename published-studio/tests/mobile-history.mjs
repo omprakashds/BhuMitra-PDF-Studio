@@ -36,3 +36,20 @@ state.measure(true);assert.equal(pdfMode,true);
 state.measure(false);assert.equal(pdfMode,false);
 assert(source.includes("bar.parentElement?.classList.remove('pdf-active')"));
 console.log('PDF history, line undo and redo, and map mode switching passed');
+
+import {bounds} from '../dist/print-boundary.js';
+import {pick} from '../dist/pdf-objects.js';
+// Keep all nearby edges, containing rings and labels. Rebuilding the layer
+// must also discard the previous selection index.
+const find=Function('selectionBounds',`let visible;
+ ${section(' let hitList,hitBounds;', ' function dividedFace(p)')}
+ return (list,p,r)=>{visible=list;return candidates(p,r)}
+`)(bounds);
+const lines=Array.from({length:1000},(_,i)=>({type:'line',closed:true,points:[{x:i*10,y:0},{x:i*10+8,y:0},{x:i*10+8,y:9},{x:i*10,y:9}]}));
+const centre={x:2464,y:5};
+assert.deepEqual(find(lines,centre,1),[lines[246]]);
+for(const test of [centre,{x:2469,y:4},{x:0,y:0},{x:9008,y:10}]){
+ assert.equal(pick(find(lines,test,2),test,2),pick(lines,test,2))
+}
+const replaced=lines.slice().reverse();
+assert.deepEqual(find(replaced,centre,1),[lines[246]]);

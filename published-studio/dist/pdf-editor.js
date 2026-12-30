@@ -1,3 +1,4 @@
+import {bounds as selectionBounds} from './print-boundary.js';
 const retentionPages=new WeakSet();
 import {desktopGuidance} from './desktop-guidance.js';
 import {trimReading,makeMeter,measurement,changeText,surveyArea,splitAreas,cutContext,previewCut,fitCut} from './live-area.js';
@@ -592,6 +593,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const same=(a,b)=>a&&b&&a.key===b.key&&a.index===b.index;
  const hint=t=>{
   const status=$('hint');
+  status.classList.toggle('bm-grip-tip',t.startsWith('Drag a green diamond'));
   // The active tool already shows these instructions.
   status.textContent=/^(Pan only|Select a PDF object|Use the map tools|Pick a PDF line|Tap a blue edge\. Drag anywhere)/.test(t)?'':t;
  };
@@ -1247,7 +1249,67 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  };
  const point=p=>(drag||fine)?.moves?.get(nodeId(p))||p;
 
+ // Keep the mobile selection UI out of document flow. Resizing the stage
+ // here would recenter the PDF between hit testing and painting its handles.
+ const phone=matchMedia('(max-width:900px), (max-height:520px) and (pointer:coarse)');
+ const card=document.createElement('div'),caption=document.createElement('b');
+ card.className='bm-selection-card';card.hidden=true;
+ caption.className='bm-selected-number';dialog.append(card);
+ const homes=['readout','reset','drop','straight','hint','add'].map(id=>{
+  const node=$(id),home=document.createComment(id);
+  node.before(home);return {node,home}
+ });
+ let cardTop=false,cardRing,cardTasks,cardGroup;
+ function positionCard(){
+  if(card.hidden)return;
+  const box=stage.getBoundingClientRect();
+  if(!box.height||!box.width)return;
+  const pad=5;
+  card.style.left=(box.left+pad)+'px';
+  card.style.width=(box.width-2*pad)+'px';
+  card.style.top=(cardTop?box.top+pad:box.bottom-pad)+'px';
+  card.style.transform=cardTop?'none':'translateY(-100%)'
+ }
+ function selectionCard(){
+  const active=phone.matches&&native&&dialog.pickActive&&!sketch&&!offset&&!aligning&&!tool()&&!labels.active()&&selection?.type!=='text';
+  if(active===card.hidden){
+   card.hidden=!active;
+   if(active){
+    for(const {node} of homes)card.append(node);
+    $('readout').prepend(caption);
+    $('boundaryLock').before($('add'));
+    positionCard()
+   }else{
+    caption.remove();
+    for(const {node,home} of homes)home.after(node);
+    cardRing=cardTasks=cardGroup=null
+   }
+  }
+  if(!active)return;
+  const group=$('layer').value;
+  if(cardRing===ring&&cardTasks===tasks&&cardGroup===group)return;
+  cardRing=ring;cardTasks=tasks;cardGroup=group;
+  caption.hidden=true;caption.textContent='';
+  if(!ring||!task||!['RS','SS','CS'].includes(task.role))return;
+  const box=selectionBounds(ring);
+  const sources=tasks.filter(t=>t.role===task.role&&t.kind==='Plot numbers'&&t.family===task.family);
+  let label='';
+  for(const source of sources)for(const obj of source.items){
+   const [a,,b]=obj.points;
+   if(!b)continue;
+   const x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+   if(x<box.x||x>box.x+box.width||y<box.y||y>box.y+box.height||!inside(ring,{x,y}))continue;
+   if(label)return;
+   label=obj.text.trim()
+  }
+  if(label){caption.textContent=task.role+' '+label;caption.hidden=false}
+ }
+ const cardResize=new ResizeObserver(positionCard);
+ cardResize.observe(stage);
+ phone.addEventListener('change',()=>{selectionCard();positionCard()},{signal:events.signal});
+ window.addEventListener('resize',positionCard,{signal:events.signal});
  function draw(){
+  selectionCard();
   if(fine&&(fine.object!==selection||fine.index!==vertex||!native||busy||locked()||protectedRing||sketch||aligning||offset||tool()))clearFine();
   if(fine){
    $('fineApply').disabled=!fine.next;
@@ -1482,6 +1544,20 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   return measuredEdges
  };
  let faceCache;
+ // PDF renders replace the visible list. Keep the bounds local to that
+ // list so switching layers, undoing and editing invalidate them together.
+ let hitList,hitBounds;
+ function candidates(p,radius){
+  if(visible.length<100)return visible;
+  if(hitList!==visible){
+   hitBounds=visible.map(o=>o.type==='line'?selectionBounds(o.points):null);
+   hitList=visible
+  }
+  return visible.filter((o,i)=>{
+   const b=hitBounds[i];
+   return !b||p.x>=b.x-radius&&p.x<=b.x+b.width+radius&&p.y>=b.y-radius&&p.y<=b.y+b.height+radius
+  })
+ }
  function dividedFace(p){
   const group=$('layer').value;
   if(!changes.divisions?.some(d=>d.group===group))return;
@@ -1520,7 +1596,12 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    e.preventDefault();e.stopImmediatePropagation();stage.setPointerCapture(e.pointerId);
    beginPan(e,at,()=>{
     if(!native||busy||visible!==list||!dialog.pickActive)return;
-    let hit=pick(visible,p,radius),smallest=vp.width*vp.height*.96;
+    if(phone.matches){
+     const top=at.y>stage.clientHeight*.62;
+     if(top!==cardTop){cardTop=top;positionCard()}
+    }
+    const nearby=candidates(p,radius);
+    let hit=pick(nearby,p,radius),smallest=vp.width*vp.height*.96;
     if(!hit){
      try{
       const face=dividedFace(p);
@@ -1530,13 +1611,22 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
       }
      }catch{hint('Select a boundary edge to inspect the plot.')}
     }
-    if(!hit)for(const o of visible)if(o.closed&&o.type==='line'&&inside(o.points,p)){
+    if(!hit)for(const o of nearby)if(o.closed&&o.type==='line'&&inside(o.points,p)){
      const size=area(o.points);if(size<smallest){smallest=size;hit=o}
     }
     if(!same(selection,hit))select(hit||null);
     if(hit?.type==='line'&&!pieces.length){
      const adjacent=neighbourRing(changes,visible,hit,p);
      if(adjacent||hit.closed&&ring!==hit.points){ring=adjacent||hit.points;controls();draw()}
+    }
+    if(ring&&!card.hidden&&!cardTop){
+     const m=project(),h=stage.clientHeight;
+     let min=h,max=0;
+     for(const pt of ring){
+      const y=m.b*pt.x+m.d*pt.y+m.f;
+      min=Math.min(min,y);max=Math.max(max,y)
+     }
+     if(max>h-76&&min>76){cardTop=true;positionCard()}
     }
     if(protectedRing)hint('Plot locked. Tap Unlock plot to edit.')
    })
@@ -1560,7 +1650,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    }
   }
   const held=byPin?selection.points[vertex]:selection?.type==='line'&&selection.points.find((v,i)=>!selection.bends?.some(([a,b])=>a<i&&i<b)&&length(p,v)<=radius);
-  let obj=held?selection:pick(visible,p,radius);
+  let obj=held?selection:pick(candidates(p,radius),p,radius);
   if(!offset&&!same(selection,obj))return pickOnTap();
   e.stopImmediatePropagation();e.preventDefault();
   stage.setPointerCapture(e.pointerId);
@@ -1742,7 +1832,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
   dialog.cancelDivision();closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
   bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
-  retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
+  cardResize.disconnect();retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
  }
  $('save').onclick=close;
  $('plots').onclick=()=>{survey();live().panel()};

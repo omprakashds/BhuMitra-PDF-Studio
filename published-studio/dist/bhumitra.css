@@ -1072,3 +1072,21 @@ html.bm-booting .auth-card.gate-card{opacity:0}
 .measure-pop .bm-reading button[aria-pressed=true]{background:#007963;color:white}
 .measure-pop .bm-reading small{color:#566078;font-size:12px}
 @media(pointer:coarse){.measure-pop .bm-reading :is(button,select){min-height:40px}}
+
+/* Keep mobile Auto Select feedback over the canvas, outside its layout. */
+.site-shell .compact-dock .bm-selection-card:not([hidden]){
+ position:fixed;z-index:9;display:flex;align-items:center;flex-wrap:wrap;
+ gap:3px;box-sizing:border-box;max-height:30dvh;overflow:auto;pointer-events:none
+}
+.site-shell .compact-dock .bm-selection-card>*{pointer-events:auto}
+.site-shell .compact-dock .bm-selection-card .pdf-meter:not([hidden]){
+ padding:4px;gap:4px;border:1px solid #9ecdc3;border-radius:9px;
+ background:#effbf8;box-shadow:0 2px 6px #202a501a;flex-wrap:nowrap;overflow:auto
+}
+.site-shell .compact-dock .bm-selection-card .pdf-meter>div{min-width:75px;font-size:12px}
+.site-shell .compact-dock .bm-selection-card .bm-selected-number{font-size:12px;color:#272960;max-width:67px;overflow-wrap:anywhere}
+.site-shell .compact-dock .bm-selection-card .pdf-meter button{font-size:11px;padding:3px 5px;order:0}
+.site-shell .compact-dock .bm-selection-card [data-id=add]:enabled{background:#007963;color:white}
+.site-shell .compact-dock .bm-selection-card [data-id=hint]:not(:empty){background:#fffef8;color:#272960;padding:4px;border-radius:5px;font-size:12px}
+.site-shell .compact-dock .bm-selection-card .bm-grip-tip{display:none}
+.site-shell .compact-dock .bm-selection-card .pdf-meter:has([data-id=cutSummary]:not([hidden])){flex-wrap:wrap}
