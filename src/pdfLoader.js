@@ -2,6 +2,7 @@
 
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { isPlotLabel } from './geometry.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -123,7 +124,7 @@ async function loadPdfAsSheet(file) {
     sheetMeta = parseMetadataFromText(textContent.items);
     for (const item of textContent.items) {
       const str = (item.str || '').trim();
-      if (/^\d{1,5}[A-Za-z/]?$/.test(str)) {
+      if (isPlotLabel(str)) {
         const tx = item.transform[4] * scale;
         const ty = viewport.height - item.transform[5] * scale;
         detectedLabels.push({ label: str, x: tx, y: ty });
@@ -234,7 +235,7 @@ async function loadPdfAsSheet(file) {
         }
       } else if (fn === pdfjsLib.OPS.endText && curPos) {
         const clean = curText.trim();
-        if (/^\d{1,5}[A-Za-z/]?$/.test(clean)) {
+        if (isPlotLabel(clean)) {
           const lid = textStack[textStack.length - 1] || 'base';
           if (!layerTextLabels.has(lid)) layerTextLabels.set(lid, []);
           layerTextLabels.get(lid).push({ label: clean, x: curPos.x, y: curPos.y });

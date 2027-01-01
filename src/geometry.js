@@ -201,6 +201,10 @@ export function normalizeDigits(str) {
   return String(str || '').replace(/[०-९]/g, (ch) => map[ch] || ch);
 }
 
+export function isPlotLabel(str) {
+  return /^[0-9०-९]{1,5}[A-Za-z/]?$/.test(String(str ?? '').trim());
+}
+
 // Increment the trailing ASCII or Devanagari integer in a label while preserving script & zero-padding
 export function incrementLabelText(str) {
   const s = String(str || '');

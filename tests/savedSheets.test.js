@@ -75,6 +75,8 @@ test('computeBlobFingerprint returns identical deterministic hash for identical 
 test('mapIdbError classifies quota exhaustion and storage permission failures cleanly', () => {
   assert.equal(isQuotaError({ name: 'QuotaExceededError' }), true);
   assert.equal(mapIdbError({ name: 'QuotaExceededError' }).errorCode, 'quota');
+  assert.equal(isQuotaError({ name: 'Error', message: 'Storage initialization failed' }), false);
+  assert.equal(isQuotaError({ name: 'Error', message: 'The storage quota has been exceeded' }), true);
   assert.equal(mapIdbError({ name: 'SecurityError', message: 'Access denied' }).errorCode, 'permission');
   assert.equal(mapIdbError({ name: 'Error', message: 'Disk glitch' }).errorCode, 'unknown');
 });

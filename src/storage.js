@@ -19,7 +19,7 @@ function hasIndexedDB() {
 export function isQuotaError(err) {
   const name = String(err?.name || '');
   const msg = String(err?.message || '').toLowerCase();
-  return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || msg.includes('quota') || msg.includes('storage');
+  return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || msg.includes('quota');
 }
 
 export function mapIdbError(err) {

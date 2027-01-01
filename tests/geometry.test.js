@@ -16,6 +16,7 @@ import {
   feetPerPixelFromScale,
   feetPerCmFromScale,
   normalizeDigits,
+  isPlotLabel,
   incrementLabelText,
   intersectPolygons,
   intersectPolygonComponents,
@@ -138,6 +139,15 @@ test('intersectPolygons computes exact overlap area for overlapping squares', ()
     { x: 200, y: 250 },
   ];
   assert.equal(intersectPolygons(square, disjoint).length, 0);
+});
+
+test('isPlotLabel accepts ASCII and Devanagari plot numbers without matching prose', () => {
+  assert.equal(isPlotLabel('1747'), true);
+  assert.equal(isPlotLabel('१७४७'), true);
+  assert.equal(isPlotLabel('१२३A'), true);
+  assert.equal(isPlotLabel('17A'), true);
+  assert.equal(isPlotLabel('plot 17'), false);
+  assert.equal(isPlotLabel('123456'), false);
 });
 
 test('concave polygon intersection preserves area across disconnected overlap pieces', () => {
