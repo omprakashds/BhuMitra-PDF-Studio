@@ -1443,7 +1443,6 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(step===choice)clearMatch();
    if(step===fine)clearFine();
    draw();hint(valid===null?'Could not check the shared boundary. Reselect the edge.':'This move would break a shared boundary. Move its junction instead.');
-   return
   }
   try{save()}catch(err){draw();hint(err.message)}
  }
