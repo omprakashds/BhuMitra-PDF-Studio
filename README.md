@@ -2,8 +2,7 @@
 
 Professional cadastral map editing and land measurement workspace
 
-"Launch Web Application" (https://omprakashds.github.io/BhuMitra-PDF-Studio/) · "GitHub Repository" (https://github.com/omprakashds/BhuMitra-PDF-Studio)
-
+"Launch Web Application" (https://omprakashds.github.io/BhuMitra-PDF-Studio/) ·
 BhuMitra PDF Studio is a browser-based application designed for cadastral survey map editing, plot measurement, boundary modification and survey-data reconciliation.
 
 It provides a PDF-centric workspace for working with old and new survey maps, measuring land area (Rakba), editing plot boundaries, performing Batwara and producing print-ready map outputs.
