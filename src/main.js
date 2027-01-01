@@ -159,6 +159,11 @@ const state = {
     pointerColor: '#d95b37',
     magnifier: false,
     lockCorners: false,
+    // Shared boundary is cooperative-only: when you drag a shared vertex, the
+    // matching vertex on every neighboring unlocked plot moves too. It NEVER
+    // blocks, rejects, or warns about a normal vertex drag — it only assists
+    // for boundary accuracy. Turn it off in Settings if you ever need
+    // completely independent vertex movement.
     sharedBoundary: true,
     pickFilter: 'both',
     autoAlign: false,
