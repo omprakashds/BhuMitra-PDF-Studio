@@ -1124,6 +1124,27 @@ html.bm-booting .auth-card.gate-card{opacity:0}
  background:#effbf8;border:1px solid #9ecdc3;border-radius:8px;padding:4px 8px;pointer-events:none
 }
 .site-shell .compact-dock .bm-selection-card [data-id=hint]{pointer-events:none}
+.pdf-dock.selection-actions-active :is([data-id=area],[data-id=readout]){display:none!important}
+.site-shell .control-panel .pdf-selection-actions:not([hidden]){
+ display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:7px;
+ box-sizing:border-box;margin:8px;padding:9px 10px;border:1px solid #9ecdc3;border-radius:10px;
+ background:#effbf8;color:#07594e;box-shadow:0 2px 6px #202a501a
+}
+.site-shell .control-panel .pdf-selection-actions .bm-selected-number{
+ max-width:none;overflow-wrap:anywhere;font-size:13px;font-weight:700;color:#07594e
+}
+.site-shell .control-panel .pdf-selection-actions button{
+ min-height:36px;padding:6px 9px;border:1px solid #59948c;border-radius:7px;
+ background:#fff;color:#07594e;font:600 12px/1.25 system-ui;cursor:pointer
+}
+.site-shell .control-panel .pdf-selection-actions [data-id=add]:enabled{
+ background:#007963;color:#fff
+}
+.site-shell .control-panel .pdf-selection-actions button:disabled{opacity:.55;cursor:default}
+@media(max-width:900px){
+ .site-shell .control-panel .pdf-selection-actions:not([hidden]){grid-template-columns:1fr 1fr}
+ .site-shell .control-panel .pdf-selection-actions .bm-selected-number{grid-column:1/-1}
+}
 
 /* Edit PDF shares the desktop register column without resizing the map. */
 @media(min-width:901px) and (min-height:521px) and (pointer:fine){

@@ -988,7 +988,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(item?.points){
    if(item.sources)faceSources.set(item.points,faceHandles(item.sources));
    pieces=[];cutLines=[];ring=item.points;controls();draw();
-   hint('Blue plot · '+measurement(area(ring),live().scale)+' · Tap a side to edit its line.')
+    hint('Blue plot · Tap a side to edit its line.')
   }else if(hit?.type==='line'&&!pieces.length){
    const adjacent=neighbourRing(changes,visible,hit,state.p);
    if(adjacent||hit.closed&&ring!==hit.points){ring=adjacent||hit.points;controls();draw()}
@@ -1451,13 +1451,24 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
 
  // Keep the selection UI out of document flow. Resizing the stage
  // here would recenter the PDF between hit testing and painting its handles.
- const card=document.createElement('div'),caption=document.createElement('b');
- card.className='bm-selection-card';card.hidden=true;
- caption.className='bm-selected-number';dialog.append(card);
- const homes=['fineBar','readout','area','nextPick','reset','drop','straight','hint','add','detached'].map(id=>{
-  const node=$(id),home=document.createComment(id);
-  node.before(home);return {node,home}
- });
+  const card=document.createElement('div'),caption=document.createElement('b');
+  card.className='bm-selection-card';card.hidden=true;
+  caption.className='bm-selected-number';
+  const leftPanel=body.closest('.workbench')?.querySelector('.control-panel');
+  const actionPanel=document.createElement('section');
+  actionPanel.className='pdf-selection-actions';actionPanel.hidden=true;
+  actionPanel.append(caption);
+  if(leftPanel)leftPanel.prepend(actionPanel);
+  else dialog.append(actionPanel);
+  dialog.append(card);
+  const actionHomes=['add','boundaryLock'].map(id=>{
+   const node=$(id),home=document.createComment(id);
+   node.before(home);return {node,home}
+  });
+  const homes=['fineBar','nextPick','reset','drop','straight','hint','detached'].map(id=>{
+   const node=$(id),home=document.createComment(id);
+   node.before(home);return {node,home}
+  });
  let cardTop=false,cardRing,cardTasks,cardGroup;
  function positionCard(){
   if(card.hidden&&!sketch)return;
@@ -1478,26 +1489,28 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   card.style.transform=cardTop?'none':'translateY(-100%)'
  }
  function selectionCard(){
-  const active=native&&dialog.pickActive&&!sketch&&!offset&&!aligning&&!tool()&&!labels.active()&&selection?.type!=='text';
-  if(active===card.hidden){
-   card.hidden=!active;
-   if(active){
-    for(const {node} of homes)card.append(node);
-    $('readout').prepend(caption);
-    $('boundaryLock').before($('add'));
-    positionCard()
-   }else{
-    caption.remove();
-    for(const {node,home} of homes)home.after(node);
-    cardRing=cardTasks=cardGroup=null
+   const active=native&&dialog.pickActive&&!sketch&&!offset&&!aligning&&!tool()&&!labels.active()&&selection?.type!=='text';
+   dialog.classList.toggle('selection-actions-active',active);
+   actionPanel.hidden=!active;
+   if(active===card.hidden){
+    card.hidden=!active;
+    if(active){
+      for(const {node} of homes)card.append(node);
+      if(leftPanel)actionPanel.append($('add'),$('boundaryLock'));
+      else card.append($('add'),$('boundaryLock'));
+      positionCard()
+    }else{
+      for(const {node,home} of homes)home.after(node);
+      for(const {node,home} of actionHomes)home.after(node);
+      cardRing=cardTasks=cardGroup=null
+    }
    }
-  }
-  if(!active)return
+   if(!active)return
   const group=$('layer').value;
   if(cardRing===ring&&cardTasks===tasks&&cardGroup===group)return;
   cardRing=ring;cardTasks=tasks;cardGroup=group;
-  caption.hidden=true;caption.textContent='';
-  if(!ring||!task||!['RS','SS','CS'].includes(task.role))return;
+   caption.hidden=false;caption.textContent=task&&['RS','SS','CS'].includes(task.role)?'Selected '+task.role+' boundary':'Selected boundary';
+   if(!ring||!task||!['RS','SS','CS'].includes(task.role))return;
   const box=selectionBounds(ring);
   const sources=tasks.filter(t=>t.role===task.role&&t.kind==='Plot numbers'&&t.family===task.family);
   let label='';
@@ -1509,7 +1522,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(label)return;
    label=obj.text.trim()
   }
-  if(label){caption.textContent=task.role+' '+label;caption.hidden=false}
+   if(label)caption.textContent=task.role+' '+label
  }
  const cardResize=new ResizeObserver(positionCard);
  cardResize.observe(stage);
@@ -2076,7 +2089,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(selection?.type==='text'&&!selection.added&&$('text').value.trim()&&$('text').value!==selection.text&&!busy)updateText();
   dialog.cancelDivision();closed=true;dialog.onMode(false);live().setPdfBoundary(false);lens.close();setCad(null);body.classList.remove('pdf-picking');events.abort();cancelAnimationFrame(raf);
   bar.parentElement?.classList.remove('pdf-active');bar.replaceChildren();
-  impactBadge.remove();cardResize.disconnect();retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
+   for(const {node,home} of actionHomes)home.after(node);
+   actionPanel.remove();impactBadge.remove();cardResize.disconnect();retentionTip?.remove();railObs.disconnect();stripObs?.disconnect();for(const {b} of railBtns)b.remove();mapping?.dispose();body.classList.remove('editing-pdf');view.remove();drawer.remove();dialog.remove()
  }
  $('save').onclick=close;
  $('plots').onclick=()=>{survey();live().panel()};
