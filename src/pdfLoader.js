@@ -186,8 +186,17 @@ async function loadPdfAsSheet(file) {
             pts.push({ x: coords[ci] * scale, y: viewport.height - coords[ci + 1] * scale });
             ci += 2;
           } else if (sop === 15) {
+            // Cubic bezier curve: capture endpoint (cp1, cp2, end) so the
+            // polygon path isn't broken. Straight-line approximation.
+            if (ci + 5 < coords.length) {
+              pts.push({ x: coords[ci + 4] * scale, y: viewport.height - coords[ci + 5] * scale });
+            }
             ci += 6;
           } else if (sop === 16 || sop === 17) {
+            // Quadratic bezier curve: capture endpoint (cp, end).
+            if (ci + 3 < coords.length) {
+              pts.push({ x: coords[ci + 2] * scale, y: viewport.height - coords[ci + 3] * scale });
+            }
             ci += 4;
           }
         }
