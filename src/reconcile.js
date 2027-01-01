@@ -4,7 +4,7 @@ import {
   polygonAreaPx,
   polygonBounds,
   polygonCentroid,
-  intersectPolygons,
+  intersectPolygonComponents,
   mergePolygonsHull,
   splitPolygonByRatio,
   feetPerPixelFromScale,
@@ -35,8 +35,8 @@ export function reconcileLayers(rsPlots, ssPlots, scaleDenom, unitCfg, limit = 1
     const matches = [];
     for (const ss of ssWithBox) {
       if (!bboxesOverlap(rsBB, ss.bb)) continue;
-      const inter = intersectPolygons(rs.pts, ss.p.pts);
-      const interA = polygonAreaPx(inter);
+      const interA = intersectPolygonComponents(rs.pts, ss.p.pts)
+        .reduce((sum, piece) => sum + polygonAreaPx(piece), 0);
       if (interA > rsArea * 0.08 || (ss.area > 0 && interA > ss.area * 0.08)) {
         matches.push({ name: ss.p.name, areaPx: ss.area, overlapPx: interA, pts: ss.p.pts });
       }
@@ -167,14 +167,15 @@ export function checkBoundariesReport(plots, maujaBoundary, scaleDenom) {
     for (let j = i + 1; j < plots.length; j++) {
       const bj = polygonBounds(plots[j].pts);
       if (!bboxesOverlap(bi, bj)) continue;
-      const inter = intersectPolygons(plots[i].pts, plots[j].pts);
-      const aPx = polygonAreaPx(inter);
+      const components = intersectPolygonComponents(plots[i].pts, plots[j].pts);
+      const aPx = components.reduce((sum, piece) => sum + polygonAreaPx(piece), 0);
       if (aPx > 2) {
         overlaps.push({
           a: plots[i].name,
           b: plots[j].name,
           sqft: aPx * ftPerPx * ftPerPx,
-          poly: inter,
+          poly: components[0],
+          components,
         });
       }
     }

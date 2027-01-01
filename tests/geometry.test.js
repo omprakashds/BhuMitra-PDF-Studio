@@ -18,6 +18,7 @@ import {
   normalizeDigits,
   incrementLabelText,
   intersectPolygons,
+  intersectPolygonComponents,
   mergePolygonsHull,
   cornerAnglesDeg,
   triangulationAreaPx,
@@ -137,6 +138,21 @@ test('intersectPolygons computes exact overlap area for overlapping squares', ()
     { x: 200, y: 250 },
   ];
   assert.equal(intersectPolygons(square, disjoint).length, 0);
+});
+
+test('concave polygon intersection preserves area across disconnected overlap pieces', () => {
+  const concave = [
+    { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 20 },
+    { x: 20, y: 20 }, { x: 20, y: 80 }, { x: 100, y: 80 },
+    { x: 100, y: 100 }, { x: 0, y: 100 },
+  ];
+  const bar = [
+    { x: 50, y: -10 }, { x: 120, y: -10 },
+    { x: 120, y: 110 }, { x: 50, y: 110 },
+  ];
+  const pieces = intersectPolygonComponents(concave, bar);
+  assert.ok(pieces.length > 1);
+  assert.ok(Math.abs(pieces.reduce((sum, piece) => sum + polygonAreaPx(piece), 0) - 2000) < 1);
 });
 
 test('mergePolygonsHull wraps adjacent squares into one parcel', () => {

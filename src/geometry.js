@@ -233,19 +233,65 @@ export function ensureCW(pts) {
   return signedArea(pts) < 0 ? [...pts].reverse() : [...pts];
 }
 
-// Sutherland-Hodgman intersection of two convex polygons (falls back to grid area for concave)
-export function intersectPolygons(polyA, polyB) {
-  if (!polyA || polyA.length < 3 || !polyB || polyB.length < 3) return [];
+function triangulatePolygon(pts) {
+  const points = (pts || []).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (points.length < 3) return [];
+  const vertices = ensureCW(points);
+  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const inTriangle = (p, a, b, c) =>
+    cross(a, b, p) >= -1e-8 && cross(b, c, p) >= -1e-8 && cross(c, a, p) >= -1e-8;
+  const remaining = vertices.map((_, i) => i);
+  const triangles = [];
+  let guard = vertices.length * vertices.length;
+  while (remaining.length > 3 && guard-- > 0) {
+    let clipped = false;
+    for (let i = 0; i < remaining.length; i++) {
+      const prev = remaining[(i + remaining.length - 1) % remaining.length];
+      const curr = remaining[i];
+      const next = remaining[(i + 1) % remaining.length];
+      const a = vertices[prev], b = vertices[curr], c = vertices[next];
+      if (cross(a, b, c) <= 1e-8) continue;
+      if (remaining.some((idx) => idx !== prev && idx !== curr && idx !== next && inTriangle(vertices[idx], a, b, c))) continue;
+      triangles.push([a, b, c]);
+      remaining.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) return [];
+  }
+  if (remaining.length === 3) triangles.push(remaining.map((i) => vertices[i]));
+  return triangles;
+}
+
+function intersectConvexPolygons(polyA, polyB) {
   let output = ensureCW(polyA);
   const clip = ensureCW(polyB);
-
-  for (let i = 0; i < clip.length; i++) {
-    if (!output.length) break;
-    const a = clip[i];
-    const b = clip[(i + 1) % clip.length];
-    output = clipPolygonByLine(output, a, b, true);
+  for (let i = 0; i < clip.length && output.length; i++) {
+    output = clipPolygonByLine(output, clip[i], clip[(i + 1) % clip.length], true);
   }
-  return output.length >= 3 ? output : [];
+  return output.length >= 3 && polygonAreaPx(output) > 1e-8 ? output : [];
+}
+
+// Returns disjoint convex pieces, preserving disconnected overlaps of concave polygons.
+export function intersectPolygonComponents(polyA, polyB) {
+  if (!polyA || polyA.length < 3 || !polyB || polyB.length < 3) return [];
+  const aTriangles = triangulatePolygon(polyA);
+  const bTriangles = triangulatePolygon(polyB);
+  if (!aTriangles.length || !bTriangles.length) return [];
+  const components = [];
+  for (const a of aTriangles) {
+    for (const b of bTriangles) {
+      const piece = intersectConvexPolygons(a, b);
+      if (piece.length) components.push(piece);
+    }
+  }
+  return components;
+}
+
+// Compatibility helper for callers that need one polygon; use components to retain all pieces.
+export function intersectPolygons(polyA, polyB) {
+  return intersectPolygonComponents(polyA, polyB)
+    .reduce((largest, piece) => polygonAreaPx(piece) > polygonAreaPx(largest) ? piece : largest, []);
 }
 
 // Convex hull (Monotonic Chain) used for merging selected plots into a single clean parcel

@@ -38,7 +38,7 @@ import {
   splitPolygonByRatio,
   splitPolygonIntoN,
   splitPolygonByWeights,
-  intersectPolygons,
+  intersectPolygonComponents,
   mergePolygonsHull,
   cornerAnglesDeg,
   triangulationAreaPx,
@@ -616,17 +616,22 @@ function drawCanvas() {
   }
 
   // Draw overlap intersection highlight (Naapi Check overlap)
-  if (state.overlapPoly && state.overlapPoly.length >= 3) {
+  if (state.overlapPoly && state.overlapPoly.length) {
     ctx.save();
-    ctx.beginPath();
-    state.overlapPoly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.32)';
-    ctx.fill();
-    ctx.strokeStyle = '#b91c1c';
-    ctx.lineWidth = 2.5 / state.view.zoom;
-    ctx.stroke();
-    const c = polygonCentroid(state.overlapPoly);
+    for (const component of state.overlapPoly) {
+      if (component.length < 3) continue;
+      ctx.beginPath();
+      component.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.32)';
+      ctx.fill();
+      ctx.strokeStyle = '#b91c1c';
+      ctx.lineWidth = 2.5 / state.view.zoom;
+      ctx.stroke();
+    }
+    const largest = state.overlapPoly.reduce((best, piece) =>
+      polygonAreaPx(piece) > polygonAreaPx(best) ? piece : best, []);
+    const c = polygonCentroid(largest);
     if (state.overlapLabel) {
       drawTag(c.x, c.y, state.overlapLabel, '#b91c1c', '#ffffff');
     }
@@ -3616,11 +3621,11 @@ function bindEvents() {
   $('checkOverlapBtn').addEventListener('click', () => {
     const selected = state.plots.filter((p) => state.checkedPlotIds.includes(p.id));
     if (selected.length < 2) return;
-    const inter = intersectPolygons(selected[0].pts, selected[1].pts);
+    const inter = intersectPolygonComponents(selected[0].pts, selected[1].pts);
     const banner = $('overlapStatusBanner');
-    if (inter.length >= 3) {
+    if (inter.length) {
       const ftPerPx = feetPerPixelFromScale(state.scaleDenom);
-      const sqft = polygonAreaPx(inter) * ftPerPx * ftPerPx;
+      const sqft = inter.reduce((sum, piece) => sum + polygonAreaPx(piece), 0) * ftPerPx * ftPerPx;
       state.overlapPoly = inter;
       state.overlapLabel = `Overlap: ${formatArea(sqft, state.units.areaUnit, state.units, state.lang)}`;
       banner.hidden = false;
