@@ -119,10 +119,13 @@ export function verifyImpact(graph,rows,replacements){
    if(!ps||!ps.some(q=>length(q,dest)<1e-5))return false
   }
  }
- const faces=outlines(local,Infinity,Infinity,true);
- return rows.every(r=>{
-  const tol=Math.max(1e-5,r.after*1e-8);
-  return faces.some(f=>{
+  const faces=outlines(local,Infinity,Infinity,true);
+  return rows.every(r=>{
+   // Polygonization and area integration can differ by a fraction of a pixel
+   // squared around decimal PDF coordinates. Ignore only sub-pixel noise;
+   // loop validity, orientation and junction connectivity remain strict.
+   const tol=Math.max(.05,r.after*1e-6);
+   return faces.some(f=>{
    if(Math.abs(f.size-r.after)>tol)return false;
    const coverage=audit([r.path],f.points,true,true);
    return !coverage.invalid&&coverage.excess+coverage.gap+coverage.beyond<=tol

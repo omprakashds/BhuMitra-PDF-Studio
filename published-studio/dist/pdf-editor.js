@@ -1442,7 +1442,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(!valid){
    if(step===choice)clearMatch();
    if(step===fine)clearFine();
-   draw();hint(valid===null?'Could not check the shared boundary. Reselect the edge.':'Shared boundary adjusted — confirm to continue.');
+    draw();hint(valid===null?'Could not check the shared boundary. Reselect the edge.':'Edit not saved: the shared boundary could not be verified. Try a smaller move or move its junction.');
     return
   }
   try{save()}catch(err){draw();hint(err.message)}
