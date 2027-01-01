@@ -1314,9 +1314,12 @@ function startFresh() {
 }
 
 // ---------- Tools & Interactions ----------
-function setTool(tool) {
+function setTool(tool, { cancelDraft = false } = {}) {
+  const wasMaujaBoundary = state.maujaBoundaryMode;
   state.tool = tool;
-  state.drawPts = [];
+  // Preserve an ordinary unfinished polygon while temporarily using another
+  // tool. Escape is the explicit cancel action; Mauja tracing stays isolated.
+  if (cancelDraft || wasMaujaBoundary) state.drawPts = [];
   state.measurePts = [];
   state.batwaraPts = [];
   state.maujaBoundaryMode = false;
@@ -3925,6 +3928,8 @@ function bindEvents() {
     $('maujaDialog').close();
   });
   $('measureMaujaBtn').addEventListener('click', () => {
+    state.drawPts = [];
+    state.maujaBoundaryMode = false;
     setTool('draw');
     state.maujaBoundaryMode = true;
     setStatus('Click corners of the Mauja boundary. Double-click or press Enter to lock.');
@@ -3982,7 +3987,7 @@ function bindEvents() {
     else if (k === 'l') { state.options.labels = !state.options.labels; $('showLabelsCheck').checked = state.options.labels; drawCanvas(); }
     else if (e.key === '+' || e.key === '=') setZoom(state.view.zoom * 1.2);
     else if (e.key === '-') setZoom(state.view.zoom / 1.2);
-    else if (e.key === 'Escape') setTool('pan');
+    else if (e.key === 'Escape') setTool('pan', { cancelDraft: true });
     else if (e.key === 'Enter' && (state.tool === 'draw' || state.maujaBoundaryMode)) finishDraw();
     else if (e.key === 'Delete' || e.key === 'Backspace') {
       if (state.tool === 'draw' && state.drawPts.length) { state.drawPts.pop(); drawCanvas(); }
