@@ -138,7 +138,3 @@ Repository: "omprakashds/BhuMitra-PDF-Studio" (https://github.com/omprakashds/Bh
 Live application: "GitHub Pages" (https://omprakashds.github.io/BhuMitra-PDF-Studio/)
 
 Project status: Actively evolving.
-
----
-
-Documentation should describe verified, deployed functionality. Proposed features must not be represented as completed features.
