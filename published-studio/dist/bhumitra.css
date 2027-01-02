@@ -1168,3 +1168,24 @@ html.bm-booting .auth-card.gate-card{opacity:0}
  .bm-inspect-body h3{font-size:14px;margin:16px 0 0}
  .bm-inspect-body p{font-size:13px;color:#586179}
 }
+
+/* Mobile map toolbar: hide +/- zoom buttons and keep Fit, Rotate, Fullscreen compact on the upper row (studio-v156) */
+@media(max-width:900px),(max-height:520px) and (pointer:coarse){
+ .site-shell .map-panel .map-toolbar .tool-group .zoom-step{display:none!important}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)){flex-wrap:nowrap;justify-content:flex-start;gap:4px;padding:4px 5px}
+ .site-shell .map-panel .map-toolbar .bm-modes{order:1}
+ .site-shell .map-panel .map-toolbar .bm-modes button{height:34px;padding:0 6px;font-size:11.5px}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .tool-group{order:2;flex:0 0 auto;flex-wrap:nowrap;gap:3px;margin-left:auto;padding-right:0}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .tool-group button{width:34px;min-width:34px;height:34px;min-height:34px;padding:0}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .tool-group button svg{width:17px;height:17px}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .tool-group .map-expand{font-size:16px;line-height:1}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip{order:3;flex:none}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip button{width:34px;height:34px;min-width:34px;min-height:34px;font-size:20px}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip button svg{width:16px;height:16px}
+}
+@media(max-width:370px){
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)){gap:3px;padding:4px}
+ .site-shell .map-panel .map-toolbar .bm-modes button{padding:0 5px;font-size:11px}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .tool-group button{width:31px;min-width:31px;height:32px;min-height:32px}
+ .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip button{width:31px;height:32px;min-width:31px;min-height:32px}
+}
