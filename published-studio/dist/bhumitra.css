@@ -1184,7 +1184,12 @@ html.bm-booting .auth-card.gate-card{opacity:0}
  .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip button svg{width:16px;height:16px}
  /* Hide status bar, Saved pill, and View options while actively editing PDF on mobile (studio-v157) */
  .site-shell .map-panel:has(.compact-dock:not(.survey-active)) .map-actions{display:none!important}
+ /* Keep floating area card visible on mobile Edit PDF; desktop uses Plot Inspector (studio-v158) */
+ .site-shell .compact-dock.selection-actions-active .bm-selection-card [data-id=readout]:not([hidden]){display:flex!important}
+ .site-shell .compact-dock.selection-actions-active .bm-selection-card [data-id=area]:not(:empty){display:flex!important}
+ .site-shell .compact-dock .bm-selection-card .bm-mobile-caption:not([hidden]){display:block!important}
 }
+.bm-mobile-caption{display:none!important}
 @media(max-width:370px){
  .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)){gap:3px;padding:4px}
  .site-shell .map-panel .map-toolbar .bm-modes button{padding:0 5px;font-size:11px}

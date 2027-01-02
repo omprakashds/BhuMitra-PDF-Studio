@@ -1452,9 +1452,10 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
 
  // Keep the selection UI out of document flow. Resizing the stage
  // here would recenter the PDF between hit testing and painting its handles.
-  const card=document.createElement('div'),caption=document.createElement('b');
+  const card=document.createElement('div'),caption=document.createElement('b'),mobileCaption=document.createElement('b');
   card.className='bm-selection-card';card.hidden=true;
   caption.className='bm-selected-number';
+  mobileCaption.className='bm-selected-number bm-mobile-caption';mobileCaption.hidden=true;
   const leftPanel=body.closest('.workbench')?.querySelector('.control-panel');
   actionPanel=document.createElement('section');
   actionPanel.className='pdf-selection-actions';actionPanel.hidden=true;
@@ -1466,7 +1467,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    const node=$(id),home=document.createComment(id);
    node.before(home);return {node,home}
   });
-  const homes=['fineBar','nextPick','reset','drop','straight','hint','detached'].map(id=>{
+  const homes=['fineBar','readout','area','nextPick','reset','drop','straight','hint','detached'].map(id=>{
    const node=$(id),home=document.createComment(id);
    node.before(home);return {node,home}
   });
@@ -1497,10 +1498,12 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
     card.hidden=!active;
     if(active){
       for(const {node} of homes)card.append(node);
+      $('readout').prepend(mobileCaption);
       if(leftPanel)actionPanel.append($('add'),$('boundaryLock'));
       else card.append($('add'),$('boundaryLock'));
       positionCard()
     }else{
+      mobileCaption.remove();
       for(const {node,home} of homes)home.after(node);
       for(const {node,home} of actionHomes)home.after(node);
       cardRing=cardTasks=cardGroup=null
@@ -1511,6 +1514,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(cardRing===ring&&cardTasks===tasks&&cardGroup===group)return;
   cardRing=ring;cardTasks=tasks;cardGroup=group;
    caption.hidden=false;caption.textContent=task&&['RS','SS','CS'].includes(task.role)?'Selected '+task.role+' boundary':'Selected boundary';
+   mobileCaption.hidden=true;mobileCaption.textContent='';
    if(!ring||!task||!['RS','SS','CS'].includes(task.role))return;
   const box=selectionBounds(ring);
   const sources=tasks.filter(t=>t.role===task.role&&t.kind==='Plot numbers'&&t.family===task.family);
@@ -1523,7 +1527,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(label)return;
    label=obj.text.trim()
   }
-   if(label)caption.textContent=task.role+' '+label
+   if(label){caption.textContent=task.role+' '+label;mobileCaption.textContent=task.role+' '+label;mobileCaption.hidden=false}
  }
  const cardResize=new ResizeObserver(positionCard);
  cardResize.observe(stage);
