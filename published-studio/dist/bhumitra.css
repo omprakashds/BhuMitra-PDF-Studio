@@ -1182,6 +1182,8 @@ html.bm-booting .auth-card.gate-card{opacity:0}
  .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip{order:3;flex:none}
  .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip button{width:34px;height:34px;min-width:34px;min-height:34px;font-size:20px}
  .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)) .history-strip button svg{width:16px;height:16px}
+ /* Hide status bar, Saved pill, and View options while actively editing PDF on mobile (studio-v157) */
+ .site-shell .map-panel:has(.compact-dock:not(.survey-active)) .map-actions{display:none!important}
 }
 @media(max-width:370px){
  .site-shell .map-panel .map-toolbar:not(:has(.finish,.wp-map-actions)){gap:3px;padding:4px}
