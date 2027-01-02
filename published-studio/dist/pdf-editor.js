@@ -76,7 +76,8 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  const view=document.createElement('canvas');view.className='studio-selection';
  const bar=document.querySelector('.map-toolbar .pdf-history');
  bar.innerHTML='<strong>PDF</strong><button type="button" disabled data-id="undo">↶</button><button type="button" disabled data-id="redo">↷</button>';
- const ctx=view.getContext('2d'),$=id=>id==='undo'||id==='redo'?bar.querySelector('[data-id="'+id+'"]'):dialog.querySelector('[data-id="'+id+'"]')||drawer.querySelector('[data-id="'+id+'"]');
+ let actionPanel=null;
+ const ctx=view.getContext('2d'),$=id=>id==='undo'||id==='redo'?bar.querySelector('[data-id="'+id+'"]'):dialog.querySelector('[data-id="'+id+'"]')||drawer.querySelector('[data-id="'+id+'"]')||actionPanel?.querySelector('[data-id="'+id+'"]');
  let closed=false,scale=live().scale,raf=0,last='',native=live().mode==='pan'&&!live().batwara,ortho=false,railBtns=[];
  let sketch=null,pdfTargets=[],plotTargets=[],priorPlots=null,marker=null,renderedConfig=live().config;
  let pieces=[],cutLines=[],chosen=0,surveyToken=null;
@@ -886,7 +887,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   if(live().setBoundaryLock(plot.id,!plot.locked))hint(plot.locked?'Plot unlocked.':'Plot locked. Shared edges are protected.')
  };
  const controls=()=>{
-  for(const b of [...dialog.querySelectorAll('button,select,input'),...drawer.querySelectorAll('button,select,input')])b.disabled=busy;
+  for(const b of [...dialog.querySelectorAll('button,select,input'),...drawer.querySelectorAll('button,select,input'),...(actionPanel?actionPanel.querySelectorAll('button,select,input'):[])])b.disabled=busy;
   syncHistory();
   $('reset').textContent=selection?.draw?'Delete line':selection?.source?'Remove copy':'Reset object';
   $('reset').disabled=busy||faceSources.has(ring)||!selection||(!selection.source&&!changes[selection.key]);
@@ -1455,7 +1456,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
   card.className='bm-selection-card';card.hidden=true;
   caption.className='bm-selected-number';
   const leftPanel=body.closest('.workbench')?.querySelector('.control-panel');
-  const actionPanel=document.createElement('section');
+  actionPanel=document.createElement('section');
   actionPanel.className='pdf-selection-actions';actionPanel.hidden=true;
   actionPanel.append(caption);
   if(leftPanel)leftPanel.prepend(actionPanel);
@@ -2245,7 +2246,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
  });
  watch(stage,'pointerleave',()=>{if(sketch){sketch.hover=null;draw()}if(marker||hoverEdge){marker=hoverEdge=null;draw()}});
  watch(document,'click',e=>{
-  if(dialog.contains(e.target)||drawer.contains(e.target)||e.target.closest('.bm-inspector,.studio-dialog,.bm-modes,.bm-pdf-rail-btn,[data-pdf-pan],[data-pdf-measure]'))return;
+  if(dialog.contains(e.target)||drawer.contains(e.target)||actionPanel?.contains(e.target)||e.target.closest('.bm-inspector,.studio-dialog,.bm-modes,.bm-pdf-rail-btn,[data-pdf-pan],[data-pdf-measure]'))return;
   // Keep the selection until the main toolbar has consumed it.
   if(e.target.closest('.bm-plot-lock,#gis-button,.map-find,.scale-method,.calibration-box,.scale-grid [aria-expanded],[data-tour="tool-batwara"]'))return;
   if(e.target.closest('.tool-strip button,.control-panel,.result-panel,.map-toolbar .undo,.map-toolbar .redo'))survey()
@@ -2261,7 +2262,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    const action=e.key==='Escape'?'cancelLine':e.key==='Enter'&&!e.target.matches('button')?'finishLine':
     ['Backspace','Delete'].includes(e.key)?'undo':(e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())?(e.shiftKey||e.key.toLowerCase()==='y'?'redo':'undo'):e.key==='F8'?'ortho':null;
    if(action){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)$(action).click()}
-   else if(!dialog.contains(e.target)&&!drawer.contains(e.target))e.stopImmediatePropagation();
+   else if(!dialog.contains(e.target)&&!drawer.contains(e.target)&&!actionPanel?.contains(e.target))e.stopImmediatePropagation();
    return
   }
   if(aligning&&!busy&&!e.target.closest('.studio-dialog')&&!e.target.matches('textarea,select,input:not([type=checkbox])')){
@@ -2269,7 +2270,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    if(action&&!(e.key==='Enter'&&e.target.matches('button')&&e.target.matches('[data-id=cancelRed],[data-id=pickBlue],[data-id=nextRed]'))){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)$(action).click();return}
    if(e.key.toLowerCase()==='t')return
   }
-  if(e.target.closest('.studio-dialog')||dialog.contains(e.target)||drawer.contains(e.target)||e.target.matches('input,textarea,select'))return;
+  if(e.target.closest('.studio-dialog')||dialog.contains(e.target)||drawer.contains(e.target)||actionPanel?.contains(e.target)||e.target.matches('input,textarea,select'))return;
   if(!native)return;
   if(e.key.toLowerCase()==='t'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();$('newLabel').click();return}
   if(e.key==='Escape'&&aligning){e.stopImmediatePropagation();$('cancelRed').click();return}
@@ -2283,7 +2284,7 @@ export async function editPdf({page,layers,live,startOffset=false,startExcelScal
    e.preventDefault();e.stopImmediatePropagation();$(e.shiftKey||e.key.toLowerCase()==='y'?'redo':'undo').click()
   }
  });
- dialog.onkeydown=drawer.onkeydown=e=>{if(e.key==='Escape'&&tool())$('exit').click();e.stopPropagation()};
+ dialog.onkeydown=drawer.onkeydown=actionPanel.onkeydown=e=>{if(e.key==='Escape'&&tool())$('exit').click();e.stopPropagation()};
  $('text').oninput=()=>{$('add').disabled=true};
  [...dialog.querySelectorAll('button'),...drawer.querySelectorAll('button')].forEach(b=>b.type='button');
  requestAnimationFrame(tick);await render();
